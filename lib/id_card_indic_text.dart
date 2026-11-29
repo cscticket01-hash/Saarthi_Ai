@@ -37,8 +37,9 @@ class IdCardIndicText {
     required String align,
     int color = 0xFF000000,
     bool bold=false,
+    List<String> optionalParts = const [],
   }) async {
-    if (!needsShaping(text)) return null;
+    if (!needsShaping(text) && !optionalParts.any(needsShaping)) return null;
     if (text.runes.length > 400 ||
         !width.isFinite || !height.isFinite ||
         !fontSize.isFinite || !minFontSize.isFinite ||
@@ -56,15 +57,14 @@ class IdCardIndicText {
     final pxW = (width * scale).ceil();
     final pxH = (height * scale).ceil();
     await ensureBundledFonts();
-    final hasBengali = RegExp(r'[\u0980-\u09FF]').hasMatch(text);
+    final hasBengali = RegExp(r'[\u0980-\u09FF]').hasMatch([text, ...optionalParts].join(' '));
     final language = hasBengali ? 'bn' : 'hi';
     TextPainter? painter;
     var font = fontSize;
     try {
-      while (true) {
-        final candidate = TextPainter(
+      TextPainter layout(String value) => TextPainter(
           text: TextSpan(
-            text: text,
+            text: value,
             style: TextStyle(
               color: ui.Color(color),
               fontSize: font,
@@ -83,9 +83,11 @@ class IdCardIndicText {
               ? ui.TextAlign.right
               : ui.TextAlign.left,
         )..layout(maxWidth: width);
-        if (!candidate.didExceedMaxLines &&
-            candidate.height <= height &&
-            candidate.width <= width) {
+      bool fits(TextPainter candidate) => !candidate.didExceedMaxLines &&
+          candidate.height <= height && candidate.width <= width;
+      while (true) {
+        final candidate = layout(text);
+        if (fits(candidate)) {
           painter = candidate;
           break;
         }
@@ -96,10 +98,22 @@ class IdCardIndicText {
       if (painter == null) {
         throw const FormatException('Indic text cannot fit readable region');
       }
+      var output = text;
+      for (final extra in optionalParts) {
+        final value = output.isEmpty ? extra : '$output, $extra';
+        final candidate = layout(value);
+        if (value.runes.length <= 400 && fits(candidate)) {
+          painter?.dispose();
+          painter = candidate;
+          output = value;
+        } else {
+          candidate.dispose();
+        }
+      }
       final recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder);
       canvas.scale(scale);
-      painter.paint(canvas, const ui.Offset(0, 0));
+      painter!.paint(canvas, const ui.Offset(0, 0));
       final picture = recorder.endRecording();
       final image = await picture.toImage(pxW, pxH);
       try {
