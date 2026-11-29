@@ -484,4 +484,48 @@ function createGlobalIdCardLibrary({db,bucket,now=Date.now,policyReviewed=proces
   }
   return {developerAction,schoolAction,protectSchoolSelection};
 }
-module.exports={createGlobalIdCardLibrary,parseSource,accessDecision,publicEntry,verifyPrivateBucket,MAX_PDF_BYTES};
+// Count current authoritative school records, not sticky protection flags,
+// device registrations, downloads, or historical selections.
+async function readSelectionUsagePage({db,readSelection,cursor=null}){
+  if(cursor!==null&&(typeof cursor!=='string'||!cursor||cursor.length>200||cursor.includes('/')))
+    invalid(400,'Invalid usage cursor');
+  const size=4;
+  let query=db.collection('platform_schools').orderBy('__name__');
+  if(cursor!==null)query=query.startAfter(cursor);
+  const snapshot=await query.limit(size+1).get();
+  const docs=snapshot.docs.slice(0,size),counts=Object.create(null);
+  let verified=0,unverified=0;
+  await Promise.all(docs.map(async doc=>{
+    const row=doc.data(),school=doc.id;
+    if(row.managed!==true||row.deletedAt)return;
+    if(!SCHOOL.test(school)||(row.schoolId!==undefined&&row.schoolId!==school)){
+      unverified++;return;
+    }
+    try{
+      const reply=await readSelection(school);
+      if(reply?.success!==true||reply.schoolId!==school||
+         reply.syncProtocol!==2||reply.pointRead!==true||reply.unchanged||
+         reply.partial||reply.partialRecords||reply.missingRecords?.length||
+         !reply.records||typeof reply.records!=='object'||Array.isArray(reply.records)||
+         Object.keys(reply.records).some(key=>key!=='document_templates'))
+        throw Error('Unverified selection response');
+      const record=reply.records.document_templates;
+      if(record!==undefined&&(!record||typeof record!=='object'||Array.isArray(record)||
+          (record.schoolId!==undefined&&record.schoolId!==school)))
+        throw Error('Invalid selection record');
+      if(record&&!record._syncDeleted&&!record.deleted){
+        for(const kind of KINDS){
+          const value=record[kind];
+          if(typeof value==='string'&&value.startsWith('manifest:')){
+            const id=value.slice(9),key=kind+':'+id;
+            if(ID.test(id))counts[key]=(counts[key]||0)+1;
+          }
+        }
+      }
+      verified++;
+    }catch(_){unverified++;}
+  }));
+  return {success:true,counts,verified,unverified,
+    nextCursor:snapshot.docs.length>size?docs[docs.length-1].id:null};
+}
+module.exports={createGlobalIdCardLibrary,parseSource,accessDecision,publicEntry,verifyPrivateBucket,MAX_PDF_BYTES,readSelectionUsagePage};
