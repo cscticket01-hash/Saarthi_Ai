@@ -52,7 +52,9 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     approved = false;
     failedRole = null;
     failedSide = null;
-    outlinePulse.stop();
+    if (!outlinePulse.isAnimating && !MediaQuery.disableAnimationsOf(context)) {
+      outlinePulse.repeat();
+    }
     validating = true;
     validationTimer = Timer(const Duration(milliseconds: 450), () => validate(version));
   }
@@ -82,11 +84,10 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         error = fieldError == null ? message : '${label(failedRole)}: adjust the highlighted box and check the preview.';
         validating = false;
       });
-      if (fieldError != null && !MediaQuery.disableAnimationsOf(context)) outlinePulse.repeat();
     }
   }
 
-  Rect? suggestedBox(Map<String,dynamic> row, Map<String,dynamic> page) {
+  Rect? suggestedBox(Map<String,dynamic> row, Map<String,dynamic> page, {Size? remembered}) {
     final box = rect(row);
     final w=n(page,'canvasWidth'), h=n(page,'canvasHeight');
     final rotated = row['rotation'] == -90;
@@ -95,8 +96,8 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     final growAcrossText = tooSmall && (rotated ? box.width : box.height) < 7.5;
     final addWidth = (rotated ? growAcrossText : growAlongText);
     final addHeight = (rotated ? growAlongText : growAcrossText);
-    final width = math.min(w, addWidth ? math.max(box.width * 1.45, 7.6) : box.width);
-    final height = math.min(h, addHeight ? math.max(box.height * 1.45, 7.6) : box.height);
+    final width = remembered?.width ?? math.min(w, addWidth ? math.max(box.width * 1.45, 7.6) : box.width);
+    final height = remembered?.height ?? math.min(h, addHeight ? math.max(box.height * 1.45, 7.6) : box.height);
     final obstacles = [
       for (final other in slots)
         if (!identical(other,row) && other['side']==row['side'] && other['key']!='__static') rect(other),
@@ -104,7 +105,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         rect(Map<String,dynamic>.from(label as Map)),
     ];
     final dx=width-box.width, dy=height-box.height;
-    if(dx<=0&&dy<=0)return null;
+    if(dx.abs()<.1&&dy.abs()<.1)return null;
     for(final x in {box.left,box.left-dx,box.left-dx/2}){
       for(final y in {box.top,box.top-dy,box.top-dy/2}){
         final candidate=Rect.fromLTWH(x,y,width,height);
@@ -606,7 +607,12 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       bool found(String key)=>tracked.contains(key);
       final image=data.images[active],editable=!data.verified&&widget.save!=null;
       final failed=visible.where((r)=>r['key']==failedRole&&r['side']==failedSide).firstOrNull;
-      final guide=clean&&failed!=null?suggestedBox(failed,current):null;
+      final errorGuide=clean&&failed!=null?suggestedBox(failed,current):null;
+      final selectedRow=selection;
+      final remembered=selectedRow==null?null:rememberedSizes[sizeKey(selectedRow)];
+      final rememberedGuide=clean&&selectedRow!=null&&remembered!=null
+          ?suggestedBox(selectedRow,current,remembered:remembered):null;
+      final guide=errorGuide??rememberedGuide;
       return SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(widget.name,style:Theme.of(context).textTheme.titleMedium),
         Text(data.verified?'Approved template mapping • read only':manual&&revision>0?'Saved draft mapping • not published':'Automatic detection candidates • not yet approved'),
@@ -634,7 +640,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             Image.memory(image,fit:BoxFit.fill),
             for(final row in visible.where((r)=>n(r,'width')>0&&n(r,'height')>0))
               overlay(row,rect(row),c,w,h,data.verified),
-            if(guide!=null)sizeGuide(guide,failedRole,c,w,h),
+            if(guide!=null)sizeGuide(guide,errorGuide!=null?failedRole:selectedRow?['key'],c,w,h),
             if(manual&&validSelection&&dragRect==null)overlay(slots[selected],rect(slots[selected]),c,w,h,false,ghost:true),
             if(manual&&tool=='mask'&&validSelection&&slots[selected]['sample_x']!=null)
               overlay({'key':'Sample mask','oval':slots[selected]['sampleOval']==true},rect(slots[selected],prefix:'sample_'),c,w,h,false,ghost:true),
@@ -663,7 +669,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             title: const Text('I checked the demo card, field positions and clean artwork.'),
           ),
         ],
-        if(error!=null)Text(clean&&failed!=null&&guide==null
+        if(error!=null)Text(clean&&failed!=null&&errorGuide==null
           ? '${label(failedRole)}: no room for the suggested size. Move this box or a nearby field.'
           : error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
         if(saving||validating)const LinearProgressIndicator(),
