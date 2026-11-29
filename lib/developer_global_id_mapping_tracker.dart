@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'developer_global_id_preview.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show FontVariation;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -652,6 +653,11 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     'confirmedUniversalStudentUid':'Student ID - STU-EXAMPLE-000001',
   };
 
+  List<FontVariation>? fontVariations(Object? fontId, {bool bold = false}) {
+    final weight = IdCardRegion.variableFontWeight(fontId, bold: bold);
+    return weight == null ? null : [FontVariation.weight(weight)];
+  }
+
   TextStyle demoStyle(Map<String,dynamic> row,double size) {
     final hex=(row['textColor']??'#000000').toString();
     return TextStyle(color:Color(0xFF000000|(int.tryParse(hex.substring(1),radix:16)??0)),
@@ -659,6 +665,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       fontFamilyFallback:const ['VidyaNotoBengali','VidyaNotoDevanagari'],
       fontSize:size,height:1.25,
       fontWeight:row['bold']==true?FontWeight.bold:null,
+      fontVariations:fontVariations(row['fontFamily'],bold:row['bold']==true),
       fontStyle:row['italic']==true?FontStyle.italic:null,
       decoration:row['underline']==true?TextDecoration.underline:null);
   }
@@ -673,7 +680,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     String query='';
     final sorted=fontNames.keys.toList()..sort((a,b)=>fontNames[a]!.toLowerCase().compareTo(fontNames[b]!.toLowerCase()));
     Widget fontItem(String id)=>ListTile(dense:true,visualDensity:VisualDensity.compact,
-      title:Text(fontNames[id]!,style:TextStyle(fontSize:17,fontFamily:IdCardRegion.fontFamilies[id])),
+      title:Text(fontNames[id]!,style:TextStyle(fontSize:17,fontFamily:IdCardRegion.fontFamilies[id],fontVariations:fontVariations(id))),
       trailing:id==current?const Icon(Icons.check,size:18):null,
       onTap:(){
         fontMenuController.close();
@@ -725,7 +732,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           ],builder:(ctx,controller,child)=>SizedBox(width:170,child:OutlinedButton(
             onPressed:saving?null:(){if(controller.isOpen){controller.close();}else{controller.open();}},
             child:Row(children:[Expanded(child:Text(fontNames[current]!,maxLines:1,overflow:TextOverflow.ellipsis,
-              style:TextStyle(fontFamily:IdCardRegion.fontFamilies[current]))),const Icon(Icons.arrow_drop_down)])))),
+              style:TextStyle(fontFamily:IdCardRegion.fontFamilies[current],fontVariations:fontVariations(current)))),const Icon(Icons.arrow_drop_down)])))),
           const SizedBox(width:6),
           SizedBox(width:76,child:TextFormField(key:ValueKey('font:'+identityHashCode(row).toString()),
             initialValue:((row['fontSize'] as num?)??GlobalIdCardReview.defaultTextSize(row)).toString(),

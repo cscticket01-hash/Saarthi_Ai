@@ -40,6 +40,7 @@ class IdCardIndicText {
     bool italic = false,
     bool underline = false,
     String? fontFamily,
+    double? variableFontWeight,
     bool allowEllipsis = false,
     List<String> optionalParts = const [],
   }) async {
@@ -73,6 +74,8 @@ class IdCardIndicText {
               color: ui.Color(color),
               fontSize: font,
               fontWeight:bold?ui.FontWeight.bold:null,
+              fontVariations: variableFontWeight == null
+                  ? null : [ui.FontVariation.weight(variableFontWeight)],
               height: 1.25,
               fontFamily: fontFamily ?? (needsShaping(value)
                   ? (hasBengali ? bengaliFamily : devanagariFamily)

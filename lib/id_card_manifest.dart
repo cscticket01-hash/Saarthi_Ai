@@ -109,6 +109,7 @@ class IdCardRegion {
     'mono': 'VidyaCardMono',
     'arimo': 'VidyaCardArimo',
     'cascadia-code': 'VidyaCardCascadiaCode',
+    'cascadia-code-semibold': 'VidyaCardCascadiaCode',
     'carlito': 'VidyaCardCarlito',
     'serif': 'VidyaCardSerif',
     'roboto': 'VidyaCardRoboto',
@@ -145,6 +146,7 @@ class IdCardRegion {
     'mono': 'Cousine',
     'arimo': 'Arimo',
     'cascadia-code': 'Cascadia Code',
+    'cascadia-code-semibold': 'Cascadia Code SemiBold',
     'carlito': 'Carlito',
     'serif': 'Caladea',
     'roboto': 'Roboto',
@@ -244,6 +246,11 @@ class IdCardRegion {
   double get contentWidth => (rotation == 0 ? width : height) - 2 * padding;
   double get contentHeight => (rotation == 0 ? height : width) - 2 * padding;
   final double x, y, width, height, fontSize, minFontSize, focusX, focusY;
+  static double? variableFontWeight(Object? fontId, {bool bold = false}) {
+    if (fontId != 'cascadia-code-semibold') return null;
+    return bold ? 700.0 : 600.0;
+  }
+
   final String fontFamily;
   final bool wrap, isRequired, bold, italic, underline;
   final double padding;

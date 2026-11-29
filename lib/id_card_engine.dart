@@ -286,6 +286,7 @@ class IdCardEngine {
         underline: region.underline,
         fontFamily: region.fontFamily == 'sans' && region.key != 'confirmedUniversalStudentUid'
             ? null : IdCardRegion.fontFamilies[region.fontFamily],
+        variableFontWeight: IdCardRegion.variableFontWeight(region.fontFamily, bold: region.bold),
         optionalParts: optionalAddressParts(template, region, data),
       );
       } on FormatException catch(e) {
