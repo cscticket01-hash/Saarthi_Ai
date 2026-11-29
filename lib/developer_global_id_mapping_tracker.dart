@@ -32,6 +32,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   bool get clean => loaded?.cleanTemplate == true && widget.publishClean != null;
   Timer? validationTimer;
   final fontMenuController = MenuController();
+  final fontListScroll = ScrollController(keepScrollOffset: false);
   final colourMenuController = MenuController();
   static const recentFontKey = 'global_id_card_recent_fonts_v1';
   List<String> recentFonts = [];
@@ -64,6 +65,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   void dispose() {
     validationTimer?.cancel();
     outlinePulse.dispose();
+    fontListScroll.dispose();
     super.dispose();
   }
 
@@ -678,16 +680,18 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     final current=fontNames.containsKey(row['fontFamily'])?row['fontFamily'] as String:'sans';
     String colourHex(int value)=>'#${value.toRadixString(16).substring(2).toUpperCase()}';
     String query='';
+    final menuHeight = math.min(360.0, MediaQuery.sizeOf(context).height * .6);
     final sorted=fontNames.keys.toList()..sort((a,b)=>fontNames[a]!.toLowerCase().compareTo(fontNames[b]!.toLowerCase()));
+    void chooseFont(String id) {
+      fontMenuController.close();
+      if (!identical(selection, row) || saving) return;
+      setStyle('fontFamily', id);
+      unawaited(rememberFont(id));
+    }
     Widget fontItem(String id)=>ListTile(dense:true,visualDensity:VisualDensity.compact,
       title:Text(fontNames[id]!,style:TextStyle(fontSize:17,fontFamily:IdCardRegion.fontFamilies[id],fontVariations:fontVariations(id))),
       trailing:id==current?const Icon(Icons.check,size:18):null,
-      onTap:(){
-        fontMenuController.close();
-        if(!identical(selection,row)||saving)return;
-        setStyle('fontFamily',id);
-        unawaited(rememberFont(id));
-      });
+      onTap:()=>chooseFont(id));
     Widget section(String title,List<String> ids)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),child:Text(title,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:12))),
       for(final id in ids)fontItem(id),
@@ -712,13 +716,25 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       child:Padding(padding:const EdgeInsets.all(4),child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(
         mainAxisSize:MainAxisSize.min,children:[
           MenuAnchor(controller:fontMenuController,menuChildren:[
-            SizedBox(width:300,height:360,child:StatefulBuilder(builder:(ctx,refresh){
+            SizedBox(width:300,height:menuHeight,child:StatefulBuilder(builder:(ctx,refresh){
               final filtered=sorted.where((id)=>fontNames[id]!.toLowerCase().contains(query.toLowerCase())).toList();
               return Column(children:[
                 Padding(padding:const EdgeInsets.all(8),child:TextField(autofocus:true,
                   decoration:const InputDecoration(isDense:true,prefixIcon:Icon(Icons.search),hintText:'Search fonts'),
-                  onChanged:(v)=>refresh(()=>query=v.trim()))),
-                Expanded(child:Scrollbar(thumbVisibility:true,child:ListView(primary:true,children:[
+                  onChanged:(value) {
+                    refresh(()=>query=value.trim());
+                    if (fontListScroll.hasClients) fontListScroll.jumpTo(0);
+                  },
+                  onSubmitted: (_) {
+                    if (query.isEmpty || filtered.isEmpty) return;
+                    final match = filtered.firstWhere(
+                      (id)=>fontNames[id]!.toLowerCase()==query.toLowerCase(),
+                      orElse:()=>filtered.first,
+                    );
+                    chooseFont(match);
+                  })),
+                Expanded(child:Scrollbar(controller:fontListScroll,thumbVisibility:true,
+                  child:ListView(controller:fontListScroll,primary:false,children:[
                   if(query.isEmpty)...[
                     section('Theme Fonts',['sans','serif','mono','noto-bengali','noto-devanagari']),
                     if(recentFonts.isNotEmpty)...[const Divider(height:1),section('Recently Used Fonts',recentFonts)],
