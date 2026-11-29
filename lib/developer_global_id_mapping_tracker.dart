@@ -69,7 +69,16 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     super.dispose();
   }
 
+  bool requiresVerticalUid(Map<String,dynamic> row) =>
+      row['key']=='confirmedUniversalStudentUid' && row['side']=='front'
+      && n(row,'width')>0 && n(row,'height')>n(row,'width');
+
   void scheduleValidation() {
+    if (widget.save!=null && loaded?.verified==false) {
+      for (final row in slots.where(requiresVerticalUid)) {
+        row['rotation']=-90;
+      }
+    }
     if (!clean) return;
     final version = ++validationVersion;
     validationTimer?.cancel();
@@ -264,13 +273,10 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         setState(() {
           loaded = data;
           slots = copy(data.saved ?? data.automatic);
-          // Repair orientation only for an already vertical-shaped front UID slot.
-          if (!data.verified && widget.kind=='studentId' && widget.save!=null) {
-            for(final row in slots.where((r)=>r['side']=='front'&&r['key']=='confirmedUniversalStudentUid')) {
-              if(n(row,'height')>n(row,'width'))row['rotation']=-90;
-            }
-          }
           if (!data.verified && !clean && widget.save != null) {
+            for (final row in slots.where(requiresVerticalUid)) {
+              row['rotation']=-90;
+            }
             slots = GlobalIdCardReview.fitOutputRegions(
               data.pages, slots, minimumOnly: true,
             );
@@ -847,7 +853,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       if(!clean&&(tool=='move'||tool=='resize'))CheckboxListTile(contentPadding:EdgeInsets.zero,dense:true,value:syncMask,
         onChanged:saving?null:(v)=>setState(()=>syncMask=v==true),title:const Text('Move sample-removal mask with the selection')),
       if(row!=null&&GlobalIdCardReview.textFields.contains(row['key']))Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
-        FilterChip(label:const Text('Vertical text'),selected:row['rotation']==-90,onSelected:saving?null:(v)=>change((){row['rotation']=v?-90:0;row['manual']=true;})),
+        FilterChip(label:const Text('Vertical text'),selected:row['rotation']==-90,onSelected:saving||requiresVerticalUid(row)?null:(v)=>change((){row['rotation']=v?-90:0;row['manual']=true;})),
         FilterChip(label:const Text('Wrap text'),selected:row['wrap']==true,onSelected:saving?null:(v)=>change((){row['wrap']=v;row['manual']=true;})),
         DropdownButton<String>(value:row['align'] as String? ?? 'left',items:[for(final v in ['left','center','right'])DropdownMenuItem(value:v,child:Text(v))],
           onChanged:saving?null:(v)=>change((){row['align']=v;row['manual']=true;})),
