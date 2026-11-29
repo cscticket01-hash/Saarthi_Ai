@@ -813,8 +813,16 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     final maxLines=wrap?math.min(4,math.max(2,(height/7.5).floor())):1;
     final requested=((row['fontSize'] as num?)??GlobalIdCardReview.defaultTextSize(row)).toDouble();
     final align=row['align']=='center'?TextAlign.center:row['align']=='right'?TextAlign.right:TextAlign.left;
-    final text=Align(alignment:align==TextAlign.center?Alignment.center:align==TextAlign.right?Alignment.centerRight:Alignment.centerLeft,
-      child:Text(value,textAlign:align,maxLines:maxLines,softWrap:wrap,overflow:TextOverflow.clip,style:demoStyle(row,requested*scale)));
+    final alignment=align==TextAlign.center?Alignment.center:align==TextAlign.right?Alignment.centerRight:Alignment.centerLeft;
+    final uid=key=='confirmedUniversalStudentUid';
+    final content=Text(value,textAlign:align,maxLines:maxLines,softWrap:wrap,
+      overflow:uid?TextOverflow.visible:TextOverflow.clip,style:demoStyle(row,requested*scale));
+    // Never clip the demo identity in a narrow or rotated mapping box.
+    // The chosen size remains the requested maximum; print validation still
+    // rejects geometry that cannot fit readable text at the minimum size.
+    final text=uid
+        ? FittedBox(fit:BoxFit.scaleDown,alignment:alignment,child:content)
+        : Align(alignment:alignment,child:content);
     return Padding(padding:EdgeInsets.all(padding*scale),child:rotated?RotatedBox(quarterTurns:3,child:text):text);
   }
 
