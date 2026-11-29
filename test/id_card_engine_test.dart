@@ -278,10 +278,20 @@ void main() {
     await expectLater(IdCardEngine.render(m,{'name':'Alex Morgan Williams'},backgrounds:{'front':img.encodePng(image)},printOnly:true),
       throwsA(isA<FormatException>().having((e)=>e.message,'message',contains('name (front)'))));
   });
-  test('mapped global student UID cannot be replaced with an unverified ID',()async{
+  test('mapped global student UID stays blank until verified',()async{
     final m=IdCardManifest.fromJson({'id':'gid-00000000000000000000000000000001','version':1,'canvasWidth':240,'canvasHeight':150,
-      'printWidthMm':84.8,'printHeightMm':53,'regions':[{'side':'front','key':'confirmedUniversalStudentUid','kind':'text','x':10,'y':20,'width':170,'height':12}]});
-    await expectLater(IdCardEngine.prepare(m,{'studentId':'unverified'}),throwsA(isA<FormatException>().having((e)=>e.message,'message',contains('confirmedUniversalStudentUid'))));
+      'printWidthMm':84.8,'printHeightMm':53,'regions':[{'side':'front','key':'confirmedUniversalStudentUid','kind':'text','x':10,'y':20,'width':170,'height':12,'required':true}]});
+    const key = 'confirmedUniversalStudentUid';
+    final region = m.regions.single;
+    final pending = await IdCardEngine.prepare(m, {'studentId': 'unverified'});
+    expect(pending.data[key], isEmpty);
+    expect(IdCardEngine.hideStudentUid(region, pending.data), isTrue);
+
+    final confirmed = await IdCardEngine.prepare(
+      m, {'_greenBlueVerifiedUid': 'STU-DEMO-TEST-000001'},
+    );
+    expect(confirmed.data[key], 'Student ID - STU-DEMO-TEST-000001');
+    expect(IdCardEngine.hideStudentUid(region, confirmed.data), isFalse);
   });
 
 }
