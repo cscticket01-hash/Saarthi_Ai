@@ -564,7 +564,7 @@ class GlobalIdCardReview {
       final font=((slot['fontSize'] as num?)??math.max(6,math.min(72,((slot['height'] as num?)??12)*.8))).toDouble();
       regions.add({'key':key,'side':slot['side'],'kind':type,'x':slot['x'],'y':slot['y'],
         'width':slot['width'],'height':slot['height'],'fontSize':font,'minFontSize':6,
-        'textColor':slot['textColor']??'#000000','align':slot['align']??'left','bold':type=='text'&&slot['bold']==true,'required':key=='name'||key=='qr'||key=='confirmedUniversalStudentUid',
+        'textColor':slot['textColor']??'#000000','align':slot['align']??'left','bold':type=='text'&&slot['bold']==true,'required':key=='name'||key=='qr',
         'overflow':'error',
         'rotation':type=='text'&&slot['rotation']==-90?-90:0,'fit':key=='photo'?'cover':'contain','shape':type=='image'&&slot['oval']==true?'oval':'rect',
         'wrap':type=='text'&&(slot['wrap']==true||key=='address'),'maxLines':type=='text'&&(slot['wrap']==true||key=='address')?math.min(4,math.max(2,(((slot['rotation']==-90?slot['width']:slot['height']) as num)/7.5).floor())):1});

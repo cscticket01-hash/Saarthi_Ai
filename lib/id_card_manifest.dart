@@ -111,7 +111,8 @@ class IdCardRegion {
         align = data['align']?.toString() ?? 'left',
         label = data['label']?.toString() ?? '',
         textColor = data['textColor']?.toString() ?? '#000000',
-        isRequired = data['required']==true,
+        isRequired = data['required'] == true &&
+            data['key'] != 'confirmedUniversalStudentUid',
         bold = data['bold']==true,
         padding = (data['padding'] as num? ?? 0).toDouble(),
         x = (data['x'] as num).toDouble(),
