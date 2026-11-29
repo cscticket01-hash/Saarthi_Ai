@@ -57,6 +57,7 @@ class GlobalIdCardReview {
   // Geometry is expressed in the same design units used by IdCardLayout.
   // Do not lower the 6-unit font minimum or change the sample-removal mask.
   static const double minimumTextHeight=7.5;
+  static double defaultTextSize(Map<String,dynamic> r)=>math.max(6.0,math.min(72.0,_n(r,r['rotation']==-90?'width':'height')*.8));
   static double _n(Map<String,dynamic> r,String k)=>(r[k] as num?)?.toDouble()??0;
   static double _minimumTextWidth(Map<String,dynamic> r){
     // Short sample values (X, 02) are not adequate output regions.
@@ -561,7 +562,7 @@ class GlobalIdCardReview {
       if(!textFields.contains(key)&&!imageFields.contains(key)&&key!='qr')throw const FormatException('Unknown field.');
       final type=kind(key);
       masks.add({'side':slot['side'],'key':key,'oval':slot['sampleOval']==true,for(final k in ['x','y','width','height'])k:slot['sample_$k']??slot[k]});
-      final font=((slot['fontSize'] as num?)??math.max(6,math.min(72,((slot['height'] as num?)??12)*.8))).toDouble();
+      final font=((slot['fontSize'] as num?)??defaultTextSize(slot)).toDouble();
       regions.add({'key':key,'side':slot['side'],'kind':type,'x':slot['x'],'y':slot['y'],
         'width':slot['width'],'height':slot['height'],'fontSize':font,'minFontSize':6,
         'textColor':slot['textColor']??'#000000',
@@ -570,7 +571,7 @@ class GlobalIdCardReview {
         if(type=='text'&&slot['underline']==true)'underline':true,'align':slot['align']??'left','bold':type=='text'&&slot['bold']==true,'required':key=='name'||key=='qr',
         'overflow':'error',
         'rotation':type=='text'&&slot['rotation']==-90?-90:0,'fit':key=='photo'?'cover':'contain','shape':type=='image'&&slot['oval']==true?'oval':'rect',
-        'wrap':type=='text'&&(slot['wrap']==true||key=='address'),'maxLines':type=='text'&&(slot['wrap']==true||key=='address')?math.min(4,math.max(2,(((slot['rotation']==-90?slot['width']:slot['height']) as num)/7.5).floor())):1});
+        'wrap':type=='text'&&key!='confirmedUniversalStudentUid'&&(slot['wrap']==true||key=='address'),'maxLines':type=='text'&&key!='confirmedUniversalStudentUid'&&(slot['wrap']==true||key=='address')?math.min(4,math.max(2,(((slot['rotation']==-90?slot['width']:slot['height']) as num)/7.5).floor())):1});
     }
     if(!regions.any((r)=>r['key']=='name'&&r['side']=='front')||!regions.any((r)=>r['key']=='qr'))
       throw const FormatException('Map the front name and authentication QR before review.');

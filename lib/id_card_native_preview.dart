@@ -60,7 +60,7 @@ class _NativeIdCardPreviewState extends State<NativeIdCardPreview> {
           final p=TextPainter(text:TextSpan(text:s,style:globalStyle(r,1)),
             textDirection:TextDirection.ltr,maxLines:1)..layout();
           final width=p.width;p.dispose();return width;
-        },optionalParts:IdCardEngine.optionalAddressParts(widget.template, r, data),fontSize:r.fontSize,minFontSize:r.minFontSize,wrap:r.wrap,maxLines:r.maxLines,overflow:r.textFitWarningAccepted ? r.overflow : 'error');
+        },optionalParts:IdCardEngine.optionalAddressParts(widget.template, r, data),fontSize:r.fontSize,minFontSize:r.minFontSize,wrap:r.wrap,maxLines:r.maxLines,overflow:r.key!='confirmedUniversalStudentUid'&&r.textFitWarningAccepted ? r.overflow : 'error');
     }on FormatException catch(e){throw FormatException('${r.key} (${r.side}): ${e.message}');}
   }
   Widget content(IdCardRegion r, Map<String, dynamic> data, String qr) {

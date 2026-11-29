@@ -1,4 +1,5 @@
 'use strict';
+const {idCardFontIds}=require('./global-id-card-fonts');
 // Persist geometry and formatting only; no sample strings, credentials or artwork.
 const fields=new Set(['','__static','schoolName','schoolAddress','schoolLocation','schoolEmail','schoolContactNo','name','parentName','dob','class','section','rollNo','designation','subject','contact','address','pinCode','district','state','country','session','employeeId','bloodGroup','emergencyContact','academicSession','confirmedUniversalStudentUid','logo','photo','signature','seal','qr']);
 const images=new Set(['logo','photo','signature','seal']);
@@ -28,7 +29,7 @@ function sanitizeMapping(slots,pages){
   result.bold=result.kind==='text'&&s.bold===true;
   if(result.kind==='text'){
    if(s.fontFamily!=null){
-    if(!['sans','serif','mono'].includes(s.fontFamily))bad();
+    if(!idCardFontIds.has(s.fontFamily))bad();
     result.fontFamily=s.fontFamily;
    }
    for(const flag of ['italic','underline']){

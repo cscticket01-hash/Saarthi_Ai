@@ -281,10 +281,10 @@ class IdCardEngine {
         align: region.align,
         color: 0xFF000000 | int.parse(region.textColor.substring(1),radix:16),
         bold:IdCardIdentity.isGlobalId(template.id)&&region.bold,
-        allowEllipsis: region.textFitWarningAccepted && region.overflow == 'ellipsis',
+        allowEllipsis: region.key != 'confirmedUniversalStudentUid' && region.textFitWarningAccepted && region.overflow == 'ellipsis',
         italic: region.italic,
         underline: region.underline,
-        fontFamily: region.fontFamily == 'sans'
+        fontFamily: region.fontFamily == 'sans' && region.key != 'confirmedUniversalStudentUid'
             ? null : IdCardRegion.fontFamilies[region.fontFamily],
         optionalParts: optionalAddressParts(template, region, data),
       );
@@ -508,8 +508,8 @@ class PreparedIdCard {
                           minFontSize: r.minFontSize,
                           wrap: r.wrap,
                           maxLines: r.maxLines,
-                          overflow: IdCardIdentity.isGlobalId(template.id) &&
-                                  !r.textFitWarningAccepted ? 'error' : r.overflow,
+                          overflow: r.key == 'confirmedUniversalStudentUid' || (IdCardIdentity.isGlobalId(template.id) &&
+                                  !r.textFitWarningAccepted) ? 'error' : r.overflow,
                           fieldName: IdCardIdentity.isGlobalId(template.id)?'${r.key} (${r.side})':null,
                           align: r.align == 'center'
                               ? pw.TextAlign.center
