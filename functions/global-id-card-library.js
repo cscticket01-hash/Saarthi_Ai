@@ -202,6 +202,29 @@ function createGlobalIdCardLibrary({db,bucket,now=Date.now,policyReviewed=proces
       });
       return {success:true,analysis,sourceSha256:row.sourceSha256,mappingRevision:row.mappingRevision||0,manualSlots:row.manualSlots??null};
     }
+    async function verifiedMappingPackage(row){
+      if(row?.state!=='published'||row.packageVerified!==true||
+         !HASH.test(row.packageSha256||'')||!row.packagePath)invalid(409,'Open a published template first');
+      const [bytes]=await (await storage()).file(row.packagePath).download();
+      if(bytes.length>MAX_PDF_BYTES||sha256(bytes)!==row.packageSha256)invalid(503,'Package checksum failed');
+      return JSON.parse(bytes.toString('utf8'));
+    }
+    if(action==='save-mapping'&&b.editPublished===true){
+      const ref=refs(b.id),row=(await ref.get()).data();
+      const pkg=await verifiedMappingPackage(row);
+      const pages=Object.keys(pkg.backgrounds).map(side=>({...pkg.manifest,side}));
+      const manualSlots=sanitizeMapping(b.slots,pages);
+      const mappingRevision=b.mappingRevision+1;
+      await db.runTransaction(async tx=>{
+        const current=(await tx.get(ref)).data();
+        if(current?.state!=='published'||current.packageSha256!==b.sourceSha256||
+           current.packageSha256!==row.packageSha256||!Number.isInteger(b.mappingRevision)||
+           (current.publishedMappingDraft?.revision||0)!==b.mappingRevision)
+          invalid(409,'Published template or draft changed. Reopen it.');
+        tx.set(ref,{publishedMappingDraft:{manualSlots,revision:mappingRevision},updatedAt:now()},{merge:true});
+      });
+      return {success:true,mappingRevision};
+    }
     if(action==='save-mapping'){
       const ref=refs(b.id),snap=await ref.get(),row=snap.data();
       if(!snap.exists||row.state!=='draft'||row.packageVerified===true||row.sourceSha256!==b.sourceSha256||
@@ -226,7 +249,11 @@ function createGlobalIdCardLibrary({db,bucket,now=Date.now,policyReviewed=proces
         const [bytes]=await (await storage()).file(row.packagePath).download();
         if(bytes.length>MAX_PDF_BYTES||sha256(bytes)!==row.packageSha256)invalid(503,'Package checksum failed');
         const pkg=JSON.parse(bytes.toString('utf8'));
-        return {success:true,mode:'verified',rasters:pkg.backgrounds,manifest:pkg.manifest};
+        const editing=b.editPublished===true&&row.state==='published';
+        return {success:true,mode:'verified',rasters:pkg.backgrounds,manifest:pkg.manifest,
+          ...(editing?{editPublished:true,sourceSha256:row.packageSha256,
+            mappingRevision:row.publishedMappingDraft?.revision||0,
+            manualSlots:row.publishedMappingDraft?.manualSlots??null}:{})};
       }
       if(!['draft','archived'].includes(row.state))invalid(409,'Preview unavailable');
       if(!rasterizer)invalid(503,'Preview rasterizer unavailable');
@@ -261,14 +288,26 @@ function createGlobalIdCardLibrary({db,bucket,now=Date.now,policyReviewed=proces
     if(action==='publish'){
       if(b.reviewConfirmed!==true)invalid(400,'Confirm sample removal, geometry, fonts and real QR replacement');
       const ref=refs(b.id),snap=await ref.get(),row=snap.data();
-      if(!snap.exists||row.state!=='draft'||row.mappingState!=='review_required'||b.sourceSha256!==row.sourceSha256)invalid(409,'Analyze the current draft and review its clean package first');
-      if((row.mappingRevision||0)!==(b.mappingRevision??0))invalid(409,'Saved mapping changed. Regenerate final preview.');
+      const editing=b.editPublished===true;
+      if(editing){
+        const original=await verifiedMappingPackage(row);
+        if(row.packageSha256!==b.sourceSha256||!row.publishedMappingDraft?.manualSlots||
+           row.publishedMappingDraft.revision!==b.mappingRevision)invalid(409,'Published template or draft changed. Reopen it.');
+        const incoming=b.package?.manifest;
+        if(!incoming||!Array.isArray(incoming.regions))invalid(400,'Missing mapping regions');
+        // Published edits can change output mapping only. Always use the verified artwork and page geometry.
+        b={...b,package:{manifest:{...original.manifest,regions:incoming.regions},backgrounds:original.backgrounds}};
+      }
+      if(!editing&&(!snap.exists||row.state!=='draft'||row.mappingState!=='review_required'||b.sourceSha256!==row.sourceSha256))invalid(409,'Analyze the current draft and review its clean package first');
+      if(!editing&&(row.mappingRevision||0)!==(b.mappingRevision??0))invalid(409,'Saved mapping changed. Regenerate final preview.');
       if(row.analysis?.category?.kind&&row.analysis.category.kind!==row.kind)
         invalid(400,'PDF category mismatch. Correct the draft category before publishing.');
       if(row.analysis?.category?.evidence==='conflicting_headings')invalid(400,'Conflicting card categories');
-      const {bytes,sha256:packageSha256,clean}=validatePackage(b.package,row.id,{allowTextTruncation:row.analysis?.cleanTemplate===true&&b.textFitWarningConfirmed===true});
-      verifySourceGeometry(clean,row.analysis?.pages);
-      if(row.packageSha256&&row.packageSha256!==packageSha256)invalid(409,'Published package is immutable; upload a new version as a new design');
+      const {bytes,sha256:packageSha256,clean}=validatePackage(b.package,row.id,{allowTextTruncation:(editing||row.analysis?.cleanTemplate===true)&&b.textFitWarningConfirmed===true});
+      if(editing && Object.keys(clean.backgrounds).length!==Object.keys(b.package.backgrounds).length)
+        invalid(400,'Published mapping must keep all verified artwork sides');
+      if(!editing)verifySourceGeometry(clean,row.analysis?.pages);
+      if(!editing&&row.packageSha256&&row.packageSha256!==packageSha256)invalid(409,'Published package is immutable; upload a new version as a new design');
       const packagePath='global-id-card-library/verified/'+row.id+'/v'+row.version+'/'+packageSha256+'.json';
       const object=(await storage()).file(packagePath);
       try{await object.save(bytes,{resumable:false,validation:'crc32c',preconditionOpts:{ifGenerationMatch:0},
@@ -279,6 +318,14 @@ function createGlobalIdCardLibrary({db,bucket,now=Date.now,policyReviewed=proces
       const published=await db.runTransaction(async tx=>{
         const latest=await tx.get(ref),current=latest.data();
         const family=familyRef(row.familyId||row.id),fs=await tx.get(family),familyState=fs.data();
+        if(editing){
+          if(current?.state!=='published'||current.packageSha256!==row.packageSha256||
+             current.publishedMappingDraft?.revision!==b.mappingRevision)invalid(409,'Published template or draft changed');
+          const next={packageSha256,packagePath,publishedMappingDraft:{revision:b.mappingRevision},
+            reviewedBy:actor.uid,reviewedAt:now(),updatedAt:now()};
+          tx.set(ref,next,{merge:true});
+          return {...current,...next};
+        }
         if(current?.state!=='draft'||current.sourceSha256!==row.sourceSha256||
            current.kind!==row.kind||(current.mappingRevision||0)!==(row.mappingRevision||0)||current.mappingState!=='review_required'||JSON.stringify(current.analysis?.category)!==JSON.stringify(row.analysis?.category)||JSON.stringify(current.analysis?.pages)!==JSON.stringify(row.analysis?.pages)||
            (current.packageSha256&&current.packageSha256!==packageSha256))invalid(409,'Draft changed');
