@@ -299,6 +299,12 @@ void main() {
     expect(confirmed.data[key], 'Student ID - STU-DEMO-TEST-000001');
     expect(IdCardEngine.hideStudentUid(region, confirmed.data), isFalse);
     expect(confirmed.shapedText['front:$key'], isNotEmpty);
+
+    final demo = await IdCardEngine.prepare(
+      m, {}, demoStudentId: DeveloperGlobalIdPreview.studentId,
+    );
+    expect(demo.data[key], 'ID no123456789');
+    expect(demo.shapedText['front:$key'], isNotEmpty);
   });
 
 }

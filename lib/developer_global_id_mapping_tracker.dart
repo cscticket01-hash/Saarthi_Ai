@@ -658,7 +658,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   late final demoImages = DeveloperGlobalIdPreview.demoImages();
   late final demoValues = {
     ...DeveloperGlobalIdPreview.demoData(widget.kind),
-    'confirmedUniversalStudentUid':'Student ID - STU-EXAMPLE-000001',
+    'confirmedUniversalStudentUid':DeveloperGlobalIdPreview.studentId,
   };
 
   List<FontVariation>? fontVariations(Object? fontId, {bool bold = false}) {
@@ -808,27 +808,13 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     final value=demoValues[key]?.toString()??label(key);
     final rotated=row['rotation']==-90;
     final padding=(row['padding'] as num?)?.toDouble()??0;
-    final width=n(row,rotated?'height':'width')-2*padding;
     final height=n(row,rotated?'width':'height')-2*padding;
     final wrap=key!='confirmedUniversalStudentUid'&&(row['wrap']==true||key=='address');
     final maxLines=wrap?math.min(4,math.max(2,(height/7.5).floor())):1;
     final requested=((row['fontSize'] as num?)??GlobalIdCardReview.defaultTextSize(row)).toDouble();
-    var size=requested;
-    var output=value;
-    try {
-      final fit=IdCardLayout.fitText(value,width:width,height:height,fontSize:requested,minFontSize:6,
-        wrap:wrap,maxLines:maxLines,overflow:'error',measure:(s){
-          final p=TextPainter(text:TextSpan(text:s,style:demoStyle(row,1)),textDirection:TextDirection.ltr,maxLines:1)..layout();
-          final w=p.width;p.dispose();return w;
-        });
-      output=fit.text;size=fit.fontSize;
-    } on FormatException {
-      // Keep the text visible and let actual package validation report fitting failures.
-      size=6;
-    }
     final align=row['align']=='center'?TextAlign.center:row['align']=='right'?TextAlign.right:TextAlign.left;
     final text=Align(alignment:align==TextAlign.center?Alignment.center:align==TextAlign.right?Alignment.centerRight:Alignment.centerLeft,
-      child:Text(output,textAlign:align,maxLines:maxLines,softWrap:false,overflow:TextOverflow.clip,style:demoStyle(row,size*scale)));
+      child:Text(value,textAlign:align,maxLines:maxLines,softWrap:wrap,overflow:TextOverflow.clip,style:demoStyle(row,requested*scale)));
     return Padding(padding:EdgeInsets.all(padding*scale),child:rotated?RotatedBox(quarterTurns:3,child:text):text);
   }
 
