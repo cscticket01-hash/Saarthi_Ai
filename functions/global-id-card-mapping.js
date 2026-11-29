@@ -26,6 +26,16 @@ function sanitizeMapping(slots,pages){
   result.oval=result.kind==='image'&&s.oval===true;
   result.sampleOval=s.sampleOval===true;
   result.bold=result.kind==='text'&&s.bold===true;
+  if(result.kind==='text'){
+   if(s.fontFamily!=null){
+    if(!['sans','serif','mono'].includes(s.fontFamily))bad();
+    result.fontFamily=s.fontFamily;
+   }
+   for(const flag of ['italic','underline']){
+    if(s[flag]!=null&&typeof s[flag]!=='boolean')bad();
+    if(s[flag]===true)result[flag]=true;
+   }
+  }
   result.wrap=result.kind==='text'&&s.wrap===true;
   result.roleConfidence=s.roleConfidence==='low'?'low':'medium';
   result.manual=s.manual===true;
