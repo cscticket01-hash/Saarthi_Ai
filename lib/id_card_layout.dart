@@ -27,6 +27,7 @@ class IdCardLayout {
     bool wrap = false,
     int maxLines = 1,
     String overflow = 'ellipsis',
+    List<String> optionalParts = const [],
   }) {
     if (!width.isFinite || !height.isFinite || width <= 0 || height <= 0) {
       throw const FormatException('Text region has no available space.');
@@ -41,7 +42,7 @@ class IdCardLayout {
       throw const FormatException('Invalid text fitting rules.');
     }
     final value = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    List<String> lines(double size) {
+    List<String> lines(String value, double size) {
       if (!wrap) return [value];
       final result = <String>[];
       var current = '';
@@ -81,13 +82,22 @@ class IdCardLayout {
       sizes.add(size);
     }
     sizes.add(minFontSize);
+    bool fits(List<String> parts, double size) =>
+        parts.length <= maxLines &&
+        parts.length * size * 1.25 <= height &&
+        parts.every((line) => measure(line) * size <= width);
     for (final size in sizes) {
-      final parts = lines(size);
-      if (parts.length <= maxLines &&
-          parts.length * size * 1.25 <= height &&
-          parts.every((line) => measure(line) * size <= width)) {
-        return FittedIdText(parts.join('\n'), size, false);
+      var output = value;
+      var parts = lines(output, size);
+      if (!fits(parts, size)) continue;
+      for (final extra in optionalParts) {
+        final candidate = output.isEmpty ? extra : '$output, $extra';
+        final candidateLines = lines(candidate, size);
+        if (!fits(candidateLines, size)) continue;
+        output = candidate;
+        parts = candidateLines;
       }
+      return FittedIdText(parts.join('\n'), size, false);
     }
     if (overflow == 'error')
       throw const FormatException(
@@ -99,7 +109,7 @@ class IdCardLayout {
         'Text region is too small for readable content.',
       );
     }
-    final parts = lines(minFontSize).take(limit).toList();
+    final parts = lines(value, minFontSize).take(limit).toList();
     var last = parts.last;
     while (last.isNotEmpty && measure('$last…') * minFontSize > width) {
       last = String.fromCharCodes(last.runes.take(last.runes.length - 1));
@@ -119,6 +129,7 @@ class IdCardLayout {
     PdfColor color = PdfColors.black,
     pw.TextAlign align = pw.TextAlign.left,
     String? fieldName,
+    List<String> optionalParts = const [],
   }) =>
       pw.LayoutBuilder(
         builder: (context, constraints) {
@@ -149,6 +160,7 @@ class IdCardLayout {
             wrap: wrap,
             maxLines: maxLines,
             overflow: overflow,
+            optionalParts: optionalParts,
           );
           } on FormatException catch(e) {
             if(fieldName==null)rethrow;
