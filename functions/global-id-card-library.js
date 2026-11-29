@@ -266,7 +266,7 @@ function createGlobalIdCardLibrary({db,bucket,now=Date.now,policyReviewed=proces
       if(row.analysis?.category?.kind&&row.analysis.category.kind!==row.kind)
         invalid(400,'PDF category mismatch. Correct the draft category before publishing.');
       if(row.analysis?.category?.evidence==='conflicting_headings')invalid(400,'Conflicting card categories');
-      const {bytes,sha256:packageSha256,clean}=validatePackage(b.package,row.id);
+      const {bytes,sha256:packageSha256,clean}=validatePackage(b.package,row.id,{allowTextTruncation:row.analysis?.cleanTemplate===true&&b.textFitWarningConfirmed===true});
       verifySourceGeometry(clean,row.analysis?.pages);
       if(row.packageSha256&&row.packageSha256!==packageSha256)invalid(409,'Published package is immutable; upload a new version as a new design');
       const packagePath='global-id-card-library/verified/'+row.id+'/v'+row.version+'/'+packageSha256+'.json';
