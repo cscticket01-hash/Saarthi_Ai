@@ -285,7 +285,10 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         final raw=await ManagedDeveloperService.call('id-library/preview',{'id':row['id']});
         final rasters=Map<String,dynamic>.from(raw['rasters'] as Map);
         final images=<String,Uint8List>{for(final e in rasters.entries)e.key:base64Decode(e.value as String)};
-        return <String,dynamic>{'mode':raw['mode'],'images':images,'manifest':raw['manifest'],'rasters':rasters};
+        final demo=raw['mode']=='verified'
+          ? await DeveloperGlobalIdPreview.generate({'manifest':raw['manifest'],'backgrounds':rasters},row['kind'].toString())
+          : null;
+        return <String,dynamic>{'mode':raw['mode'],'images':images,'demo':demo};
       });
       _previewTail=request.then<void>((_) {},onError:(Object _,StackTrace __){
         // A temporary failure must not poison subsequent opens of this draft.
@@ -295,7 +298,8 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
     });
   }
   Widget _previewImage(Map<String,dynamic> data,{bool large=false}){
-    final bytes=(data['images'] as Map<String,Uint8List>)['front'];
+    final bytes=data['mode']=='verified'?data['demo'] as Uint8List?
+      :(data['images'] as Map<String,Uint8List>)['front'];
     if(bytes==null)return const Center(child:Icon(Icons.badge_outlined,size:42));
     return Image.memory(bytes,fit:BoxFit.contain,cacheWidth:large?null:480,
       errorBuilder:(_,__,___)=>const Center(child:Text('Preview unavailable')));
@@ -316,13 +320,10 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         if(!snapshot.hasData)return const SizedBox(height:160,child:Center(child:CircularProgressIndicator()));
         final data=snapshot.data!,images=data['images'] as Map<String,Uint8List>;
         return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-          Text(data['mode']=='private_reference'?'Private original PDF • not published':'Verified clean artwork'),
+          Text(data['mode']=='verified'?'Fictional final print preview':'Private original PDF • not published'),
           const SizedBox(height:12),_previewImage(data,large:true),
-          if(images['back']!=null)...[const SizedBox(height:12),const Text('Back'),Image.memory(images['back']!,fit:BoxFit.contain)],
-          if(data['mode']=='verified')FutureBuilder<Uint8List>(
-            future:DeveloperGlobalIdPreview.generate({'manifest':data['manifest'],'backgrounds':data['rasters']},row['kind'].toString()),
-            builder:(_,rendered)=>rendered.hasData?Column(children:[const Text('Fictional final print preview'),Image.memory(rendered.data!,fit:BoxFit.contain)]):
-              rendered.hasError?const Text('Final print preview unavailable'):const LinearProgressIndicator()),
+          if(data['mode']!='verified'&&images['back']!=null)...[
+            const SizedBox(height:12),const Text('Back'),Image.memory(images['back']!,fit:BoxFit.contain)],
         ]));
       })),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))])));
