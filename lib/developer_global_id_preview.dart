@@ -76,12 +76,12 @@ class DeveloperGlobalIdPreview {
       if(actual!=qr)throw FormatException('$side demo print QR mismatch.');
     }
   }
-  static Future<Uint8List> generate(Map<String,dynamic> package,String kind,{bool validateQuality=false}) async{
+  static Future<Uint8List> generate(Map<String,dynamic> package,String kind,{bool validateQuality=false, bool allowTextTruncation=false}) async{
     final m=manifest(package);
     final raw=Map<String,dynamic>.from(package['backgrounds'] as Map);
     final backgrounds={for(final e in raw.entries)e.key:base64Decode(e.value as String)};
     if(validateQuality){
-      if(m.regions.any((r)=>r.kind=='text'&&r.overflow!='error'))throw const FormatException('All text fields must use full readable content, without ellipsis.');
+      if(!allowTextTruncation&&m.regions.any((r)=>r.kind=='text'&&r.overflow!='error'))throw const FormatException('All text fields must use full readable content, without ellipsis.');
       await IdCardEngine.render(m,qualityData(kind),images:demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true);
     }
     final pdf=await IdCardEngine.render(m,demoData(kind),images:demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true);
