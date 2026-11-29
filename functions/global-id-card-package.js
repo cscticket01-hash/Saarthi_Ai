@@ -55,17 +55,28 @@ function validatePackage(input,id,{allowTextTruncation=false}={}){
   if(!allowTextTruncation&&r.kind==='text'&&r.overflow!==undefined&&r.overflow!=='error')bad('Text truncation is not allowed in new ID templates: '+r.key);
   if(r.key==='qr'&&(Math.min(r.width,r.height)*pw/w<12||Math.min(r.width,r.height)<8))bad('QR region too small');
   if(r.key==='photo'&&(r.width*pw/w<8||r.height*ph/h<10))bad('Photo region too small');
+  const allowOverlapWith=r.allowOverlapWith??[];
+  if(!Array.isArray(allowOverlapWith)||allowOverlapWith.length>=m.regions.length||
+    new Set(allowOverlapWith).size!==allowOverlapWith.length||
+    allowOverlapWith.some(k=>k===r.key||k==='qr'||!fields.has(k))||
+    (r.key==='qr'&&allowOverlapWith.length))bad('Invalid overlap exception');
   return {key:r.key,side:r.side,kind:r.kind,x:r.x,y:r.y,width:r.width,height:r.height,
    ...(r.kind==='text'&&r.fontFamily&&r.fontFamily!=='sans'?{fontFamily:r.fontFamily}:{}),
    ...(r.kind==='text'&&r.italic===true?{italic:true}:{}),
    ...(r.kind==='text'&&r.underline===true?{underline:true}:{}),
+   ...(allowOverlapWith.length?{allowOverlapWith}:{}),
    label:r.label??'',fontSize,minFontSize,padding,wrap,maxLines,rotation,fit,shape,align:r.align??'left',
    ...(r.kind==='text'&&allowTextTruncation&&r.overflow==='ellipsis'?{textFitWarningAccepted:true}:{}),
    overflow:r.kind==='text'&&!allowTextTruncation?'error':r.overflow??'error',textColor:r.textColor??'#000000',bold:r.kind==='text'&&r.bold===true,focusX:r.focusX??.5,focusY:r.focusY??.35,required:r.required===true&&r.key!=='confirmedUniversalStudentUid'};
  });
  if(!keys.has('front:name')||!regions.some(r=>r.key==='qr'))bad('Name and authentication QR required');
+ for(const a of regions)for(const key of a.allowOverlapWith??[]){
+  const b=regions.find(r=>r.side===a.side&&r.key===key);
+  if(!b?.allowOverlapWith?.includes(a.key))bad('Invalid overlap exception reference');
+ }
  for(let i=0;i<regions.length;i++)for(const b of regions.slice(i+1)){
-  const a=regions[i];if(a.side===b.side&&a.x<b.x+b.width&&b.x<a.x+a.width&&a.y<b.y+b.height&&b.y<a.y+a.height)bad('Overlapping template regions');
+  const a=regions[i];if(a.side===b.side&&a.x<b.x+b.width&&b.x<a.x+a.width&&a.y<b.y+b.height&&b.y<a.y+a.height&&
+    !(a.allowOverlapWith?.includes(b.key)&&b.allowOverlapWith?.includes(a.key)))bad('Overlapping template regions');
  }
  const back=regions.some(r=>r.side==='back'),bg=input.backgrounds;
  if(!bg||typeof bg!=='object'||Array.isArray(bg)||Object.keys(bg).some(k=>!['front','back'].includes(k))||!!bg.back!==back)bad('Artwork sides must match manifest');
