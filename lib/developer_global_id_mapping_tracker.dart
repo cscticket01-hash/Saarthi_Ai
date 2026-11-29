@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'developer_global_id_preview.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -7,19 +9,111 @@ import 'global_id_card_review.dart';
 
 /// Drafts may be corrected visually. Approved immutable versions remain read-only.
 class DeveloperGlobalIdMappingTracker extends StatefulWidget {
-  const DeveloperGlobalIdMappingTracker({super.key,required this.name,required this.kind,required this.data,this.save,this.publish});
+  const DeveloperGlobalIdMappingTracker({super.key,required this.name,required this.kind,required this.data,this.save,this.publish,this.publishClean,this.templateId});
   final String name,kind;
   final Future<Map<String,dynamic>> data;
   final Future<Map<String,dynamic>> Function(Map<String,dynamic>)? save;
   final Future<void> Function()? publish;
+  final String? templateId;
+  final Future<void> Function(Map<String,dynamic>, String, int)? publishClean;
   @override State<DeveloperGlobalIdMappingTracker> createState()=>_TrackerState();
 }
 enum _ResizeEdge { left, top, right, bottom }
 
-class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
+class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTickerProviderStateMixin {
   String side='front',field='logo',shape='rectangle',tool='draw',assignRole='logo';
   bool manual=false,saving=false,dirty=false,syncMask=false;
-  String? error;
+  String? error, failedRole, failedSide;
+  bool get clean => loaded?.cleanTemplate == true && widget.publishClean != null;
+  Timer? validationTimer;
+  int validationVersion = 0;
+  bool validating = false;
+  bool approved = false;
+  Map<String,dynamic>? cleanPackage;
+  Uint8List? demoPreview;
+  late final AnimationController outlinePulse = AnimationController(
+    vsync: this, duration: const Duration(seconds: 1),
+  );
+
+  @override
+  void dispose() {
+    validationTimer?.cancel();
+    outlinePulse.dispose();
+    super.dispose();
+  }
+
+  void scheduleValidation() {
+    if (!clean) return;
+    final version = ++validationVersion;
+    validationTimer?.cancel();
+    cleanPackage = null;
+    demoPreview = null;
+    approved = false;
+    failedRole = null;
+    failedSide = null;
+    outlinePulse.stop();
+    validating = true;
+    validationTimer = Timer(const Duration(milliseconds: 450), () => validate(version));
+  }
+
+  Future<void> validate(int version) async {
+    try {
+      if (overlaps() > 0) throw const FormatException('Separate overlapping fields.');
+      final candidate = GlobalIdCardReview.package(
+        widget.templateId!, loaded!.pages, copy(slots), loaded!.images,
+        useSourceArtwork: true,
+      );
+      final preview = await DeveloperGlobalIdPreview.generate(candidate, widget.kind, validateQuality: true);
+      if (!mounted || version != validationVersion) return;
+      setState(() {
+        cleanPackage = candidate;
+        demoPreview = preview;
+        error = null;
+        validating = false;
+      });
+    } catch (e) {
+      if (!mounted || version != validationVersion) return;
+      final message = e is FormatException ? e.message : 'Card preview unavailable. Reopen the draft to retry.';
+      final fieldError = RegExp(r'^([A-Za-z]+) \((front|back)\):').firstMatch(message);
+      setState(() {
+        failedRole = fieldError?.group(1);
+        failedSide = fieldError?.group(2);
+        error = fieldError == null ? message : '${label(failedRole)}: adjust the highlighted box and check the preview.';
+        validating = false;
+      });
+      if (fieldError != null && !MediaQuery.disableAnimationsOf(context)) outlinePulse.repeat();
+    }
+  }
+
+  Widget sizeGuide(Map<String,dynamic> row, BoxConstraints c, double w, double h) {
+    final box = rect(row);
+    final rotated = row['rotation'] == -90;
+    final tooSmall = GlobalIdCardReview.readabilityIssue(row) != null;
+    final growAlongText = !tooSmall || (rotated ? box.height : box.width) < 6;
+    final growAcrossText = tooSmall && (rotated ? box.width : box.height) < 7.5;
+    final addWidth = (rotated ? growAcrossText : growAlongText);
+    final addHeight = (rotated ? growAlongText : growAcrossText);
+    final width = math.min(w, addWidth ? math.max(box.width * 1.45, 7.6) : box.width);
+    final height = math.min(h, addHeight ? math.max(box.height * 1.45, 7.6) : box.height);
+    final x = box.left.clamp(0, w - width).toDouble();
+    final y = box.top.clamp(0, h - height).toDouble();
+    return Positioned(
+      left: x / w * c.maxWidth, top: y / h * c.maxHeight,
+      width: width / w * c.maxWidth, height: height / h * c.maxHeight,
+      child: IgnorePointer(child: AnimatedBuilder(
+        animation: outlinePulse,
+        builder: (context, child) => Opacity(
+          opacity: MediaQuery.disableAnimationsOf(context) || outlinePulse.value < .55 ? 1 : .2,
+          child: child,
+        ),
+        child: Semantics(label: 'Suggested ${label(row['key'])} box size',
+          child: DecoratedBox(decoration: BoxDecoration(
+            border: Border.all(color: Colors.deepOrange, width: 3),
+            boxShadow: const [BoxShadow(color: Colors.orangeAccent, blurRadius: 7, spreadRadius: 1)],
+          ))),
+      )),
+    );
+  }
   late final Future<_Mapping> mapping;
   _Mapping? loaded;
   List<Map<String,dynamic>> slots=[];
@@ -46,13 +140,14 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
         setState(() {
           loaded = data;
           slots = copy(data.saved ?? data.automatic);
-          if (!data.verified && widget.save != null) {
+          if (!data.verified && !clean && widget.save != null) {
             slots = GlobalIdCardReview.fitOutputRegions(
               data.pages, slots, minimumOnly: true,
             );
           }
           revision = data.revision;
           manual = !data.verified && widget.save != null;
+          scheduleValidation();
         });
       }
       return data;
@@ -76,9 +171,9 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
   void history(bool backward){
     final from=backward?undo:redo,to=backward?redo:undo;
     if(from.isEmpty)return;
-    setState((){to.add(copy(slots));slots=from.removeLast();selected=-1;dirty=true;});
+    setState((){to.add(copy(slots));slots=from.removeLast();selected=-1;dirty=true;scheduleValidation();});
   }
-  void change(void Function() action){setState((){checkpoint();error=null;action();});}
+  void change(void Function() action){setState((){checkpoint();error=null;action();scheduleValidation();});}
   void selectField(String key){
     setState((){
       field=key;selected=slots.indexWhere((r)=>r['side']==side&&r['key']==key);
@@ -274,6 +369,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
         row['manual']=true;row['roleConfidence']='medium';
       }
       start=null;point=null;original=null;dragRect=null;dragBefore=null;
+      scheduleValidation();
     });
   }
   void cancelDrag(){setState((){start=null;point=null;original=null;dragRect=null;dragBefore=null;});}
@@ -286,7 +382,8 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
   }
   Future<void> saveMapping({bool publish=false})async{
     if(widget.save==null||saving||loaded==null)return;
-    if(publish){
+    if(publish && clean && (cleanPackage == null || !approved || validating || start != null)) return;
+    if(publish && !clean){
       if(!slots.any((r)=>r['key']=='name'&&r['side']=='front')||!slots.any((r)=>r['key']=='qr')){setState(()=>error='Map the front name and authentication QR before publishing.');return;}
       final fitted = GlobalIdCardReview.fitOutputRegions(
         loaded!.pages, slots, minimumOnly: true,
@@ -324,6 +421,11 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
       final result=await widget.save!({'sourceSha256':loaded!.sourceSha256,'mappingRevision':revision,'slots':copy(slots)});
       if(!mounted)return;
       setState((){revision=(result['mappingRevision'] as num).toInt();dirty=false;});
+      if (publish && clean) {
+        await widget.publishClean!(cleanPackage!, loaded!.sourceSha256!, revision);
+        if (mounted) Navigator.pop(context, 'published');
+        return;
+      }
       // Return the requested action only after durable mapping ACK. The parent
       // opens the existing clean-artwork and final print verification pipeline.
       if(widget.publish!=null){setState(()=>saving=false);Navigator.pop(context,publish?'publish':'draft');return;}
@@ -360,12 +462,12 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
         SizedBox(width:220,child:DropdownButtonFormField<String>(value:roles.contains(field)?field:'logo',isExpanded:true,
           decoration:const InputDecoration(labelText:'Field to select',isDense:true),
           items:[for(final role in roles)DropdownMenuItem(value:role,child:Text(label(role)))],onChanged:saving?null:(v)=>selectField(v!))),
-        for(final t in ['draw','move','resize','mask'])ChoiceChip(label:Text({'draw':'Draw','move':'Move','resize':'Resize','mask':'Sample mask'}[t]!),
+        for(final t in ['draw','move','resize',if(!clean)'mask'])ChoiceChip(label:Text({'draw':'Draw','move':'Move','resize':'Resize','mask':'Sample mask'}[t]!),
           selected:tool==t,onSelected:saving?null:(_)=>setState(()=>tool=t)),
         IconButton(tooltip:'Undo',onPressed:saving||undo.isEmpty?null:()=>history(true),icon:const Icon(Icons.undo)),
         IconButton(tooltip:'Redo',onPressed:saving||redo.isEmpty?null:()=>history(false),icon:const Icon(Icons.redo)),
         TextButton(onPressed:saving?null:()=>change((){slots=copy(loaded!.automatic);selected=-1;}),child:const Text('Reset to automatic')),
-        TextButton.icon(onPressed:saving?null:()=>change((){slots=GlobalIdCardReview.fitOutputRegions(loaded!.pages,slots);selected=-1;}),icon:const Icon(Icons.fit_screen),label:const Text('Fit readable text boxes')),
+        if(!clean) TextButton.icon(onPressed:saving?null:()=>change((){slots=GlobalIdCardReview.fitOutputRegions(loaded!.pages,slots);selected=-1;}),icon:const Icon(Icons.fit_screen),label:const Text('Fit readable text boxes')),
       ]),
       Wrap(spacing:8,runSpacing:4,children:[
         for(final s in ['rectangle','square',if(imageRole)...['circle','oval']])ChoiceChip(label:Text(s[0].toUpperCase()+s.substring(1)),
@@ -384,10 +486,10 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
           if(row['key']=='')TextButton(onPressed:saving?null:()=>change((){row['key']='__static';row['roleConfidence']='medium';row['manual']=true;}),child:const Text('Keep as decoration')),
         ],
       ]),
-      for(final r in slots.where((r)=>GlobalIdCardReview.readabilityIssue(r)!=null))
+      if(!clean) for(final r in slots.where((r)=>GlobalIdCardReview.readabilityIssue(r)!=null))
         Text(GlobalIdCardReview.readabilityIssue(r)!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
       if(row!=null&&tool=='mask')FilterChip(label:const Text('Oval sample removal'),selected:row['sampleOval']==true,onSelected:saving?null:(v)=>change((){row['sampleOval']=v;shape=v?'oval':'rectangle';})),
-      if(tool=='move'||tool=='resize')CheckboxListTile(contentPadding:EdgeInsets.zero,dense:true,value:syncMask,
+      if(!clean&&(tool=='move'||tool=='resize'))CheckboxListTile(contentPadding:EdgeInsets.zero,dense:true,value:syncMask,
         onChanged:saving?null:(v)=>setState(()=>syncMask=v==true),title:const Text('Move sample-removal mask with the selection')),
       if(row!=null&&GlobalIdCardReview.textFields.contains(row['key']))Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
         FilterChip(label:const Text('Vertical text'),selected:row['rotation']==-90,onSelected:saving?null:(v)=>change((){row['rotation']=v?-90:0;row['manual']=true;})),
@@ -423,7 +525,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
         Text(widget.name,style:Theme.of(context).textTheme.titleMedium),
         Text(data.verified?'Approved template mapping • read only':manual&&revision>0?'Saved draft mapping • not published':'Automatic detection candidates • not yet approved'),
         if(!data.verified&&revision>0&&!manual)const Text('Saved corrections are available in Manual Mapping.'),
-        if(editable)...[
+        if(editable&&!clean)...[
           const SizedBox(height:8),
           Wrap(spacing:8,children:[
             ChoiceChip(label:const Text('Automatic Mapping'),selected:!manual,onSelected:saving?null:(_)=>setState(()=>manual=false)),
@@ -446,6 +548,9 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
             Image.memory(image,fit:BoxFit.fill),
             for(final row in visible.where((r)=>n(r,'width')>0&&n(r,'height')>0))
               overlay(row,rect(row),c,w,h,data.verified),
+            if(clean)
+              for(final row in visible.where((r)=>r['key']==failedRole&&r['side']==failedSide))
+                sizeGuide(row,c,w,h),
             if(manual&&validSelection&&dragRect==null)overlay(slots[selected],rect(slots[selected]),c,w,h,false,ghost:true),
             if(manual&&tool=='mask'&&validSelection&&slots[selected]['sample_x']!=null)
               overlay({'key':'Sample mask','oval':slots[selected]['sampleOval']==true},rect(slots[selected],prefix:'sample_'),c,w,h,false,ghost:true),
@@ -462,22 +567,31 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker>{
           avatar:Icon(found(key)?Icons.check_circle_outline:Icons.help_outline,size:17,color:found(key)?(data.verified?Colors.green.shade700:Colors.red.shade700):Colors.orange.shade800))]),
         if(manual&&overlaps()>0)Text(overlaps().toString()+' overlapping selection pairs. Resolve before publication.',style:TextStyle(color:Theme.of(context).colorScheme.error)),
         const Text('Red: automatic • Blue: manual • Orange: uncertain • Green: approved. Missing fields may not exist in this design.'),
-        ExpansionTile(title:const Text('Mapping coordinates'),children:[
+        if(!clean) ExpansionTile(title:const Text('Mapping coordinates'),children:[
           for(final row in visible)ListTile(dense:true,title:Text(label(row['key'])),onTap:manual?()=>hit(rect(row).center):null,
             subtitle:Text('X '+n(row,'x').toStringAsFixed(1)+' • Y '+n(row,'y').toStringAsFixed(1)+' • W '+n(row,'width').toStringAsFixed(1)+' • H '+n(row,'height').toStringAsFixed(1))),
         ]),
+        if(clean && demoPreview != null) ...[
+          Image.memory(demoPreview!, fit: BoxFit.contain),
+          CheckboxListTile(
+            value: approved,
+            onChanged: saving ? null : (value) => setState(() => approved = value == true),
+            title: const Text('I checked the demo card, field positions and clean artwork.'),
+          ),
+        ],
         if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
-        if(saving)const LinearProgressIndicator(),
+        if(saving||validating)const LinearProgressIndicator(),
       ]));
     })),
     actions:[TextButton(onPressed:saving?null:close,child:const Text('Close')),
       if(widget.save!=null&&loaded?.verified==false)...[
         OutlinedButton(onPressed:saving?null:()=>saveMapping(),child:Text(widget.publish!=null?'Save Draft':'Save Mapping')),
-        if(widget.publish!=null)FilledButton(onPressed:saving?null:()=>saveMapping(publish:true),child:const Text('Publish')),
+        if(widget.publish!=null&&(!clean||cleanPackage!=null))FilledButton(onPressed:saving||(clean&&!approved)?null:()=>saveMapping(publish:true),child:const Text('Publish')),
       ]]));
 }
 class _Mapping{
-  _Mapping(this.verified,this.pages,this.automatic,this.images,this.category,this.saved,this.sourceSha256,this.revision);
+  _Mapping(this.verified,this.pages,this.automatic,this.images,this.category,this.saved,this.sourceSha256,this.revision,{this.cleanTemplate=false});
+  final bool cleanTemplate;
   final bool verified;
   final List<Map<String,dynamic>> pages,automatic;
   final List<Map<String,dynamic>>? saved;
@@ -498,6 +612,6 @@ class _Mapping{
     final pages=(analysis['pages'] as List).map((r)=>Map<String,dynamic>.from(r as Map)).toList();
     if(pages.isEmpty)throw const FormatException('No analyzed pages');
     final saved=(raw['manualSlots'] as List?)?.map((r)=>Map<String,dynamic>.from(r as Map)).toList();
-    return _Mapping(false,pages,analysis['cleanTemplate']==true?GlobalIdCardReview.cleanTemplateSlots(pages):GlobalIdCardReview.detectSlots(pages,images),images,(analysis['category'] as Map?)?['kind']?.toString(),saved,raw['sourceSha256'] as String?,(raw['mappingRevision'] as num?)?.toInt()??0);
+    return _Mapping(false,pages,analysis['cleanTemplate']==true?GlobalIdCardReview.cleanTemplateSlots(pages):GlobalIdCardReview.detectSlots(pages,images),images,(analysis['category'] as Map?)?['kind']?.toString(),saved,raw['sourceSha256'] as String?,(raw['mappingRevision'] as num?)?.toInt()??0,cleanTemplate:analysis['cleanTemplate']==true);
   }
 }
