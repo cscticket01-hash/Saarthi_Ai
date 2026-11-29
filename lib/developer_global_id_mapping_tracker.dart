@@ -444,7 +444,16 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
 
   void begin(Offset p){
     if(saving)return;
-    if(tool=='move'){
+    final qrIndex=tool=='mask'?-1:slots.lastIndexWhere((row)=>
+      row['side']==side&&row['key']=='qr'&&rect(row).contains(p));
+    if(qrIndex>=0){
+      setState((){
+        selected=qrIndex;
+        field='qr';
+        shape=selectionShape(slots[qrIndex]);
+      });
+      original=rect(slots[qrIndex]);
+    }else if(tool=='move'){
       if(!validSelection||!rect(slots[selected]).contains(p))hit(p);
       if(!validSelection||!rect(slots[selected]).contains(p))return;
       original=rect(slots[selected]);
@@ -457,7 +466,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     final origin=start;if(origin==null)return;
     setState((){
       point=p;
-      if(tool=='move'&&original!=null){
+      if(original!=null){
         final old=original!,d=p-origin;
         dragRect=Rect.fromLTWH((old.left+d.dx).clamp(0,math.max(0,w-old.width)).toDouble(),
           (old.top+d.dy).clamp(0,math.max(0,h-old.height)).toDouble(),old.width,old.height);
@@ -479,7 +488,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     setState((){
       if(dragBefore!=null){undo.add(dragBefore!);if(undo.length>40)undo.removeAt(0);redo.clear();}
       dirty=true;error=null;
-      if(tool=='draw'){
+      if(tool=='draw'&&original==null){
         // Replace an existing role on this side, or draw a new role.
         final existing=field.isEmpty||field=='__static'?selected:slots.indexWhere((v)=>v['side']==side&&v['key']==field);
         if(existing>=0&&existing<slots.length&&slots[existing]['side']==side){selected=existing;}
@@ -498,7 +507,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       }else if(validSelection){
         final row=slots[selected];
         if(tool=='mask'){setRect(row,r,prefix:'sample_');row['sampleOval']=shape=='circle'||shape=='oval';}
-        else{setRect(row,r);if(syncMask)setRect(row,r,prefix:'sample_');}
+        else{setRect(row,r);if(syncMask&&row['key']!='qr')setRect(row,r,prefix:'sample_');}
         row['manual']=true;row['roleConfidence']='medium';
       }
       start=null;point=null;original=null;dragRect=null;dragBefore=null;
@@ -822,7 +831,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       ]),
       if(clean&&remembered!=null)
         Text('Last published size for ${label(field)}: ${remembered.width.toStringAsFixed(1)} × ${remembered.height.toStringAsFixed(1)} design units'),
-      Text(tool=='draw'?'Choose a field and drag its exact area on the card.':tool=='mask'?'Draw the original sample area to erase, independently of the output field.':tool=='move'?'Select a field and drag to move it.':'Select a field and drag one of its four edge handles to resize.'),
+      Text(tool=='draw'?'Choose a field and drag its area. Drag the existing QR to move it.':tool=='mask'?'Draw the original sample area to erase, independently of the output field.':tool=='move'?'Select a field and drag to move it.':'Select a field and drag one of its four edge handles to resize.'),
     ]);
   }
   @override Widget build(BuildContext context)=>PopScope(canPop:!saving&&!dirty,child:AlertDialog(
@@ -888,13 +897,13 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             Image.memory(image,fit:BoxFit.fill),
             for(final row in visible.where((r)=>n(r,'width')>0&&n(r,'height')>0))
               overlay(row,
-                tool=='move'&&identical(row,selectedRow)?dragRect??rect(row):rect(row),
+                original!=null&&tool!='resize'&&identical(row,selectedRow)?dragRect??rect(row):rect(row),
                 c,w,h,data.verified),
             if(guide!=null)sizeGuide(guide,errorGuide!=null?failedRole:selectedRow?['key'],c,w,h),
             if(manual&&validSelection&&dragRect==null)overlay(slots[selected],rect(slots[selected]),c,w,h,false,ghost:true),
             if(manual&&tool=='mask'&&validSelection&&slots[selected]['sample_x']!=null)
               overlay({'key':'Sample mask','oval':slots[selected]['sampleOval']==true},rect(slots[selected],prefix:'sample_'),c,w,h,false,ghost:true),
-            if(dragRect!=null&&tool!='move')overlay({'key':field,'oval':shape=='circle'||shape=='oval'},dragRect!,c,w,h,false,ghost:true),
+            if(dragRect!=null&&(original==null||tool=='resize'))overlay({'key':field,'oval':shape=='circle'||shape=='oval'},dragRect!,c,w,h,false,ghost:true),
             if (manual && !saving && tool == 'resize' && validSelection)
               for (final edge in _ResizeEdge.values)
                 resizeHandle(edge, dragRect ?? rect(slots[selected]), c, w, h),
