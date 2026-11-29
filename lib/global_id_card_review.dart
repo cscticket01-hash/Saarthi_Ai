@@ -545,6 +545,12 @@ class GlobalIdCardReview {
     if(!changedInside&&masks.any((r)=>r['side']==side))throw const FormatException('Clean artwork still matches the filled sample. Verify sample removal.');
     return Uint8List.fromList(img.encodePng(target));
   }
+  static bool _regionsOverlap(Map<String,dynamic> a,Map<String,dynamic> b) =>
+      _n(a,'x')<_n(b,'x')+_n(b,'width') &&
+      _n(b,'x')<_n(a,'x')+_n(a,'width') &&
+      _n(a,'y')<_n(b,'y')+_n(b,'height') &&
+      _n(b,'y')<_n(a,'y')+_n(a,'height');
+
   static Map<String,dynamic> package(String id,List<Map<String,dynamic>> pages,
       List<Map<String,dynamic>> slots,Map<String,Uint8List> rasters,{bool useSourceArtwork=false,bool allowSmoothGradient=false,bool allowApproximateRepair=false,Set<String>? reconstructedSides,Map<String,Uint8List> cleanArtwork=const {},Map<String,Uint8List> cleanCompanion=const {}}){
     if(pages.isEmpty||pages.length>2||slots.length>128)throw const FormatException('Invalid review pages or slot count.');
@@ -575,6 +581,15 @@ class GlobalIdCardReview {
     }
     if(!regions.any((r)=>r['key']=='name'&&r['side']=='front')||!regions.any((r)=>r['key']=='qr'))
       throw const FormatException('Map the front name and authentication QR before review.');
+    for(final region in regions.where((r)=>r['key']!='qr')){
+      final overlaps=<String>[
+        for(final other in regions)
+          if(!identical(region,other)&&other['key']!='qr'&&
+             region['side']==other['side']&&_regionsOverlap(region,other))
+            other['key'] as String,
+      ];
+      if(overlaps.isNotEmpty)region['allowOverlapWith']=overlaps;
+    }
     final json=<String,dynamic>{'id':id,'version':1,'canvasWidth':w,'canvasHeight':h,
       'printWidthMm':first['printWidthMm'],'printHeightMm':first['printHeightMm'],'regions':regions};
     final manifest=IdCardManifest.fromJson(json);

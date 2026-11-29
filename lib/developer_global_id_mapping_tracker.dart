@@ -97,7 +97,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
 
   Future<void> validate(int version) async {
     try {
-      if (overlaps() > 0) throw const FormatException('Separate overlapping fields.');
+      if (overlaps() > 0) throw const FormatException('Keep the QR box clear of other fields.');
       final candidate = GlobalIdCardReview.package(
         widget.templateId!, loaded!.pages, copy(slots), loaded!.images,
         useSourceArtwork: true,
@@ -527,7 +527,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   int overlaps(){
     final active=slots.where((r)=>r['key']!='__static'&&r['key']!='').toList();var count=0;
     for(var i=0;i<active.length;i++){
-      for(final b in active.skip(i+1)){final a=active[i];if(a['side']==b['side']&&rect(a).overlaps(rect(b)))count++;}
+      for(final b in active.skip(i+1)){final a=active[i];if((a['key']=='qr'||b['key']=='qr')&&a['side']==b['side']&&rect(a).overlaps(rect(b)))count++;}
     }
     return count;
   }
@@ -569,7 +569,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         return;
       }
       if (overlaps() > 0 || slots.any((r) => r['key'] == '' || r['roleConfidence'] == 'low')) {
-        setState(() => error = 'Resolve overlapping or uncertain fields before publication.');
+        setState(() => error = 'Clear QR overlaps and confirm uncertain fields before publication.');
         return;
       }
     }
@@ -756,11 +756,29 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             child:Row(children:[Expanded(child:Text(fontNames[current]!,maxLines:1,overflow:TextOverflow.ellipsis,
               style:TextStyle(fontFamily:IdCardRegion.fontFamilies[current],fontVariations:fontVariations(current)))),const Icon(Icons.arrow_drop_down)])))),
           const SizedBox(width:6),
-          SizedBox(width:76,child:TextFormField(key:ValueKey('font:'+identityHashCode(row).toString()),
+          SizedBox(width:64,child:TextFormField(
+            key:ValueKey((identityHashCode(row), row['fontSize'])),
             initialValue:((row['fontSize'] as num?)??GlobalIdCardReview.defaultTextSize(row)).toString(),
             enabled:!saving,decoration:const InputDecoration(labelText:'Size',isDense:true),
             keyboardType:const TextInputType.numberWithOptions(decimal:true),
-            onChanged:(v){final size=double.tryParse(v);if(size!=null&&size.isFinite&&size>=6&&size<=72)setStyle('fontSize',size);})),
+            validator:(value) {
+              final size=double.tryParse(value??'');
+              return size!=null&&size.isFinite&&size>=6&&size<=72?null:'6–72';
+            },
+            autovalidateMode:AutovalidateMode.onUserInteraction,
+            onFieldSubmitted:(value) {
+              final size=double.tryParse(value);
+              if(size!=null&&size.isFinite&&size>=6&&size<=72)setStyle('fontSize',size);
+            })),
+          PopupMenuButton<int>(
+            tooltip:'Choose text size',enabled:!saving,
+            icon:const Icon(Icons.arrow_drop_down),
+            constraints:const BoxConstraints(minWidth:64,maxHeight:360),
+            onSelected:(size)=>setStyle('fontSize',size),
+            itemBuilder:(_)=>[
+              for(final size in [6,7,8,9,10,11,12,14,16,18,20,22,24,26,28,36,48,72])
+                PopupMenuItem(value:size,height:32,child:Text('$size')),
+            ]),
           for(final entry in {'bold':Icons.format_bold,'italic':Icons.format_italic,'underline':Icons.format_underlined}.entries)
             IconButton(isSelected:row[entry.key]==true,tooltip:entry.key,visualDensity:VisualDensity.compact,
               selectedIcon:Icon(entry.value,color:Theme.of(context).colorScheme.primary),icon:Icon(entry.value),
@@ -943,7 +961,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           onPressed:manual&&editable&&!saving?()=>selectField(key):null,
           label:Text(label(key)+(found(key)?'':tentative.contains(key)?' · Uncertain':' · Not found')),
           avatar:Icon(found(key)?Icons.check_circle_outline:Icons.help_outline,size:17,color:found(key)?(data.verified?Colors.green.shade700:Colors.red.shade700):Colors.orange.shade800))]),
-        if(manual&&overlaps()>0)Text(overlaps().toString()+' overlapping selection pairs. Resolve before publication.',style:TextStyle(color:Theme.of(context).colorScheme.error)),
+        if(manual&&overlaps()>0)Text(overlaps().toString()+' QR overlaps. Keep the QR box clear before publication.',style:TextStyle(color:Theme.of(context).colorScheme.error)),
         const Text('Red: automatic • Blue: manual • Orange: uncertain • Green: approved. Missing fields may not exist in this design.'),
         if(!clean) ExpansionTile(title:const Text('Mapping coordinates'),children:[
           for(final row in visible)ListTile(dense:true,title:Text(label(row['key'])),onTap:manual?()=>hit(rect(row).center):null,
