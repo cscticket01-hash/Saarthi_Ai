@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'global_id_card_review.dart';
+import 'id_card_manifest.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
-/// Drafts may be corrected visually. Approved immutable versions remain read-only.
+/// Edit mapping drafts over source or verified artwork.
 class DeveloperGlobalIdMappingTracker extends StatefulWidget {
   const DeveloperGlobalIdMappingTracker({super.key,required this.name,required this.kind,required this.data,this.save,this.publish,this.publishClean,this.templateId});
   final String name,kind;
@@ -233,6 +235,10 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           }
           revision = data.revision;
           manual = !data.verified && widget.save != null;
+          if (data.editingPublished) {
+            selected = slots.indexWhere((row)=>row['side']==side&&row['key']=='schoolName');
+            if (validSelection) field = 'schoolName';
+          }
           scheduleValidation();
         });
         if(clean) unawaited(loadRememberedSizes());
@@ -551,7 +557,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       }
       // Return the requested action only after durable mapping ACK. The parent
       // opens the existing clean-artwork and final print verification pipeline.
-      if(widget.publish!=null){setState(()=>saving=false);Navigator.pop(context,publish?'publish':'draft');return;}
+      if(widget.publish!=null||widget.publishClean!=null){setState(()=>saving=false);Navigator.pop(context,publish?'publish':'draft');return;}
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content:Text('Mapping saved. Publish still requires final review.')));
     }catch(e){if(mounted)setState(()=>error=e.toString());}
     finally{if(mounted)setState(()=>saving=false);}
@@ -574,9 +580,90 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         borderRadius:oval?BorderRadius.circular(999):null,
         border:Border.all(color:ink,width:ghost?2.5:1.8),
         color:ghost?ink.withOpacity(.12):null),
-        child:Align(alignment:Alignment.topLeft,child:Text(label(row['key']),maxLines:1,overflow:TextOverflow.ellipsis,
-          style:TextStyle(fontSize:10,color:ink,backgroundColor:Colors.white))))));
+        clipBehavior:Clip.hardEdge,
+        child:!ghost && (GlobalIdCardReview.textFields.contains(row['key']) ||
+            GlobalIdCardReview.imageFields.contains(row['key']) || row['key']=='qr')
+          ? demoField(row,c.maxWidth/w)
+          : Align(alignment:Alignment.topLeft,child:Text(label(row['key']),maxLines:1,overflow:TextOverflow.ellipsis,
+              style:TextStyle(fontSize:10,color:ink,backgroundColor:Colors.white))))));
   }
+  static const fontNames = {'sans':'DejaVu Sans','serif':'Serif','mono':'Monospace'};
+  static const themeColours = [
+    0xFFFFFFFF,0xFFE7E6E6,0xFFADB9CA,0xFF8497B0,0xFF44546A,0xFF222222,0xFF000000,
+    0xFFDDEBF7,0xFFBDD7EE,0xFF9DC3E6,0xFF5B9BD5,0xFF2E75B6,0xFF1F4E79,0xFF17365D,
+    0xFFE2EFDA,0xFFC6E0B4,0xFFA9D18E,0xFF70AD47,0xFF548235,0xFF375623,0xFF203817,
+    0xFFFCE4D6,0xFFF8CBAD,0xFFF4B084,0xFFED7D31,0xFFC55A11,0xFF843C0C,0xFF522506,
+  ];
+  static const standardColours = [
+    0xFFC00000,0xFFFF0000,0xFFFFC000,0xFFFFFF00,0xFF00B050,0xFF00B0F0,0xFF7030A0,
+  ];
+  late final demoImages = DeveloperGlobalIdPreview.demoImages();
+  late final demoValues = {
+    ...DeveloperGlobalIdPreview.demoData(widget.kind),
+    'confirmedUniversalStudentUid':'Student ID - STU-DEMO-000001',
+  };
+
+  Widget styleControls(Map<String,dynamic> row){
+    void setStyle(String key,Object value)=>change((){row[key]=value;row['manual']=true;});
+    final hex=(row['textColor']??'#000000').toString();
+    String colourHex(int value)=>'#${value.toRadixString(16).substring(2).toUpperCase()}';
+    Widget palette(String title,List<int> colours)=>Column(
+      crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(title),
+        const SizedBox(height:4),
+        SizedBox(width:210,child:Wrap(children:[
+          for(final colour in colours) Tooltip(message:colourHex(colour),child:InkWell(
+            onTap:()=>Navigator.pop(context,colourHex(colour)),
+            child:Container(width:28,height:28,margin:const EdgeInsets.all(1),
+              decoration:BoxDecoration(color:Color(colour),border:Border.all(color:Colors.grey)),
+              child:hex.toUpperCase()==colourHex(colour)
+                ? Icon(Icons.check,size:16,color:Color(colour).computeLuminance()>.45?Colors.black:Colors.white)
+                : null),
+          )),
+        ])),
+      ]);
+    return Wrap(spacing:6,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
+      DropdownButton<String>(
+        value:fontNames.containsKey(row['fontFamily'])?row['fontFamily'] as String:'sans',
+        items:[for(final entry in fontNames.entries)DropdownMenuItem(
+          value:entry.key,child:Text(entry.value,style:TextStyle(fontFamily:IdCardRegion.fontFamilies[entry.key])))],
+        onChanged:saving?null:(value)=>setStyle('fontFamily',value!)),
+      for(final entry in {'bold':Icons.format_bold,'italic':Icons.format_italic,'underline':Icons.format_underlined}.entries)
+        IconButton(isSelected:row[entry.key]==true,tooltip:entry.key,
+          selectedIcon:Icon(entry.value,color:Theme.of(context).colorScheme.primary),
+          icon:Icon(entry.value),onPressed:saving?null:()=>setStyle(entry.key,row[entry.key]!=true)),
+      OutlinedButton.icon(icon:Icon(Icons.square,color:Color(0xFF000000|(int.tryParse(hex.substring(1),radix:16)??0))),
+        label:const Text('Text Colour'),onPressed:saving?null:()async{
+          final value=await showDialog<String>(context:context,builder:(context)=>SimpleDialog(
+            title:const Text('Text Colour'),contentPadding:const EdgeInsets.all(16),
+            children:[palette('Theme Colors',themeColours),const SizedBox(height:12),palette('Standard Colors',standardColours)]));
+          if(mounted&&value!=null&&identical(selection,row))setStyle('textColor',value);
+        }),
+    ]);
+  }
+
+  Widget demoField(Map<String,dynamic> row,double scale){
+    final key=row['key'];
+    if(key=='qr')return FittedBox(child:SizedBox.square(dimension:120,child:QrImageView(
+      data:DeveloperGlobalIdPreview.qr,backgroundColor:Colors.white)));
+    final asset=demoImages[key];
+    if(asset!=null){
+      final image=Image.memory(asset,fit:key=='photo'?BoxFit.cover:BoxFit.contain);
+      return row['oval']==true?ClipOval(child:image):image;
+    }
+    final value=demoValues[key]?.toString()??label(key);
+    final hex=(row['textColor']??'#000000').toString();
+    final text=Align(alignment:Alignment.centerLeft,child:Text(value,
+      maxLines:row['wrap']==true||key=='address'?4:1,overflow:TextOverflow.ellipsis,
+      style:TextStyle(color:Color(0xFF000000|(int.tryParse(hex.substring(1),radix:16)??0)),
+        fontFamily:IdCardRegion.fontFamilies[row['fontFamily']??'sans'],
+        fontSize:((row['fontSize'] as num?)??12)*scale,
+        fontWeight:row['bold']==true?FontWeight.bold:null,
+        fontStyle:row['italic']==true?FontStyle.italic:null,
+        decoration:row['underline']==true?TextDecoration.underline:null)));
+    return row['rotation']==-90?RotatedBox(quarterTurns:3,child:text):text;
+  }
+
   Widget controls(){
     final row=selection;
     final remembered=rememberedSizes[sizeKey(row??{'key':field})];
@@ -593,9 +680,10 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         TextButton(onPressed:saving?null:()=>change((){slots=copy(loaded!.automatic);selected=-1;}),child:const Text('Reset to automatic')),
         if(!clean) TextButton.icon(onPressed:saving?null:()=>change((){slots=GlobalIdCardReview.fitOutputRegions(loaded!.pages,slots);selected=-1;}),icon:const Icon(Icons.fit_screen),label:const Text('Fit readable text boxes')),
       ]),
-      Wrap(spacing:8,runSpacing:4,children:[
+      Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
         for(final s in ['rectangle','square',if(imageRole)...['circle','oval']])ChoiceChip(label:Text(s[0].toUpperCase()+s.substring(1)),
           selected:shape==s,onSelected:saving?null:(_){setState(()=>shape=s);if(row!=null&&imageRole)change((){row['oval']=s=='circle'||s=='oval';row['manual']=true;});}),
+        if(row!=null&&GlobalIdCardReview.textFields.contains(row['key']))styleControls(row),
         if(row!=null)...[
           TextButton.icon(onPressed:saving?null:()=>change((){row['roleConfidence']='medium';row['manual']=true;}),icon:const Icon(Icons.check),label:const Text('Confirm selection')),
           TextButton.icon(onPressed:saving?null:()=>change((){slots.removeAt(selected);selected=-1;}),icon:const Icon(Icons.delete_outline),label:const Text('Remove selection')),
@@ -618,14 +706,11 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       if(row!=null&&GlobalIdCardReview.textFields.contains(row['key']))Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
         FilterChip(label:const Text('Vertical text'),selected:row['rotation']==-90,onSelected:saving?null:(v)=>change((){row['rotation']=v?-90:0;row['manual']=true;})),
         FilterChip(label:const Text('Wrap text'),selected:row['wrap']==true,onSelected:saving?null:(v)=>change((){row['wrap']=v;row['manual']=true;})),
-        FilterChip(label:const Text('Bold'),selected:row['bold']==true,onSelected:saving?null:(v)=>change((){row['bold']=v;row['manual']=true;})),
         DropdownButton<String>(value:row['align'] as String? ?? 'left',items:[for(final v in ['left','center','right'])DropdownMenuItem(value:v,child:Text(v))],
           onChanged:saving?null:(v)=>change((){row['align']=v;row['manual']=true;})),
         SizedBox(width:95,child:TextFormField(key:ValueKey('font:'+identityHashCode(row).toString()),initialValue:(row['fontSize']??12).toString(),
           decoration:const InputDecoration(labelText:'Font size',isDense:true),keyboardType:const TextInputType.numberWithOptions(decimal:true),
           onFieldSubmitted:(v){final size=double.tryParse(v);if(size!=null&&size>=6&&size<=72)change((){row['fontSize']=size;row['manual']=true;});})),
-        SizedBox(width:115,child:TextFormField(key:ValueKey('color:'+identityHashCode(row).toString()),initialValue:(row['textColor']??'#000000').toString(),
-          decoration:const InputDecoration(labelText:'Text colour',isDense:true),onFieldSubmitted:(v){if(RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(v))change((){row['textColor']=v;row['manual']=true;});})),
       ]),
       if(clean&&remembered!=null)
         Text('Last published size for ${label(field)}: ${remembered.width.toStringAsFixed(1)} × ${remembered.height.toStringAsFixed(1)} design units'),
@@ -649,7 +734,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       final data=snapshot.data!;
       final current=data.pages.firstWhere((p)=>p['side']==side,orElse:()=>data.pages.first);
       final active=current['side'].toString(),w=n(current,'canvasWidth'),h=n(current,'canvasHeight');
-      final shown=manual?slots:data.automatic;
+      final shown=manual?slots:(data.saved??data.automatic);
       final visible=shown.where((r)=>r['side']==active&&r['key']!='__static').toList();
       final tracked=shown.where((r)=>r['key']!=''&&r['key']!='__static'&&r['roleConfidence']!='low').map((r)=>r['key']).toSet();
       final tentative=shown.where((r)=>r['roleConfidence']=='low').map((r)=>r['key']).toSet();
@@ -689,7 +774,9 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           child:Stack(clipBehavior:Clip.hardEdge,fit:StackFit.expand,children:[
             Image.memory(image,fit:BoxFit.fill),
             for(final row in visible.where((r)=>n(r,'width')>0&&n(r,'height')>0))
-              overlay(row,rect(row),c,w,h,data.verified),
+              overlay(row,
+                tool=='move'&&identical(row,selectedRow)?dragRect??rect(row):rect(row),
+                c,w,h,data.verified),
             if(guide!=null)sizeGuide(guide,errorGuide!=null?failedRole:selectedRow?['key'],c,w,h),
             if(manual&&validSelection&&dragRect==null)overlay(slots[selected],rect(slots[selected]),c,w,h,false,ghost:true),
             if(manual&&tool=='mask'&&validSelection&&slots[selected]['sample_x']!=null)
@@ -722,17 +809,17 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     })),
     actions:[TextButton(onPressed:saving?null:close,child:const Text('Close')),
       if(widget.save!=null&&loaded?.verified==false)...[
-        OutlinedButton(onPressed:saving?null:()=>saveMapping(),child:Text(widget.publish!=null?'Save Draft':'Save Mapping')),
-        if(widget.publish!=null)
+        OutlinedButton(onPressed:saving?null:()=>saveMapping(),child:Text(widget.publish!=null||widget.publishClean!=null?'Save Draft':'Save Mapping')),
+        if(widget.publish!=null||widget.publishClean!=null)
           FilledButton(
             onPressed: saving ? null : ()=>saveMapping(publish:true),
-            child: const Text('Publish'),
+            child: Text(loaded?.editingPublished==true?'Publish Changes':'Publish'),
           ),
       ]]));
 }
 class _Mapping{
-  _Mapping(this.verified,this.pages,this.automatic,this.images,this.category,this.saved,this.sourceSha256,this.revision,{this.cleanTemplate=false});
-  final bool cleanTemplate;
+  _Mapping(this.verified,this.pages,this.automatic,this.images,this.category,this.saved,this.sourceSha256,this.revision,{this.cleanTemplate=false,this.editingPublished=false});
+  final bool cleanTemplate,editingPublished;
   final bool verified;
   final List<Map<String,dynamic>> pages,automatic;
   final List<Map<String,dynamic>>? saved;
@@ -744,9 +831,14 @@ class _Mapping{
     final images=<String,Uint8List>{for(final e in rasters.entries)e.key:base64Decode(e.value as String)};
     if(raw['mode']=='verified'){
       final manifest=Map<String,dynamic>.from(raw['manifest'] as Map);
-      final pages=[for(final side in images.keys)<String,dynamic>{'side':side,'canvasWidth':manifest['canvasWidth'],'canvasHeight':manifest['canvasHeight']}];
+      final pages=[for(final side in images.keys)<String,dynamic>{'side':side,'canvasWidth':manifest['canvasWidth'],'canvasHeight':manifest['canvasHeight'],'printWidthMm':manifest['printWidthMm'],'printHeightMm':manifest['printHeightMm']}];
       final slots=(manifest['regions'] as List).map((r)=>Map<String,dynamic>.from(r as Map)).toList();
       for(final row in slots)row['oval']=row['shape']=='oval';
+      if(raw['editPublished']==true){
+        final saved=(raw['manualSlots'] as List?)?.map((r)=>Map<String,dynamic>.from(r as Map)).toList();
+        return _Mapping(false,pages,slots,images,null,saved,raw['sourceSha256'] as String?,
+          (raw['mappingRevision'] as num?)?.toInt()??0,cleanTemplate:true,editingPublished:true);
+      }
       return _Mapping(true,pages,slots,images,null,null,null,0);
     }
     final analysis=Map<String,dynamic>.from(raw['analysis'] as Map);
