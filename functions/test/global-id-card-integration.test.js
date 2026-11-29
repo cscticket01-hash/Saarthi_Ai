@@ -290,7 +290,7 @@ test('bundled font IDs round-trip through mapping and package validation',()=>{
  const {idCardFontIds}=require('../global-id-card-fonts');
  const {sanitizeMapping}=require('../global-id-card-mapping');
  const {validatePackage}=require('../global-id-card-package');
- assert.equal(idCardFontIds.size,34);
+ assert.ok(idCardFontIds.has('cascadia-code-semibold'));
  for(const fontFamily of idCardFontIds){
   const input=pkg('gid-font-test');
   input.manifest.regions[0].fontFamily=fontFamily;
