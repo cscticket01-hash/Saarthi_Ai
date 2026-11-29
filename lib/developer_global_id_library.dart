@@ -292,7 +292,10 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         final images=<String,Uint8List>{for(final e in rasters.entries)e.key:base64Decode(e.value as String)};
         return <String,dynamic>{'mode':raw['mode'],'images':images,'manifest':raw['manifest'],'rasters':rasters};
       });
-      _previewTail=request.then<void>((_) {},onError:(Object _,StackTrace __){});
+      _previewTail=request.then<void>((_) {},onError:(Object _,StackTrace __){
+        // A temporary failure must not poison subsequent opens of this draft.
+        if(identical(_previews[key],request))_previews.remove(key);
+      });
       return request;
     });
   }
@@ -304,10 +307,17 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
   }
   Future<void> showPreview(Map<String,dynamic> row)async{
     if(busy)return;
-    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+    var request = _preview(row);
+    await showDialog<void>(context:context,builder:(ctx)=>StatefulBuilder(
+      builder:(ctx, update)=>AlertDialog(
       title:Text(row['name'].toString()),
-      content:SizedBox(width:620,child:FutureBuilder<Map<String,dynamic>>(future:_preview(row),builder:(_,snapshot){
-        if(snapshot.hasError)return const Text('Preview unavailable. Close and refresh the library to retry.');
+      content:SizedBox(width:620,child:FutureBuilder<Map<String,dynamic>>(future:request,builder:(_,snapshot){
+        if(snapshot.connectionState==ConnectionState.done&&snapshot.hasError){
+          return Column(mainAxisSize:MainAxisSize.min,children:[
+            const Text('Preview unavailable.'),
+            TextButton(onPressed:()=>update(()=>request=_preview(row)),child:const Text('Retry preview')),
+          ]);
+        }
         if(!snapshot.hasData)return const SizedBox(height:160,child:Center(child:CircularProgressIndicator()));
         final data=snapshot.data!,images=data['images'] as Map<String,Uint8List>;
         return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
@@ -320,7 +330,7 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
               rendered.hasError?const Text('Final print preview unavailable'):const LinearProgressIndicator()),
         ]));
       })),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))])));
   }
   Future<void> trackMapping(Map<String,dynamic> row)async{
     if(busy||reviewing.contains(row['id'].toString())||deleting.contains(row['id'].toString()))return;
