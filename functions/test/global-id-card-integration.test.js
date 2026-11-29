@@ -248,3 +248,39 @@ test('school selection protection prevents developer deletion and is race-safe w
  await assert.rejects(library.developerAction('delete',{id:template.id,confirmed:true,revokePublished:true,confirmUnused:true},actor),{status:409});
  assert.equal((await library.schoolAction('list',{},member)).templates.some(t=>t.id===template.id),true);
 });
+
+test('published mapping updates styling and QR position under the original template ID',async()=>{
+ const {library,docs,actor}=fixture();
+ const {template}=await library.developerAction('upload',{name:'Mapping edit',kind:'studentId',
+  syntheticSampleConfirmed:true,pdfBase64:syntheticProbePdf().toString('base64')},actor);
+ const row=docs.get('global_id_card_library/'+template.id);
+ row.mappingState='review_required';
+ row.analysis={pages:[{side:'front',canvasWidth:300,canvasHeight:300,printWidthMm:54,printHeightMm:54}]};
+ const original=pkg(template.id);
+ await library.developerAction('publish',{id:template.id,sourceSha256:row.sourceSha256,
+  package:original,reviewConfirmed:true},actor);
+ const edit={id:template.id,editPublished:true};
+ const tracked=await library.developerAction('preview',edit,actor);
+ const slots=tracked.manifest.regions;
+ Object.assign(slots[0],{fontFamily:'serif',italic:true,underline:true,bold:true,textColor:'#FFFFFF'});
+ slots.find(r=>r.key==='qr').x+=5;
+ const draft=await library.developerAction('save-mapping',{...edit,sourceSha256:tracked.sourceSha256,
+  mappingRevision:tracked.mappingRevision,slots},actor);
+ const unpublished=await library.developerAction('preview',{id:template.id},actor);
+ assert.equal(unpublished.manifest.regions[0].italic,undefined);
+ const resumed=await library.developerAction('preview',edit,actor);
+ assert.equal(resumed.manualSlots[0].fontFamily,'serif');
+ const publish={...edit,sourceSha256:tracked.sourceSha256,mappingRevision:draft.mappingRevision,
+  package:{manifest:{...tracked.manifest,regions:slots}},reviewConfirmed:true};
+ await library.developerAction('publish',publish,actor);
+ await assert.rejects(library.developerAction('publish',publish,actor),{status:409});
+ const updated=await library.developerAction('preview',{id:template.id},actor);
+ assert.equal(updated.manifest.id,template.id);
+ assert.equal(updated.manifest.regions[0].textColor,'#FFFFFF');
+ assert.equal(updated.manifest.regions[0].italic,true);
+ assert.equal(updated.manifest.regions[0].underline,true);
+ assert.equal(updated.manifest.regions.find(r=>r.key==='qr').x,15);
+ assert.deepEqual(updated.rasters,unpublished.rasters);
+ const listed=await library.developerAction('list',{},actor);
+ assert.deepEqual(listed.templates.map(r=>r.id),[template.id]);
+});
