@@ -127,6 +127,44 @@ class IdCardEngine {
     );
   }
 
+  static String _romanClass(String value) {
+    const grades = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII',
+      'IX', 'X', 'XI', 'XII'];
+    final suffix = value.trim().toUpperCase().replaceFirst(
+      RegExp(r'^CLASS(?:\s+|\s*[-:]\s*|(?=\d))'), '',
+    );
+    final grade = int.tryParse(suffix);
+    if (grade != null) return grade >= 1 && grade <= 12 ? grades[grade - 1] : '';
+    return grades.contains(suffix) ? suffix : '';
+  }
+
+  static String regionText(IdCardManifest template, IdCardRegion region, Map<String, dynamic> data) {
+    final label = region.key == 'confirmedUniversalStudentUid' ||
+            (IdCardIdentity.isGlobalId(template.id) && region.key == 'class')
+        ? '' : region.label;
+    return '$label${data[region.key] ?? ''}';
+  }
+
+  static bool hideStudentUid(IdCardRegion region, Map<String, dynamic> data) =>
+      region.key == 'confirmedUniversalStudentUid' &&
+      (data[region.key]?.toString().trim().isEmpty ?? true);
+
+  static List<String> optionalAddressParts(
+    IdCardManifest template, IdCardRegion region, Map<String, dynamic> data,
+  ) {
+    if (!IdCardIdentity.isGlobalId(template.id) || region.key != 'address') {
+      return const [];
+    }
+    return [
+      if ((data['pinCode'] as String?)?.isNotEmpty == true) "PIN: ${data['pinCode']}",
+      if ((data['district'] as String?)?.isNotEmpty == true) "Dist: ${data['district']}",
+    ];
+  }
+
+  static bool imageCover(IdCardManifest template, IdCardRegion region) =>
+      region.fit == 'cover' &&
+      !(IdCardIdentity.isGlobalId(template.id) && region.key == 'logo');
+
   static Map<String,dynamic> normalizedInput(IdCardManifest template,Map<String,dynamic> data) {
     if(IdCardIdentity.isGlobalId(template.id)){
       String first(List<String> keys){
@@ -140,9 +178,10 @@ class IdCardEngine {
         'schoolName':first(['schoolName','nameOfSchool']),
         'schoolLocation':first(['schoolLocation','schoolAddress']),
         'parentName':first(['parentName','fatherName','guardianName']),
-        'dob':first(['dateOfBirth','dob']),'class':first(['studentClass','class']),
+        'dob':first(['dateOfBirth','dob']),'class':_romanClass(first(['studentClass','class'])),
         'rollNo':first(['rollNo','roll']),'contact':first(['parentContact','contact','contactNo','phone']),
-        'address':first(['streetAddress','address']),
+        'address':data['streetAddress'] != null ? first(['streetAddress']) : first(['address']),
+        'district':first(['district']),
         'pinCode':first(['pinCode','pin','pincode']),'session':first(['academicSession','session','academicYear']),
         'confirmedUniversalStudentUid':first(['_greenBlueVerifiedUid']).isEmpty?'':'Student ID - ${first(['_greenBlueVerifiedUid'])}',
       };
@@ -216,7 +255,7 @@ class IdCardEngine {
     data = normalizedInput(template,data);
     qr = compactQr(qr);
     for (final r in template.regions) {
-      if ((r.isRequired || (IdCardIdentity.isGlobalId(template.id)&&r.key=='confirmedUniversalStudentUid')) &&
+      if (r.isRequired &&
           (r.kind == 'image'
               ? images[r.key] == null
               : r.kind == 'qr'
@@ -228,7 +267,8 @@ class IdCardEngine {
     // Only Indic fields become images; other text stays in searchable PDF text.
     final shapedText = <String, Uint8List>{};
     for (final region in template.regions.where((r) => r.kind == 'text')) {
-      final value = '${region.label}${data[region.key] ?? ''}';
+      if (hideStudentUid(region, data)) continue;
+      final value = regionText(template, region, data);
       Uint8List? rendered;
       try {
       rendered = await IdCardIndicText.rasterize(
@@ -241,6 +281,7 @@ class IdCardEngine {
         align: region.align,
         color: 0xFF000000 | int.parse(region.textColor.substring(1),radix:16),
         bold:IdCardIdentity.isGlobalId(template.id)&&region.bold,
+        optionalParts: optionalAddressParts(template, region, data),
       );
       } on FormatException catch(e) {
         if(!IdCardIdentity.isGlobalId(template.id))rethrow;
@@ -417,7 +458,7 @@ class PreparedIdCard {
               fit: pw.BoxFit.contain,
             ),
           ),
-        for (final r in template.regions.where((r) => r.side == name))
+        for (final r in template.regions.where((r) => r.side == name && !IdCardEngine.hideStudentUid(r, data)))
           pw.Positioned(
             left: r.x,
             top: r.y,
@@ -432,7 +473,7 @@ class PreparedIdCard {
                             ? pw.SizedBox()
                             : IdCardLayout.image(
                                 images[r.key]!,
-                                cover: r.fit == 'cover',
+                                cover: IdCardEngine.imageCover(template, r),
                                 focusX: r.focusX,
                                 focusY: r.focusY,
                                 imageCache: _printImageCache,
@@ -454,7 +495,8 @@ class PreparedIdCard {
                           fit: pw.BoxFit.fill,
                         )
                       : IdCardLayout.text(
-                          '${r.label}${data[r.key] ?? ''}',
+                          IdCardEngine.regionText(template, r, data),
+                          optionalParts: IdCardEngine.optionalAddressParts(template, r, data),
                           font: r.bold ? (boldFont??font) : font,
                           color: PdfColor.fromHex(r.textColor),
                           fontSize: r.fontSize,
