@@ -29,7 +29,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   Timer? validationTimer;
   int validationVersion = 0;
   bool validating = false;
-  bool approved = false;
+  List<String> textFitWarnings = [];
   Map<String,dynamic>? cleanPackage;
   Uint8List? demoPreview;
   late final AnimationController outlinePulse = AnimationController(
@@ -49,7 +49,8 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     validationTimer?.cancel();
     cleanPackage = null;
     demoPreview = null;
-    approved = false;
+    textFitWarnings = [];
+    error = null;
     failedRole = null;
     failedSide = null;
     if (!outlinePulse.isAnimating && !MediaQuery.disableAnimationsOf(context)) {
@@ -66,12 +67,38 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         widget.templateId!, loaded!.pages, copy(slots), loaded!.images,
         useSourceArtwork: true,
       );
-      final preview = await DeveloperGlobalIdPreview.generate(candidate, widget.kind, validateQuality: true);
+      final regions = (candidate['manifest'] as Map)['regions'] as List;
+      final warnings = <String>[];
+      String? firstRole, firstSide;
+      late Uint8List preview;
+      while (true) {
+        try {
+          preview = await DeveloperGlobalIdPreview.generate(candidate, widget.kind,
+            validateQuality: true, allowTextTruncation: warnings.isNotEmpty);
+          break;
+        } on FormatException catch (failure) {
+          if (!mounted || version != validationVersion) return;
+          final match = RegExp(r'^([A-Za-z]+) \((front|back)\): Text cannot fit').firstMatch(failure.message);
+          if (match == null) rethrow;
+          final role = match.group(1), pageSide = match.group(2);
+          final region = regions.cast<Map<String,dynamic>>().where((r) =>
+              r['kind']=='text' && r['key']==role && r['side']==pageSide &&
+              r['overflow']=='error').firstOrNull;
+          if (region == null) rethrow;
+          region['overflow'] = 'ellipsis';
+          firstRole ??= role;
+          firstSide ??= pageSide;
+          warnings.add('${label(role)} ($pageSide): ${failure.message.substring(failure.message.indexOf(':')+1).trim()}');
+        }
+      }
       if (!mounted || version != validationVersion) return;
       setState(() {
         cleanPackage = candidate;
         demoPreview = preview;
-        error = null;
+        failedRole = firstRole;
+        failedSide = firstSide;
+        textFitWarnings = warnings;
+        error = warnings.firstOrNull;
         validating = false;
       });
     } catch (e) {
@@ -441,7 +468,10 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   }
   Future<void> saveMapping({bool publish=false})async{
     if(widget.save==null||saving||loaded==null)return;
-    if(publish && clean && (cleanPackage == null || !approved || validating || start != null)) return;
+    if(publish && clean && (cleanPackage == null || validating || start != null)) {
+      if (!validating && error == null) setState(()=>error='Finish editing and wait for the card preview.');
+      return;
+    }
     if(publish && !clean){
       if(!slots.any((r)=>r['key']=='name'&&r['side']=='front')||!slots.any((r)=>r['key']=='qr')){setState(()=>error='Map the front name and authentication QR before publishing.');return;}
       final fitted = GlobalIdCardReview.fitOutputRegions(
@@ -481,7 +511,14 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Are you sure?'),
-          content: Text('Publish "${widget.name}" as a free ID card template?'),
+          content: Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('Publish "${widget.name}" as a free ID card template?'),
+            if(textFitWarnings.isNotEmpty)...[
+              const SizedBox(height:12),
+              const Text('Long text in these boxes may be shortened with an ellipsis:'),
+              for(final warning in textFitWarnings)Text(warning),
+            ],
+          ]),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
@@ -495,7 +532,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         ),
       );
       if (!mounted || confirmed != true || saving || version != validationVersion ||
-          cleanPackage == null || !approved || start != null) return;
+          cleanPackage == null || start != null) return;
     }
     setState((){saving=true;error=null;});
     try{
@@ -596,7 +633,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       const Text('Track Mapping Data'),
       if(clean) Text(
         validating ? 'Checking the card preview…' :
-        error ?? (approved ? 'Ready to publish.' : 'Review and confirm the demo card to enable Publish.'),
+        error ?? 'Review the demo card before publishing.',
         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
           color: error!=null&&!validating ? Theme.of(context).colorScheme.error : null,
         ),
@@ -672,11 +709,6 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         ]),
         if(clean && demoPreview != null) ...[
           Image.memory(demoPreview!, fit: BoxFit.contain),
-          CheckboxListTile(
-            value: approved,
-            onChanged: saving ? null : (value) => setState(() => approved = value == true),
-            title: const Text('I checked the demo card, field positions and clean artwork.'),
-          ),
         ],
         if(!clean&&error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
         if(clean&&failed!=null&&errorGuide==null)
@@ -689,8 +721,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         OutlinedButton(onPressed:saving?null:()=>saveMapping(),child:Text(widget.publish!=null?'Save Draft':'Save Mapping')),
         if(widget.publish!=null)
           FilledButton(
-            onPressed: saving || (clean && (validating || cleanPackage==null || !approved))
-              ? null : ()=>saveMapping(publish:true),
+            onPressed: saving ? null : ()=>saveMapping(publish:true),
             child: const Text('Publish'),
           ),
       ]]));
