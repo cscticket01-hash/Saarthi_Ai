@@ -416,6 +416,28 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         return;
       }
     }
+    if (publish && clean) {
+      final version = validationVersion;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Are you sure?'),
+          content: Text('Publish "${widget.name}" as a free ID card template?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Yes, publish'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true || saving || version != validationVersion ||
+          cleanPackage == null || !approved || start != null) return;
+    }
     setState((){saving=true;error=null;});
     try{
       final result=await widget.save!({'sourceSha256':loaded!.sourceSha256,'mappingRevision':revision,'slots':copy(slots)});
