@@ -51,22 +51,23 @@ class _NativeIdCardPreviewState extends State<NativeIdCardPreview> {
     fontWeight:r.bold?FontWeight.bold:null,
     fontFamilyFallback:const ['VidyaNotoBengali','VidyaNotoDevanagari']);
   FittedIdText fitGlobal(IdCardRegion r,Map<String,dynamic> data){
-    final value=r.label+(data[r.key]?.toString()??'');
+    final value = IdCardEngine.regionText(widget.template, r, data);
     try{
       return IdCardLayout.fitText(value,width:r.contentWidth,height:r.contentHeight,
         measure:(s){
           final p=TextPainter(text:TextSpan(text:s,style:globalStyle(r,1)),
             textDirection:TextDirection.ltr,maxLines:1)..layout();
           final width=p.width;p.dispose();return width;
-        },fontSize:r.fontSize,minFontSize:r.minFontSize,wrap:r.wrap,maxLines:r.maxLines,overflow:'error');
+        },optionalParts:IdCardEngine.optionalAddressParts(widget.template, r, data),fontSize:r.fontSize,minFontSize:r.minFontSize,wrap:r.wrap,maxLines:r.maxLines,overflow:r.textFitWarningAccepted ? r.overflow : 'error');
     }on FormatException catch(e){throw FormatException('${r.key} (${r.side}): ${e.message}');}
   }
   Widget content(IdCardRegion r, Map<String, dynamic> data, String qr) {
+    if (IdCardEngine.hideStudentUid(r, data)) return const SizedBox.shrink();
     if (r.kind == 'image') {
       final bytes = widget.images[r.key];
       if (bytes == null) return const SizedBox.shrink();
       final photo = Image.memory(
-        bytes, fit: r.fit == 'cover' ? BoxFit.cover : BoxFit.contain,
+        bytes, fit: IdCardEngine.imageCover(widget.template, r) ? BoxFit.cover : BoxFit.contain,
         alignment: Alignment(r.focusX * 2 - 1, r.focusY * 2 - 1),
       );
       return r.shape == 'oval' ? ClipOval(child: photo) : photo;
@@ -186,11 +187,11 @@ class _NativeIdCardPreviewState extends State<NativeIdCardPreview> {
     final data = IdCardEngine.normalizedInput(widget.template, widget.data);
     final qr = IdCardEngine.compactQr(widget.qr);
     final global=IdCardIdentity.isGlobalId(widget.template.id);
-    final missing = widget.template.regions.where((r) => (r.isRequired||(global&&r.key=='confirmedUniversalStudentUid')) &&
+    final missing = widget.template.regions.where((r) => r.isRequired &&
       (r.kind == 'image' ? widget.images[r.key] == null :
         r.kind == 'qr' ? qr.isEmpty : (data[r.key]?.toString().trim().isEmpty ?? true)));
     final fittingErrors=<String>[];
-    if(global)for(final r in widget.template.regions.where((r)=>r.kind=='text')){
+    if(global)for(final r in widget.template.regions.where((r)=>r.kind=='text'&&!IdCardEngine.hideStudentUid(r,data))){
       try{fitGlobal(r,data);}on FormatException catch(e){fittingErrors.add(e.message);}
     }
     if(global&&qr.isNotEmpty)for(final r in widget.template.regions.where((r)=>r.kind=='qr')){
