@@ -42,6 +42,8 @@ function validatePackage(input,id,{allowTextTruncation=false}={}){
   keys.add(key);
   const fontSize=r.fontSize??12,minFontSize=r.minFontSize??8,padding=r.padding??0;
   const maxLines=r.maxLines??1,wrap=r.wrap===true,rotation=r.rotation??0,fit=r.fit??'contain',shape=r.shape??'rect';
+   if(r.fontFamily!==undefined&&!['sans','serif','mono'].includes(r.fontFamily))bad('Invalid font family');
+   for(const flag of ['italic','underline'])if(r[flag]!==undefined&&typeof r[flag]!=='boolean')bad('Invalid text style');
   if(r.bold!==undefined&&typeof r.bold!=='boolean')bad('Invalid font weight');
   if(!labels.has(r.label??'')||!finite(fontSize,6,72)||!finite(minFontSize,6,fontSize)||!finite(padding,0,Math.min(r.width,r.height)/2)||padding*2>=Math.min(r.width,r.height)||
    !Number.isInteger(maxLines)||maxLines<1||maxLines>12||(!wrap&&maxLines!==1)||
@@ -53,9 +55,12 @@ function validatePackage(input,id,{allowTextTruncation=false}={}){
   if(r.key==='qr'&&(Math.min(r.width,r.height)*pw/w<12||Math.min(r.width,r.height)<8))bad('QR region too small');
   if(r.key==='photo'&&(r.width*pw/w<8||r.height*ph/h<10))bad('Photo region too small');
   return {key:r.key,side:r.side,kind:r.kind,x:r.x,y:r.y,width:r.width,height:r.height,
+   ...(r.kind==='text'&&r.fontFamily&&r.fontFamily!=='sans'?{fontFamily:r.fontFamily}:{}),
+   ...(r.kind==='text'&&r.italic===true?{italic:true}:{}),
+   ...(r.kind==='text'&&r.underline===true?{underline:true}:{}),
    label:r.label??'',fontSize,minFontSize,padding,wrap,maxLines,rotation,fit,shape,align:r.align??'left',
    ...(r.kind==='text'&&allowTextTruncation&&r.overflow==='ellipsis'?{textFitWarningAccepted:true}:{}),
-   overflow:r.kind==='text'&&!allowTextTruncation?'error':r.overflow??'error',textColor:r.textColor??'#000000',bold:r.kind==='text'&&r.bold===true,focusX:r.focusX??.5,focusY:r.focusY??.35,required:r.required===true||r.key==='confirmedUniversalStudentUid'};
+   overflow:r.kind==='text'&&!allowTextTruncation?'error':r.overflow??'error',textColor:r.textColor??'#000000',bold:r.kind==='text'&&r.bold===true,focusX:r.focusX??.5,focusY:r.focusY??.35,required:r.required===true&&r.key!=='confirmedUniversalStudentUid'};
  });
  if(!keys.has('front:name')||!regions.some(r=>r.key==='qr'))bad('Name and authentication QR required');
  for(let i=0;i<regions.length;i++)for(const b of regions.slice(i+1)){
