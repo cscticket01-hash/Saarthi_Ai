@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'developer_global_id_preview.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show FontVariation;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'global_id_card_review.dart';
 import 'id_card_manifest.dart';
+import 'id_card_layout.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 /// Edit mapping drafts over source or verified artwork.
@@ -29,6 +31,27 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   String? error, failedRole, failedSide;
   bool get clean => loaded?.cleanTemplate == true && widget.publishClean != null;
   Timer? validationTimer;
+  final fontMenuController = MenuController();
+  final fontListScroll = ScrollController(keepScrollOffset: false);
+  final colourMenuController = MenuController();
+  static const recentFontKey = 'global_id_card_recent_fonts_v1';
+  List<String> recentFonts = [];
+  Future<void> loadRecentFonts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ids = (prefs.getStringList(recentFontKey) ?? const <String>[])
+          .where(IdCardRegion.fontNames.containsKey).take(10).toList();
+      if (mounted) setState(() => recentFonts = ids);
+    } catch (_) { /* optional local preference */ }
+  }
+  Future<void> rememberFont(String id) async {
+    if (!IdCardRegion.fontNames.containsKey(id)) return;
+    setState(() => recentFonts = [id, ...recentFonts.where((v) => v != id)].take(10).toList());
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(recentFontKey, recentFonts);
+    } catch (_) { /* formatting still saved with the mapping */ }
+  }
   int validationVersion = 0;
   bool validating = false;
   List<String> textFitWarnings = [];
@@ -42,6 +65,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   void dispose() {
     validationTimer?.cancel();
     outlinePulse.dispose();
+    fontListScroll.dispose();
     super.dispose();
   }
 
@@ -83,6 +107,8 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           final match = RegExp(r'^([A-Za-z]+) \((front|back)\): Text cannot fit').firstMatch(failure.message);
           if (match == null) rethrow;
           final role = match.group(1), pageSide = match.group(2);
+          // A confirmed identity must never be shortened to an ambiguous UID.
+          if (role == 'confirmedUniversalStudentUid') rethrow;
           final region = regions.cast<Map<String,dynamic>>().where((r) =>
               r['kind']=='text' && r['key']==role && r['side']==pageSide &&
               r['overflow']=='error').firstOrNull;
@@ -126,8 +152,17 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     final growAcrossText = tooSmall && (rotated ? box.width : box.height) < 7.5;
     final addWidth = (rotated ? growAcrossText : growAlongText);
     final addHeight = (rotated ? growAlongText : growAcrossText);
-    final width = remembered?.width ?? math.min(w, addWidth ? math.max(box.width * 1.45, 7.6) : box.width);
-    final height = remembered?.height ?? math.min(h, addHeight ? math.max(box.height * 1.45, 7.6) : box.height);
+    var width = remembered?.width ?? math.min(w, addWidth ? math.max(box.width * 1.45, 7.6) : box.width);
+    var height = remembered?.height ?? math.min(h, addHeight ? math.max(box.height * 1.45, 7.6) : box.height);
+    if(row['key']=='confirmedUniversalStudentUid') {
+      final p=TextPainter(text:TextSpan(text:demoValues['confirmedUniversalStudentUid']!.toString(),style:demoStyle(row,6)),
+        textDirection:TextDirection.ltr,maxLines:1)..layout();
+      final padding=((row['padding'] as num?)??0)*2;
+      final along=p.width+padding+1,across=math.max(7.5,p.height)+padding+1;
+      p.dispose();
+      width=math.max(width,rotated?across:along).toDouble();
+      height=math.max(height,rotated?along:across).toDouble();
+    }
     final obstacles = [
       for (final other in slots)
         if (!identical(other,row) && other['side']==row['side'] && other['key']!='__static') rect(other),
@@ -223,11 +258,18 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   };
   @override void initState(){
     super.initState();
+    unawaited(loadRecentFonts());
     mapping=widget.data.then(_Mapping.fromData).then((data){
       if (mounted) {
         setState(() {
           loaded = data;
           slots = copy(data.saved ?? data.automatic);
+          // Repair orientation only for an already vertical-shaped front UID slot.
+          if (!data.verified && widget.kind=='studentId' && widget.save!=null) {
+            for(final row in slots.where((r)=>r['side']=='front'&&r['key']=='confirmedUniversalStudentUid')) {
+              if(n(row,'height')>n(row,'width'))row['rotation']=-90;
+            }
+          }
           if (!data.verified && !clean && widget.save != null) {
             slots = GlobalIdCardReview.fitOutputRegions(
               data.pages, slots, minimumOnly: true,
@@ -405,7 +447,16 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
 
   void begin(Offset p){
     if(saving)return;
-    if(tool=='move'){
+    final qrIndex=tool=='mask'?-1:slots.lastIndexWhere((row)=>
+      row['side']==side&&row['key']=='qr'&&rect(row).contains(p));
+    if(qrIndex>=0){
+      setState((){
+        selected=qrIndex;
+        field='qr';
+        shape=selectionShape(slots[qrIndex]);
+      });
+      original=rect(slots[qrIndex]);
+    }else if(tool=='move'){
       if(!validSelection||!rect(slots[selected]).contains(p))hit(p);
       if(!validSelection||!rect(slots[selected]).contains(p))return;
       original=rect(slots[selected]);
@@ -418,7 +469,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     final origin=start;if(origin==null)return;
     setState((){
       point=p;
-      if(tool=='move'&&original!=null){
+      if(original!=null){
         final old=original!,d=p-origin;
         dragRect=Rect.fromLTWH((old.left+d.dx).clamp(0,math.max(0,w-old.width)).toDouble(),
           (old.top+d.dy).clamp(0,math.max(0,h-old.height)).toDouble(),old.width,old.height);
@@ -440,7 +491,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     setState((){
       if(dragBefore!=null){undo.add(dragBefore!);if(undo.length>40)undo.removeAt(0);redo.clear();}
       dirty=true;error=null;
-      if(tool=='draw'){
+      if(tool=='draw'&&original==null){
         // Replace an existing role on this side, or draw a new role.
         final existing=field.isEmpty||field=='__static'?selected:slots.indexWhere((v)=>v['side']==side&&v['key']==field);
         if(existing>=0&&existing<slots.length&&slots[existing]['side']==side){selected=existing;}
@@ -451,14 +502,15 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         row['manual']=true;row['roleConfidence']='medium';
         if(!hasMask||syncMask)row['sampleOval']=imageRole&&(shape=='circle'||shape=='oval');
         if(GlobalIdCardReview.textFields.contains(field)){
-          row['fontSize']??=math.max(6.0,math.min(72.0,r.height*.8));
+          if(field=='confirmedUniversalStudentUid'&&side=='front'&&r.height>r.width)row['rotation']=-90;
+          row['fontSize']??=math.max(6.0,math.min(72.0,(row['rotation']==-90?r.width:r.height)*.8));
           if(field=='address')row['wrap']=true;
         }
         setRect(row,r);if(!hasMask||syncMask)setRect(row,r,prefix:'sample_');
       }else if(validSelection){
         final row=slots[selected];
         if(tool=='mask'){setRect(row,r,prefix:'sample_');row['sampleOval']=shape=='circle'||shape=='oval';}
-        else{setRect(row,r);if(syncMask)setRect(row,r,prefix:'sample_');}
+        else{setRect(row,r);if(syncMask&&row['key']!='qr')setRect(row,r,prefix:'sample_');}
         row['manual']=true;row['roleConfidence']='medium';
       }
       start=null;point=null;original=null;dragRect=null;dragBefore=null;
@@ -579,15 +631,15 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       child:IgnorePointer(child:Container(decoration:BoxDecoration(
         borderRadius:oval?BorderRadius.circular(999):null,
         border:Border.all(color:ink,width:ghost?2.5:1.8),
-        color:ghost?ink.withOpacity(.12):null),
+        color:null),
         clipBehavior:Clip.hardEdge,
-        child:!ghost && (GlobalIdCardReview.textFields.contains(row['key']) ||
+        child:ghost ? const SizedBox.shrink() : (GlobalIdCardReview.textFields.contains(row['key']) ||
             GlobalIdCardReview.imageFields.contains(row['key']) || row['key']=='qr')
           ? demoField(row,c.maxWidth/w)
           : Align(alignment:Alignment.topLeft,child:Text(label(row['key']),maxLines:1,overflow:TextOverflow.ellipsis,
               style:TextStyle(fontSize:10,color:ink,backgroundColor:Colors.white))))));
   }
-  static const fontNames = {'sans':'DejaVu Sans','serif':'Serif','mono':'Monospace'};
+  static const fontNames = IdCardRegion.fontNames;
   static const themeColours = [
     0xFFFFFFFF,0xFFE7E6E6,0xFFADB9CA,0xFF8497B0,0xFF44546A,0xFF222222,0xFF000000,
     0xFFDDEBF7,0xFFBDD7EE,0xFF9DC3E6,0xFF5B9BD5,0xFF2E75B6,0xFF1F4E79,0xFF17365D,
@@ -600,21 +652,58 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   late final demoImages = DeveloperGlobalIdPreview.demoImages();
   late final demoValues = {
     ...DeveloperGlobalIdPreview.demoData(widget.kind),
-    'confirmedUniversalStudentUid':'Student ID - STU-DEMO-000001',
+    'confirmedUniversalStudentUid':'Student ID - STU-EXAMPLE-000001',
   };
 
-  Widget styleControls(Map<String,dynamic> row){
-    void setStyle(String key,Object value)=>change((){row[key]=value;row['manual']=true;});
+  List<FontVariation>? fontVariations(Object? fontId, {bool bold = false}) {
+    final weight = IdCardRegion.variableFontWeight(fontId, bold: bold);
+    return weight == null ? null : [FontVariation.weight(weight)];
+  }
+
+  TextStyle demoStyle(Map<String,dynamic> row,double size) {
     final hex=(row['textColor']??'#000000').toString();
+    return TextStyle(color:Color(0xFF000000|(int.tryParse(hex.substring(1),radix:16)??0)),
+      fontFamily:IdCardRegion.fontFamilies[row['fontFamily']??'sans'],
+      fontFamilyFallback:const ['VidyaNotoBengali','VidyaNotoDevanagari'],
+      fontSize:size,height:1.25,
+      fontWeight:row['bold']==true?FontWeight.bold:null,
+      fontVariations:fontVariations(row['fontFamily'],bold:row['bold']==true),
+      fontStyle:row['italic']==true?FontStyle.italic:null,
+      decoration:row['underline']==true?TextDecoration.underline:null);
+  }
+
+  Widget styleControls(Map<String,dynamic> row){
+    void setStyle(String key,Object value) {
+      if(!saving&&identical(selection,row)&&row[key]!=value)change((){row[key]=value;row['manual']=true;});
+    }
+    final hex=(row['textColor']??'#000000').toString();
+    final current=fontNames.containsKey(row['fontFamily'])?row['fontFamily'] as String:'sans';
     String colourHex(int value)=>'#${value.toRadixString(16).substring(2).toUpperCase()}';
+    String query='';
+    final menuHeight = math.min(360.0, MediaQuery.sizeOf(context).height * .6);
+    final sorted=fontNames.keys.toList()..sort((a,b)=>fontNames[a]!.toLowerCase().compareTo(fontNames[b]!.toLowerCase()));
+    void chooseFont(String id) {
+      fontMenuController.close();
+      if (!identical(selection, row) || saving) return;
+      setStyle('fontFamily', id);
+      unawaited(rememberFont(id));
+    }
+    Widget fontItem(String id)=>ListTile(dense:true,visualDensity:VisualDensity.compact,
+      title:Text(fontNames[id]!,style:TextStyle(fontSize:17,fontFamily:IdCardRegion.fontFamilies[id],fontVariations:fontVariations(id))),
+      trailing:id==current?const Icon(Icons.check,size:18):null,
+      onTap:()=>chooseFont(id));
+    Widget section(String title,List<String> ids)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),child:Text(title,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:12))),
+      for(final id in ids)fontItem(id),
+    ]);
     Widget palette(String title,List<int> colours)=>Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(title),
-        const SizedBox(height:4),
-        SizedBox(width:210,child:Wrap(children:[
+        Text(title,style:const TextStyle(fontWeight:FontWeight.w600)),
+        const SizedBox(height:6),
+        SizedBox(width:260,child:Wrap(children:[
           for(final colour in colours) Tooltip(message:colourHex(colour),child:InkWell(
-            onTap:()=>Navigator.pop(context,colourHex(colour)),
-            child:Container(width:28,height:28,margin:const EdgeInsets.all(1),
+            onTap:(){colourMenuController.close();setStyle('textColor',colourHex(colour));},
+            child:Container(width:24,height:24,margin:const EdgeInsets.all(1),
               decoration:BoxDecoration(color:Color(colour),border:Border.all(color:Colors.grey)),
               child:hex.toUpperCase()==colourHex(colour)
                 ? Icon(Icons.check,size:16,color:Color(colour).computeLuminance()>.45?Colors.black:Colors.white)
@@ -622,46 +711,101 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           )),
         ])),
       ]);
-    return Wrap(spacing:6,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
-      DropdownButton<String>(
-        value:fontNames.containsKey(row['fontFamily'])?row['fontFamily'] as String:'sans',
-        items:[for(final entry in fontNames.entries)DropdownMenuItem(
-          value:entry.key,child:Text(entry.value,style:TextStyle(fontFamily:IdCardRegion.fontFamilies[entry.key])))],
-        onChanged:saving?null:(value)=>setStyle('fontFamily',value!)),
-      for(final entry in {'bold':Icons.format_bold,'italic':Icons.format_italic,'underline':Icons.format_underlined}.entries)
-        IconButton(isSelected:row[entry.key]==true,tooltip:entry.key,
-          selectedIcon:Icon(entry.value,color:Theme.of(context).colorScheme.primary),
-          icon:Icon(entry.value),onPressed:saving?null:()=>setStyle(entry.key,row[entry.key]!=true)),
-      OutlinedButton.icon(icon:Icon(Icons.square,color:Color(0xFF000000|(int.tryParse(hex.substring(1),radix:16)??0))),
-        label:const Text('Text Colour'),onPressed:saving?null:()async{
-          final value=await showDialog<String>(context:context,builder:(context)=>SimpleDialog(
-            title:const Text('Text Colour'),contentPadding:const EdgeInsets.all(16),
-            children:[palette('Theme Colors',themeColours),const SizedBox(height:12),palette('Standard Colors',standardColours)]));
-          if(mounted&&value!=null&&identical(selection,row))setStyle('textColor',value);
-        }),
-    ]);
+    return DecoratedBox(decoration:BoxDecoration(
+      border:Border.all(color:Theme.of(context).dividerColor),borderRadius:BorderRadius.circular(8)),
+      child:Padding(padding:const EdgeInsets.all(4),child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(
+        mainAxisSize:MainAxisSize.min,children:[
+          MenuAnchor(controller:fontMenuController,menuChildren:[
+            SizedBox(width:300,height:menuHeight,child:StatefulBuilder(builder:(ctx,refresh){
+              final filtered=sorted.where((id)=>fontNames[id]!.toLowerCase().contains(query.toLowerCase())).toList();
+              return Column(children:[
+                Padding(padding:const EdgeInsets.all(8),child:TextField(autofocus:true,
+                  decoration:const InputDecoration(isDense:true,prefixIcon:Icon(Icons.search),hintText:'Search fonts'),
+                  onChanged:(value) {
+                    refresh(()=>query=value.trim());
+                    if (fontListScroll.hasClients) fontListScroll.jumpTo(0);
+                  },
+                  onSubmitted: (_) {
+                    if (query.isEmpty || filtered.isEmpty) return;
+                    final match = filtered.firstWhere(
+                      (id)=>fontNames[id]!.toLowerCase()==query.toLowerCase(),
+                      orElse:()=>filtered.first,
+                    );
+                    chooseFont(match);
+                  })),
+                Expanded(child:Scrollbar(controller:fontListScroll,thumbVisibility:true,
+                  child:ListView(controller:fontListScroll,primary:false,children:[
+                  if(query.isEmpty)...[
+                    section('Theme Fonts',['sans','serif','mono','noto-bengali','noto-devanagari']),
+                    if(recentFonts.isNotEmpty)...[const Divider(height:1),section('Recently Used Fonts',recentFonts)],
+                    const Divider(height:1),
+                  ],
+                  section('All Fonts',filtered),
+                  if(filtered.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No matching fonts')),
+                ]))),
+              ]);
+            })),
+          ],builder:(ctx,controller,child)=>SizedBox(width:170,child:OutlinedButton(
+            onPressed:saving?null:(){if(controller.isOpen){controller.close();}else{controller.open();}},
+            child:Row(children:[Expanded(child:Text(fontNames[current]!,maxLines:1,overflow:TextOverflow.ellipsis,
+              style:TextStyle(fontFamily:IdCardRegion.fontFamilies[current],fontVariations:fontVariations(current)))),const Icon(Icons.arrow_drop_down)])))),
+          const SizedBox(width:6),
+          SizedBox(width:76,child:TextFormField(key:ValueKey('font:'+identityHashCode(row).toString()),
+            initialValue:((row['fontSize'] as num?)??GlobalIdCardReview.defaultTextSize(row)).toString(),
+            enabled:!saving,decoration:const InputDecoration(labelText:'Size',isDense:true),
+            keyboardType:const TextInputType.numberWithOptions(decimal:true),
+            onChanged:(v){final size=double.tryParse(v);if(size!=null&&size.isFinite&&size>=6&&size<=72)setStyle('fontSize',size);})),
+          for(final entry in {'bold':Icons.format_bold,'italic':Icons.format_italic,'underline':Icons.format_underlined}.entries)
+            IconButton(isSelected:row[entry.key]==true,tooltip:entry.key,visualDensity:VisualDensity.compact,
+              selectedIcon:Icon(entry.value,color:Theme.of(context).colorScheme.primary),icon:Icon(entry.value),
+              onPressed:saving?null:()=>setStyle(entry.key,row[entry.key]!=true)),
+          MenuAnchor(controller:colourMenuController,menuChildren:[
+            Padding(padding:const EdgeInsets.all(12),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+              palette('Theme Colors',themeColours),const SizedBox(height:12),palette('Standard Colors',standardColours),
+            ])),
+          ],builder:(ctx,controller,child)=>OutlinedButton.icon(
+            icon:Column(mainAxisSize:MainAxisSize.min,children:[const Text('A',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
+              Container(width:20,height:4,decoration:BoxDecoration(color:Color(0xFF000000|(int.tryParse(hex.substring(1),radix:16)??0)),border:Border.all(color:Colors.grey)))]),
+            label:const Row(mainAxisSize:MainAxisSize.min,children:[Text('Text Colour'),Icon(Icons.arrow_drop_down)]),
+            onPressed:saving?null:(){if(controller.isOpen){controller.close();}else{controller.open();}})),
+        ]))));
   }
 
   Widget demoField(Map<String,dynamic> row,double scale){
     final key=row['key'];
     if(key=='qr')return FittedBox(child:SizedBox.square(dimension:120,child:QrImageView(
-      data:DeveloperGlobalIdPreview.qr,backgroundColor:Colors.white)));
+      data:DeveloperGlobalIdPreview.qr,backgroundColor:Colors.white,
+      padding:EdgeInsets.all(IdCardLayout.qrPadding(DeveloperGlobalIdPreview.qr,120)))));
     final asset=demoImages[key];
     if(asset!=null){
       final image=Image.memory(asset,fit:key=='photo'?BoxFit.cover:BoxFit.contain);
       return row['oval']==true?ClipOval(child:image):image;
     }
     final value=demoValues[key]?.toString()??label(key);
-    final hex=(row['textColor']??'#000000').toString();
-    final text=Align(alignment:Alignment.centerLeft,child:Text(value,
-      maxLines:row['wrap']==true||key=='address'?4:1,overflow:TextOverflow.ellipsis,
-      style:TextStyle(color:Color(0xFF000000|(int.tryParse(hex.substring(1),radix:16)??0)),
-        fontFamily:IdCardRegion.fontFamilies[row['fontFamily']??'sans'],
-        fontSize:((row['fontSize'] as num?)??12)*scale,
-        fontWeight:row['bold']==true?FontWeight.bold:null,
-        fontStyle:row['italic']==true?FontStyle.italic:null,
-        decoration:row['underline']==true?TextDecoration.underline:null)));
-    return row['rotation']==-90?RotatedBox(quarterTurns:3,child:text):text;
+    final rotated=row['rotation']==-90;
+    final padding=(row['padding'] as num?)?.toDouble()??0;
+    final width=n(row,rotated?'height':'width')-2*padding;
+    final height=n(row,rotated?'width':'height')-2*padding;
+    final wrap=key!='confirmedUniversalStudentUid'&&(row['wrap']==true||key=='address');
+    final maxLines=wrap?math.min(4,math.max(2,(height/7.5).floor())):1;
+    final requested=((row['fontSize'] as num?)??GlobalIdCardReview.defaultTextSize(row)).toDouble();
+    var size=requested;
+    var output=value;
+    try {
+      final fit=IdCardLayout.fitText(value,width:width,height:height,fontSize:requested,minFontSize:6,
+        wrap:wrap,maxLines:maxLines,overflow:'error',measure:(s){
+          final p=TextPainter(text:TextSpan(text:s,style:demoStyle(row,1)),textDirection:TextDirection.ltr,maxLines:1)..layout();
+          final w=p.width;p.dispose();return w;
+        });
+      output=fit.text;size=fit.fontSize;
+    } on FormatException {
+      // Keep the text visible and let actual package validation report fitting failures.
+      size=6;
+    }
+    final align=row['align']=='center'?TextAlign.center:row['align']=='right'?TextAlign.right:TextAlign.left;
+    final text=Align(alignment:align==TextAlign.center?Alignment.center:align==TextAlign.right?Alignment.centerRight:Alignment.centerLeft,
+      child:Text(output,textAlign:align,maxLines:maxLines,softWrap:false,overflow:TextOverflow.clip,style:demoStyle(row,size*scale)));
+    return Padding(padding:EdgeInsets.all(padding*scale),child:rotated?RotatedBox(quarterTurns:3,child:text):text);
   }
 
   Widget controls(){
@@ -683,7 +827,6 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
         for(final s in ['rectangle','square',if(imageRole)...['circle','oval']])ChoiceChip(label:Text(s[0].toUpperCase()+s.substring(1)),
           selected:shape==s,onSelected:saving?null:(_){setState(()=>shape=s);if(row!=null&&imageRole)change((){row['oval']=s=='circle'||s=='oval';row['manual']=true;});}),
-        if(row!=null&&GlobalIdCardReview.textFields.contains(row['key']))styleControls(row),
         if(row!=null)...[
           TextButton.icon(onPressed:saving?null:()=>change((){row['roleConfidence']='medium';row['manual']=true;}),icon:const Icon(Icons.check),label:const Text('Confirm selection')),
           TextButton.icon(onPressed:saving?null:()=>change((){slots.removeAt(selected);selected=-1;}),icon:const Icon(Icons.delete_outline),label:const Text('Remove selection')),
@@ -708,13 +851,10 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         FilterChip(label:const Text('Wrap text'),selected:row['wrap']==true,onSelected:saving?null:(v)=>change((){row['wrap']=v;row['manual']=true;})),
         DropdownButton<String>(value:row['align'] as String? ?? 'left',items:[for(final v in ['left','center','right'])DropdownMenuItem(value:v,child:Text(v))],
           onChanged:saving?null:(v)=>change((){row['align']=v;row['manual']=true;})),
-        SizedBox(width:95,child:TextFormField(key:ValueKey('font:'+identityHashCode(row).toString()),initialValue:(row['fontSize']??12).toString(),
-          decoration:const InputDecoration(labelText:'Font size',isDense:true),keyboardType:const TextInputType.numberWithOptions(decimal:true),
-          onFieldSubmitted:(v){final size=double.tryParse(v);if(size!=null&&size>=6&&size<=72)change((){row['fontSize']=size;row['manual']=true;});})),
       ]),
       if(clean&&remembered!=null)
         Text('Last published size for ${label(field)}: ${remembered.width.toStringAsFixed(1)} × ${remembered.height.toStringAsFixed(1)} design units'),
-      Text(tool=='draw'?'Choose a field and drag its exact area on the card.':tool=='mask'?'Draw the original sample area to erase, independently of the output field.':tool=='move'?'Select a field and drag to move it.':'Select a field and drag one of its four edge handles to resize.'),
+      Text(tool=='draw'?'Choose a field and drag its area. Drag the existing QR to move it.':tool=='mask'?'Draw the original sample area to erase, independently of the output field.':tool=='move'?'Select a field and drag to move it.':'Select a field and drag one of its four edge handles to resize.'),
     ]);
   }
   @override Widget build(BuildContext context)=>PopScope(canPop:!saving&&!dirty,child:AlertDialog(
@@ -765,7 +905,12 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           onSelected:saving?null:(_)=>setState((){side=p['side'].toString();selected=-1;}))]),
         if(manual&&editable)controls(),
         const SizedBox(height:8),
-        if(image!=null&&w>0&&h>0)AspectRatio(key:previewKey,aspectRatio:w/h,child:LayoutBuilder(builder:(ctx,c)=>GestureDetector(
+        if(manual&&editable&&selectedRow!=null&&GlobalIdCardReview.textFields.contains(selectedRow['key']))...[
+          styleControls(selectedRow),const SizedBox(height:8),
+        ],
+        if(image!=null&&w>0&&h>0)Center(child:ConstrainedBox(
+          constraints:BoxConstraints(maxWidth:math.min(860.0,MediaQuery.sizeOf(context).height*.48*w/h)),
+          child:AspectRatio(key:previewKey,aspectRatio:w/h,child:LayoutBuilder(builder:(ctx,c)=>GestureDetector(
           behavior:HitTestBehavior.opaque,dragStartBehavior:DragStartBehavior.down,
           onTapUp:manual&&!saving?(e)=>hit(design(e.localPosition,c,w,h)):null,
           onPanStart:manual&&!saving&&tool!='resize'?(e)=>begin(design(e.localPosition,c,w,h)):null,
@@ -775,17 +920,17 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             Image.memory(image,fit:BoxFit.fill),
             for(final row in visible.where((r)=>n(r,'width')>0&&n(r,'height')>0))
               overlay(row,
-                tool=='move'&&identical(row,selectedRow)?dragRect??rect(row):rect(row),
+                original!=null&&tool!='resize'&&identical(row,selectedRow)?dragRect??rect(row):rect(row),
                 c,w,h,data.verified),
             if(guide!=null)sizeGuide(guide,errorGuide!=null?failedRole:selectedRow?['key'],c,w,h),
             if(manual&&validSelection&&dragRect==null)overlay(slots[selected],rect(slots[selected]),c,w,h,false,ghost:true),
             if(manual&&tool=='mask'&&validSelection&&slots[selected]['sample_x']!=null)
               overlay({'key':'Sample mask','oval':slots[selected]['sampleOval']==true},rect(slots[selected],prefix:'sample_'),c,w,h,false,ghost:true),
-            if(dragRect!=null)overlay({'key':field,'oval':shape=='circle'||shape=='oval'},dragRect!,c,w,h,false,ghost:true),
+            if(dragRect!=null&&(original==null||tool=='resize'))overlay({'key':field,'oval':shape=='circle'||shape=='oval'},dragRect!,c,w,h,false,ghost:true),
             if (manual && !saving && tool == 'resize' && validSelection)
               for (final edge in _ResizeEdge.values)
                 resizeHandle(edge, dragRect ?? rect(slots[selected]), c, w, h),
-          ])))),
+          ])))))),
         const SizedBox(height:12),
         Text('Field tracking',style:Theme.of(context).textTheme.titleSmall),
         Wrap(spacing:6,runSpacing:4,children:[for(final key in checklist)ActionChip(

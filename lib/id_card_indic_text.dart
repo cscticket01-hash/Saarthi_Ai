@@ -40,6 +40,7 @@ class IdCardIndicText {
     bool italic = false,
     bool underline = false,
     String? fontFamily,
+    double? variableFontWeight,
     bool allowEllipsis = false,
     List<String> optionalParts = const [],
   }) async {
@@ -73,10 +74,12 @@ class IdCardIndicText {
               color: ui.Color(color),
               fontSize: font,
               fontWeight:bold?ui.FontWeight.bold:null,
-              height: 1.16,
-              fontFamily: needsShaping(value)
+              fontVariations: variableFontWeight == null
+                  ? null : [ui.FontVariation.weight(variableFontWeight)],
+              height: 1.25,
+              fontFamily: fontFamily ?? (needsShaping(value)
                   ? (hasBengali ? bengaliFamily : devanagariFamily)
-                  : fontFamily ?? 'VidyaIdCardSans',
+                  : 'VidyaIdCardSans'),
               fontStyle: italic ? ui.FontStyle.italic : null,
               decoration: underline ? ui.TextDecoration.underline : null,
               fontFamilyFallback: const [bengaliFamily, devanagariFamily],
@@ -102,7 +105,7 @@ class IdCardIndicText {
         }
         candidate.dispose();
         if(font<=minFontSize)break;
-        font=(font-.5).clamp(minFontSize,fontSize).toDouble();
+        font=(font-.25).clamp(minFontSize,fontSize).toDouble();
       }
       if (painter == null && allowEllipsis) {
         for (var lines = maxLines; lines >= 1; lines--) {

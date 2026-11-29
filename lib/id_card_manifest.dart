@@ -101,10 +101,80 @@ class IdCardManifest {
 }
 
 class IdCardRegion {
+  // Stable manifest IDs; do not persist platform-dependent font names.
   static const fontFamilies = {
     'sans': 'VidyaIdCardSans',
-    'serif': 'serif',
-    'mono': 'monospace',
+    'noto-bengali': 'VidyaNotoBengali',
+    'noto-devanagari': 'VidyaNotoDevanagari',
+    'mono': 'VidyaCardMono',
+    'arimo': 'VidyaCardArimo',
+    'cascadia-code': 'VidyaCardCascadiaCode',
+    'cascadia-code-semibold': 'VidyaCardCascadiaCode',
+    'carlito': 'VidyaCardCarlito',
+    'serif': 'VidyaCardSerif',
+    'roboto': 'VidyaCardRoboto',
+    'roboto-mono': 'VidyaCardRobotoMono',
+    'open-sans': 'VidyaCardOpenSans',
+    'poppins': 'VidyaCardPoppins',
+    'montserrat': 'VidyaCardMontserrat',
+    'lora': 'VidyaCardLora',
+    'anton': 'VidyaCardAnton',
+    'abril-fatface': 'VidyaCardAbrilFatface',
+    'pacifico': 'VidyaCardPacifico',
+    'lobster': 'VidyaCardLobster',
+    'bungee': 'VidyaCardBungee',
+    'oswald': 'VidyaCardOswald',
+    'raleway': 'VidyaCardRaleway',
+    'great-vibes': 'VidyaCardGreatVibes',
+    'dancing-script': 'VidyaCardDancingScript',
+    'black-ops-one': 'VidyaCardBlackOpsOne',
+    'fredoka': 'VidyaCardFredoka',
+    'amiri': 'VidyaCardAmiri',
+    'libre-baskerville': 'VidyaCardLibreBaskerville',
+    'lexend': 'VidyaCardLexend',
+    'comfortaa': 'VidyaCardComfortaa',
+    'exo-2': 'VidyaCardExo2',
+    'playfair-display': 'VidyaCardPlayfairDisplay',
+    'cinzel': 'VidyaCardCinzel',
+    'teko': 'VidyaCardTeko',
+    'yanone': 'VidyaCardYanone',
+  };
+  static const fontNames = {
+    'sans': 'DejaVu Sans',
+    'noto-bengali': 'Noto Sans Bengali',
+    'noto-devanagari': 'Noto Sans Devanagari',
+    'mono': 'Cousine',
+    'arimo': 'Arimo',
+    'cascadia-code': 'Cascadia Code',
+    'cascadia-code-semibold': 'Cascadia Code SemiBold',
+    'carlito': 'Carlito',
+    'serif': 'Caladea',
+    'roboto': 'Roboto',
+    'roboto-mono': 'Roboto Mono',
+    'open-sans': 'Open Sans',
+    'poppins': 'Poppins',
+    'montserrat': 'Montserrat',
+    'lora': 'Lora',
+    'anton': 'Anton',
+    'abril-fatface': 'Abril Fatface',
+    'pacifico': 'Pacifico',
+    'lobster': 'Lobster',
+    'bungee': 'Bungee',
+    'oswald': 'Oswald',
+    'raleway': 'Raleway',
+    'great-vibes': 'Great Vibes',
+    'dancing-script': 'Dancing Script',
+    'black-ops-one': 'Black Ops One',
+    'fredoka': 'Fredoka',
+    'amiri': 'Amiri',
+    'libre-baskerville': 'Libre Baskerville',
+    'lexend': 'Lexend',
+    'comfortaa': 'Comfortaa',
+    'exo-2': 'Exo 2',
+    'playfair-display': 'Playfair Display',
+    'cinzel': 'Cinzel',
+    'teko': 'Teko',
+    'yanone': 'Yanone Kaffeesatz',
   };
   IdCardRegion.fromJson(Map<String, dynamic> data)
       : key = data['key'] as String,
@@ -176,6 +246,11 @@ class IdCardRegion {
   double get contentWidth => (rotation == 0 ? width : height) - 2 * padding;
   double get contentHeight => (rotation == 0 ? height : width) - 2 * padding;
   final double x, y, width, height, fontSize, minFontSize, focusX, focusY;
+  static double? variableFontWeight(Object? fontId, {bool bold = false}) {
+    if (fontId != 'cascadia-code-semibold') return null;
+    return bold ? 700.0 : 600.0;
+  }
+
   final String fontFamily;
   final bool wrap, isRequired, bold, italic, underline;
   final double padding;

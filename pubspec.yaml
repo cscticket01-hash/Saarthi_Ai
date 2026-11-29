@@ -71,6 +71,37 @@ flutter:
 
   assets:
     - assets/
+    - assets/fonts/idcard/cousine/OFL.txt
+    - assets/fonts/idcard/arimo/OFL.txt
+    - assets/fonts/idcard/cascadiacode/OFL.txt
+    - assets/fonts/idcard/carlito/OFL.txt
+    - assets/fonts/idcard/caladea/OFL.txt
+    - assets/fonts/idcard/roboto/OFL.txt
+    - assets/fonts/idcard/robotomono/OFL.txt
+    - assets/fonts/idcard/opensans/OFL.txt
+    - assets/fonts/idcard/poppins/OFL.txt
+    - assets/fonts/idcard/montserrat/OFL.txt
+    - assets/fonts/idcard/lora/OFL.txt
+    - assets/fonts/idcard/anton/OFL.txt
+    - assets/fonts/idcard/abrilfatface/OFL.txt
+    - assets/fonts/idcard/pacifico/OFL.txt
+    - assets/fonts/idcard/lobster/OFL.txt
+    - assets/fonts/idcard/bungee/OFL.txt
+    - assets/fonts/idcard/oswald/OFL.txt
+    - assets/fonts/idcard/raleway/OFL.txt
+    - assets/fonts/idcard/greatvibes/OFL.txt
+    - assets/fonts/idcard/dancingscript/OFL.txt
+    - assets/fonts/idcard/blackopsone/OFL.txt
+    - assets/fonts/idcard/fredoka/OFL.txt
+    - assets/fonts/idcard/amiri/OFL.txt
+    - assets/fonts/idcard/librebaskerville/OFL.txt
+    - assets/fonts/idcard/lexend/OFL.txt
+    - assets/fonts/idcard/comfortaa/OFL.txt
+    - assets/fonts/idcard/exo2/OFL.txt
+    - assets/fonts/idcard/playfairdisplay/OFL.txt
+    - assets/fonts/idcard/cinzel/OFL.txt
+    - assets/fonts/idcard/teko/OFL.txt
+    - assets/fonts/idcard/yanonekaffeesatz/OFL.txt
 
   fonts:
     - family: VidyaIdCardSans
@@ -84,6 +115,100 @@ flutter:
     - family: VidyaNotoDevanagari
       fonts:
         - asset: "assets/fonts/NotoSansDevanagari[wdth,wght].ttf"
+
+    - family: VidyaCardMono
+      fonts:
+        - asset: assets/fonts/idcard/cousine/Cousine-Regular.ttf
+    - family: VidyaCardArimo
+      fonts:
+        - asset: assets/fonts/idcard/arimo/Arimo-wght.ttf
+    - family: VidyaCardCascadiaCode
+      fonts:
+        - asset: assets/fonts/idcard/cascadiacode/CascadiaCode-wght.ttf
+    - family: VidyaCardCarlito
+      fonts:
+        - asset: assets/fonts/idcard/carlito/Carlito-Regular.ttf
+    - family: VidyaCardSerif
+      fonts:
+        - asset: assets/fonts/idcard/caladea/Caladea-Regular.ttf
+    - family: VidyaCardRoboto
+      fonts:
+        - asset: assets/fonts/idcard/roboto/Roboto-wdth-wght.ttf
+    - family: VidyaCardRobotoMono
+      fonts:
+        - asset: assets/fonts/idcard/robotomono/RobotoMono-wght.ttf
+    - family: VidyaCardOpenSans
+      fonts:
+        - asset: assets/fonts/idcard/opensans/OpenSans-wdth-wght.ttf
+    - family: VidyaCardPoppins
+      fonts:
+        - asset: assets/fonts/idcard/poppins/Poppins-Regular.ttf
+    - family: VidyaCardMontserrat
+      fonts:
+        - asset: assets/fonts/idcard/montserrat/Montserrat-wght.ttf
+    - family: VidyaCardLora
+      fonts:
+        - asset: assets/fonts/idcard/lora/Lora-wght.ttf
+    - family: VidyaCardAnton
+      fonts:
+        - asset: assets/fonts/idcard/anton/Anton-Regular.ttf
+    - family: VidyaCardAbrilFatface
+      fonts:
+        - asset: assets/fonts/idcard/abrilfatface/AbrilFatface-Regular.ttf
+    - family: VidyaCardPacifico
+      fonts:
+        - asset: assets/fonts/idcard/pacifico/Pacifico-Regular.ttf
+    - family: VidyaCardLobster
+      fonts:
+        - asset: assets/fonts/idcard/lobster/Lobster-Regular.ttf
+    - family: VidyaCardBungee
+      fonts:
+        - asset: assets/fonts/idcard/bungee/Bungee-Regular.ttf
+    - family: VidyaCardOswald
+      fonts:
+        - asset: assets/fonts/idcard/oswald/Oswald-wght.ttf
+    - family: VidyaCardRaleway
+      fonts:
+        - asset: assets/fonts/idcard/raleway/Raleway-wght.ttf
+    - family: VidyaCardGreatVibes
+      fonts:
+        - asset: assets/fonts/idcard/greatvibes/GreatVibes-Regular.ttf
+    - family: VidyaCardDancingScript
+      fonts:
+        - asset: assets/fonts/idcard/dancingscript/DancingScript-wght.ttf
+    - family: VidyaCardBlackOpsOne
+      fonts:
+        - asset: assets/fonts/idcard/blackopsone/BlackOpsOne-Regular.ttf
+    - family: VidyaCardFredoka
+      fonts:
+        - asset: assets/fonts/idcard/fredoka/Fredoka-wdth-wght.ttf
+    - family: VidyaCardAmiri
+      fonts:
+        - asset: assets/fonts/idcard/amiri/Amiri-Regular.ttf
+    - family: VidyaCardLibreBaskerville
+      fonts:
+        - asset: assets/fonts/idcard/librebaskerville/LibreBaskerville-wght.ttf
+    - family: VidyaCardLexend
+      fonts:
+        - asset: assets/fonts/idcard/lexend/Lexend-wght.ttf
+    - family: VidyaCardComfortaa
+      fonts:
+        - asset: assets/fonts/idcard/comfortaa/Comfortaa-wght.ttf
+    - family: VidyaCardExo2
+      fonts:
+        - asset: assets/fonts/idcard/exo2/Exo2-wght.ttf
+    - family: VidyaCardPlayfairDisplay
+      fonts:
+        - asset: assets/fonts/idcard/playfairdisplay/PlayfairDisplay-wght.ttf
+    - family: VidyaCardCinzel
+      fonts:
+        - asset: assets/fonts/idcard/cinzel/Cinzel-wght.ttf
+    - family: VidyaCardTeko
+      fonts:
+        - asset: assets/fonts/idcard/teko/Teko-wght.ttf
+    - family: VidyaCardYanone
+      fonts:
+        - asset: assets/fonts/idcard/yanonekaffeesatz/YanoneKaffeesatz-wght.ttf
 
 # Owner-authorized website, Windows and Android publication: 2026-11-03.
 # Runtime source matches verified TEST commit 10132bf; physical/load acceptance remains separate.

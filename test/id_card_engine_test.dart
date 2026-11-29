@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import '../lib/developer_global_id_mapping_tracker.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -287,11 +288,17 @@ void main() {
     expect(pending.data[key], isEmpty);
     expect(IdCardEngine.hideStudentUid(region, pending.data), isTrue);
 
+    // Flutter tests default to Ahem; measure the UID with the shipped face.
+    final uidFont = FontLoader('VidyaIdCardSans')
+      ..addFont(rootBundle.load('assets/id_card_regular.ttf'));
+    await uidFont.load();
+
     final confirmed = await IdCardEngine.prepare(
       m, {'_greenBlueVerifiedUid': 'STU-DEMO-TEST-000001'},
     );
     expect(confirmed.data[key], 'Student ID - STU-DEMO-TEST-000001');
     expect(IdCardEngine.hideStudentUid(region, confirmed.data), isFalse);
+    expect(confirmed.shapedText['front:$key'], isNotEmpty);
   });
 
 }

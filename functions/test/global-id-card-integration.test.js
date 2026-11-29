@@ -284,3 +284,22 @@ test('published mapping updates styling and QR position under the original templ
  const listed=await library.developerAction('list',{},actor);
  assert.deepEqual(listed.templates.map(r=>r.id),[template.id]);
 });
+
+
+test('bundled font IDs round-trip through mapping and package validation',()=>{
+ const {idCardFontIds}=require('../global-id-card-fonts');
+ const {sanitizeMapping}=require('../global-id-card-mapping');
+ const {validatePackage}=require('../global-id-card-package');
+ assert.ok(idCardFontIds.has('cascadia-code-semibold'));
+ for(const fontFamily of idCardFontIds){
+  const input=pkg('gid-font-test');
+  input.manifest.regions[0].fontFamily=fontFamily;
+  const rows=sanitizeMapping(input.manifest.regions,[{side:'front',canvasWidth:300,canvasHeight:300}]);
+  assert.equal(rows[0].fontFamily,fontFamily);
+  const {clean}=validatePackage(input,'gid-font-test');
+  assert.equal(clean.manifest.regions[0].fontFamily??'sans',fontFamily);
+ }
+ const bad=pkg('gid-font-test');bad.manifest.regions[0].fontFamily='arbitrary-system-font';
+ assert.throws(()=>validatePackage(bad,'gid-font-test'));
+ assert.throws(()=>sanitizeMapping(bad.manifest.regions,[{side:'front',canvasWidth:300,canvasHeight:300}]));
+});

@@ -303,6 +303,8 @@ function createGlobalIdCardLibrary({db,bucket,now=Date.now,policyReviewed=proces
       if(row.analysis?.category?.kind&&row.analysis.category.kind!==row.kind)
         invalid(400,'PDF category mismatch. Correct the draft category before publishing.');
       if(row.analysis?.category?.evidence==='conflicting_headings')invalid(400,'Conflicting card categories');
+      if(b.package?.manifest?.regions?.some(r=>r?.key==='confirmedUniversalStudentUid'&&r.overflow==='ellipsis'))
+        invalid(400,'Student ID must fit in full. Resize the vertical output region.');
       const {bytes,sha256:packageSha256,clean}=validatePackage(b.package,row.id,{allowTextTruncation:(editing||row.analysis?.cleanTemplate===true)&&b.textFitWarningConfirmed===true});
       if(editing && Object.keys(clean.backgrounds).length!==Object.keys(b.package.backgrounds).length)
         invalid(400,'Published mapping must keep all verified artwork sides');

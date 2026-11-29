@@ -45,13 +45,17 @@ class _NativeIdCardPreviewState extends State<NativeIdCardPreview> {
   String? error;
   final printBoundaries = {'front': GlobalKey(), 'back': GlobalKey()};
 
-  TextStyle globalStyle(IdCardRegion r,double size)=>TextStyle(
+  TextStyle globalStyle(IdCardRegion r,double size) {
+    final weight = IdCardRegion.variableFontWeight(r.fontFamily, bold: r.bold);
+    return TextStyle(
     color:Color(0xff000000|int.parse(r.textColor.substring(1),radix:16)),
     fontSize:size,fontFamily:IdCardRegion.fontFamilies[r.fontFamily],height:1.25,
     fontStyle:r.italic?FontStyle.italic:null,
     decoration:r.underline?TextDecoration.underline:null,
     fontWeight:r.bold?FontWeight.bold:null,
+    fontVariations: weight == null ? null : [ui.FontVariation.weight(weight)],
     fontFamilyFallback:const ['VidyaNotoBengali','VidyaNotoDevanagari']);
+  }
   FittedIdText fitGlobal(IdCardRegion r,Map<String,dynamic> data){
     final value = IdCardEngine.regionText(widget.template, r, data);
     try{
@@ -60,7 +64,7 @@ class _NativeIdCardPreviewState extends State<NativeIdCardPreview> {
           final p=TextPainter(text:TextSpan(text:s,style:globalStyle(r,1)),
             textDirection:TextDirection.ltr,maxLines:1)..layout();
           final width=p.width;p.dispose();return width;
-        },optionalParts:IdCardEngine.optionalAddressParts(widget.template, r, data),fontSize:r.fontSize,minFontSize:r.minFontSize,wrap:r.wrap,maxLines:r.maxLines,overflow:r.textFitWarningAccepted ? r.overflow : 'error');
+        },optionalParts:IdCardEngine.optionalAddressParts(widget.template, r, data),fontSize:r.fontSize,minFontSize:r.minFontSize,wrap:r.wrap,maxLines:r.maxLines,overflow:r.key!='confirmedUniversalStudentUid'&&r.textFitWarningAccepted ? r.overflow : 'error');
     }on FormatException catch(e){throw FormatException('${r.key} (${r.side}): ${e.message}');}
   }
   Widget content(IdCardRegion r, Map<String, dynamic> data, String qr) {

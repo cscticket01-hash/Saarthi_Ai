@@ -1,4 +1,5 @@
 'use strict';
+const {idCardFontIds}=require('./global-id-card-fonts');
 const {createHash}=require('node:crypto');
 const MAX=8*1024*1024;
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -42,7 +43,7 @@ function validatePackage(input,id,{allowTextTruncation=false}={}){
   keys.add(key);
   const fontSize=r.fontSize??12,minFontSize=r.minFontSize??8,padding=r.padding??0;
   const maxLines=r.maxLines??1,wrap=r.wrap===true,rotation=r.rotation??0,fit=r.fit??'contain',shape=r.shape??'rect';
-   if(r.fontFamily!==undefined&&!['sans','serif','mono'].includes(r.fontFamily))bad('Invalid font family');
+   if(r.fontFamily!==undefined&&!idCardFontIds.has(r.fontFamily))bad('Invalid font family');
    for(const flag of ['italic','underline'])if(r[flag]!==undefined&&typeof r[flag]!=='boolean')bad('Invalid text style');
   if(r.bold!==undefined&&typeof r.bold!=='boolean')bad('Invalid font weight');
   if(!labels.has(r.label??'')||!finite(fontSize,6,72)||!finite(minFontSize,6,fontSize)||!finite(padding,0,Math.min(r.width,r.height)/2)||padding*2>=Math.min(r.width,r.height)||
