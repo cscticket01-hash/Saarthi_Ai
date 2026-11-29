@@ -60,13 +60,16 @@ class WindowsDocumentTemplates {
   static bool personKind(String kind) =>
       const {'studentId', 'teacherId', 'otherStaffId'}.contains(kind);
   static bool supportsPlain(String kind) => financialKind(kind) || personKind(kind);
-  // Presentation-only filtering: never renumber existing renderer indices,
-  // modify saved school selections, or remove historical template assets.
-  static List<int> visibleCatalogIndices(String kind,List<String> names)=>[
-    if(kind=='otherStaffId'||kind=='payslip') -1,
+  // Only verified website designs may be newly selected for person cards.
+  // Retain old renderer indices/assets for already-issued cards and saved selections.
+  static List<int> visibleCatalogIndices(String kind,List<String> names,
+      {List<String> manifestIds=const [],int legacyCount=0})=>[
+    if(kind=='payslip') -1,
     for(var i=0;i<names.length;i++)
-      if(!(kind=='payslip'&&i==0)&&
-         !((kind=='teacherId'||kind=='otherStaffId')&&names[i]==manifestName)) i,
+      if(personKind(kind)
+          ? i>=legacyCount && i-legacyCount<manifestIds.length &&
+            IdCardCatalog.isGlobalId(manifestIds[i-legacyCount])
+          : !(kind=='payslip'&&i==0)) i,
   ];
   static bool plainPrintSelection(String kind, Object? value) =>
       supportsPlain(kind) && (value == null || value == plainSelection);
@@ -1386,13 +1389,14 @@ class _SchoolDocumentTemplatesScreenState
         : List<String>.from(windowsReferenceDocumentNames[kind]??const <String>[]);
 
   int _chosen() {
-    if (WindowsDocumentTemplates.plainPrintSelection(_kind,_selected[_kind])) return -1;
-    if (_kind == 'studentId') {
-      final selection = WindowsDocumentTemplates.studentCardSelection(_selected[_kind]);
-      final id = selection.split(':')[1];
-      final position=_choices(_kind).indexWhere((entry) => entry.id == id);
-      return position<0?-2:position;
+    if (WindowsDocumentTemplates.personKind(_kind)) {
+      final value=_selected[_kind];
+      if(value is! String||!value.startsWith('manifest:')||
+          !IdCardCatalog.isGlobalId(value.substring(9)))return -2;
+      final position=_choices(_kind).indexWhere((entry)=>entry.id==value.substring(9));
+      return position<0?-2:_legacyCount(_kind)+position;
     }
+    if (WindowsDocumentTemplates.plainPrintSelection(_kind,_selected[_kind])) return -1;
     final value = WindowsDocumentTemplates.financialSelection(_kind, _selected[_kind]);
     if (value == WindowsDocumentTemplates.plainSelection) return -1;
     if(value is String && value.startsWith('imported:')){
@@ -1433,7 +1437,8 @@ class _SchoolDocumentTemplatesScreenState
   Timer? _featureTimer;
   bool _refreshingFeature=false;
   String _featureSchoolLabel='';
-  List<int> get _visibleIndices=>WindowsDocumentTemplates.visibleCatalogIndices(_kind,_names[_kind]!);
+  List<int> get _visibleIndices=>WindowsDocumentTemplates.visibleCatalogIndices(_kind,_names[_kind]!,
+      manifestIds:_choices(_kind).map((entry)=>entry.id).toList(),legacyCount:_legacyCount(_kind));
   Future<void> _refreshFeature() async {
     if(_refreshingFeature)return;
     _refreshingFeature=true;
@@ -1626,9 +1631,10 @@ class _SchoolDocumentTemplatesScreenState
     try {
       final origin = FirebaseFirestore.instance.activeProfileId;
       final settings = await WindowsDocumentTemplates.selections();
-      final value = WindowsDocumentTemplates.plainPrintSelection('studentId',settings['studentId'])
-        ? 'manifest:school-id-v1' : WindowsDocumentTemplates.studentCardSelection(settings['studentId']);
-      final id = value.split(':')[1];
+      final value=settings['studentId'];
+      if(value is! String||!value.startsWith('manifest:')||!IdCardCatalog.isGlobalId(value.substring(9)))
+        throw StateError('Select a published website Student ID template first.');
+      final id = value.substring(9);
       final entry = await IdCardCatalog.find(id);
       if (mounted && FirebaseFirestore.instance.activeProfileId == origin)
         await WindowsIdCardDesignerEntry.openBulk(
@@ -1719,6 +1725,8 @@ class _SchoolDocumentTemplatesScreenState
 
   Future<void> _select(int index) async {
     final kind = _kind, count = _legacyCount(_kind);
+    if(WindowsDocumentTemplates.personKind(kind)&&!_visibleIndices.contains(index))
+      throw StateError('Select a published website ID template.');
     final db=FirebaseFirestore.instance;
     final origin=db.activeProfileId;
     final boundSchool=db.activeProfileIdentity['schoolSyncId'];
@@ -1831,7 +1839,9 @@ class _SchoolDocumentTemplatesScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!_loading && _chosen()==-2) const Text('Selected template unavailable. Retry or explicitly choose another design.'),
+          if (!_loading && _chosen()==-2) Text(WindowsDocumentTemplates.personKind(_kind)
+              ? 'Choose a published website ID template. Existing issued cards are retained.'
+              : 'Selected template unavailable. Retry or explicitly choose another design.'),
           if(!_loading&&_chosen()!=-2&&!_visibleIndices.contains(_chosen()))
             const Text('Current saved layout is retained. Choose a displayed design to change it.',style:TextStyle(fontSize:12)),
           if (_catalogError != null) ...[Text(_catalogError!),
@@ -1872,7 +1882,7 @@ class _SchoolDocumentTemplatesScreenState
               Align(
                 alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
-                  onPressed: _loading || _openingDesigner ? null : _openBulk,
+                  onPressed: _loading || _openingDesigner || _chosen()<0 ? null : _openBulk,
                   icon: const Icon(Icons.print),
                   label: const Text('Class bulk ID Cards'),
                 ),
@@ -1934,6 +1944,8 @@ class _SchoolDocumentTemplatesScreenState
             ),
           ],
           if (_loading) const LinearProgressIndicator(),
+          if(!_loading&&WindowsDocumentTemplates.personKind(_kind)&&_visibleIndices.isEmpty)
+            const Text('No published website ID templates for this category are available.'),
           Expanded(
             child: GridView.builder(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
