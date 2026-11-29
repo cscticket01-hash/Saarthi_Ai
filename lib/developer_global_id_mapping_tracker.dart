@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'global_id_card_review.dart';
 
 /// Drafts may be corrected visually. Approved immutable versions remain read-only.
@@ -51,7 +52,9 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     approved = false;
     failedRole = null;
     failedSide = null;
-    outlinePulse.stop();
+    if (!outlinePulse.isAnimating && !MediaQuery.disableAnimationsOf(context)) {
+      outlinePulse.repeat();
+    }
     validating = true;
     validationTimer = Timer(const Duration(milliseconds: 450), () => validate(version));
   }
@@ -81,39 +84,94 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         error = fieldError == null ? message : '${label(failedRole)}: adjust the highlighted box and check the preview.';
         validating = false;
       });
-      if (fieldError != null && !MediaQuery.disableAnimationsOf(context)) outlinePulse.repeat();
     }
   }
 
-  Widget sizeGuide(Map<String,dynamic> row, BoxConstraints c, double w, double h) {
+  Rect? suggestedBox(Map<String,dynamic> row, Map<String,dynamic> page, {Size? remembered}) {
     final box = rect(row);
+    final w=n(page,'canvasWidth'), h=n(page,'canvasHeight');
     final rotated = row['rotation'] == -90;
     final tooSmall = GlobalIdCardReview.readabilityIssue(row) != null;
     final growAlongText = !tooSmall || (rotated ? box.height : box.width) < 6;
     final growAcrossText = tooSmall && (rotated ? box.width : box.height) < 7.5;
     final addWidth = (rotated ? growAcrossText : growAlongText);
     final addHeight = (rotated ? growAlongText : growAcrossText);
-    final width = math.min(w, addWidth ? math.max(box.width * 1.45, 7.6) : box.width);
-    final height = math.min(h, addHeight ? math.max(box.height * 1.45, 7.6) : box.height);
-    final x = box.left.clamp(0, w - width).toDouble();
-    final y = box.top.clamp(0, h - height).toDouble();
+    final width = remembered?.width ?? math.min(w, addWidth ? math.max(box.width * 1.45, 7.6) : box.width);
+    final height = remembered?.height ?? math.min(h, addHeight ? math.max(box.height * 1.45, 7.6) : box.height);
+    final obstacles = [
+      for (final other in slots)
+        if (!identical(other,row) && other['side']==row['side'] && other['key']!='__static') rect(other),
+      for (final label in (page['blankTextLabels'] as List? ?? const []))
+        rect(Map<String,dynamic>.from(label as Map)),
+    ];
+    final dx=width-box.width, dy=height-box.height;
+    if(dx.abs()<.1&&dy.abs()<.1)return null;
+    for(final x in {box.left,box.left-dx,box.left-dx/2}){
+      for(final y in {box.top,box.top-dy,box.top-dy/2}){
+        final candidate=Rect.fromLTWH(x,y,width,height);
+        if(x>=0&&y>=0&&candidate.right<=w&&candidate.bottom<=h&&
+            !obstacles.any((other)=>other.overlaps(candidate))) return candidate;
+      }
+    }
+    return null;
+  }
+
+  Widget sizeGuide(Rect box, Object? role, BoxConstraints c, double w, double h) {
     return Positioned(
-      left: x / w * c.maxWidth, top: y / h * c.maxHeight,
-      width: width / w * c.maxWidth, height: height / h * c.maxHeight,
+      left: box.left / w * c.maxWidth, top: box.top / h * c.maxHeight,
+      width: box.width / w * c.maxWidth, height: box.height / h * c.maxHeight,
       child: IgnorePointer(child: AnimatedBuilder(
         animation: outlinePulse,
         builder: (context, child) => Opacity(
           opacity: MediaQuery.disableAnimationsOf(context) || outlinePulse.value < .55 ? 1 : .2,
           child: child,
         ),
-        child: Semantics(label: 'Suggested ${label(row['key'])} box size',
+        child: Semantics(label: 'Suggested ${label(role)} box size',
           child: DecoratedBox(decoration: BoxDecoration(
             border: Border.all(color: Colors.deepOrange, width: 3),
-            boxShadow: const [BoxShadow(color: Colors.orangeAccent, blurRadius: 7, spreadRadius: 1)],
           ))),
       )),
     );
   }
+  Map<String, Size> rememberedSizes = {};
+  String get sizePreferenceKey => 'global_id_field_sizes_${widget.kind}';
+  String sizeKey(Map<String,dynamic> row) => '${row['key']}:${row['rotation']==-90 ? 'vertical' : 'horizontal'}';
+
+  Future<void> loadRememberedSizes() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = jsonDecode(prefs.getString(sizePreferenceKey) ?? '{}') as Map;
+      final sizes = <String, Size>{};
+      for (final entry in raw.entries) {
+        final pair = entry.value;
+        if (entry.key is String && pair is List && pair.length == 2 &&
+            pair[0] is num && pair[1] is num) {
+          final width = (pair[0] as num).toDouble(), height = (pair[1] as num).toDouble();
+          if (width.isFinite && height.isFinite && width > 0 && height > 0) {
+            sizes[entry.key as String] = Size(width,height);
+          }
+        }
+      }
+      if(mounted)setState(()=>rememberedSizes=sizes);
+    } catch (_) {
+      // Size suggestions are optional when browser storage is unavailable.
+    }
+  }
+
+  Future<void> rememberPublishedSizes() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final sizes = <String,List<double>>{
+        for(final entry in rememberedSizes.entries) entry.key:[entry.value.width,entry.value.height],
+        for(final row in slots)
+          if(row['key']!='__static') sizeKey(row):[n(row,'width'),n(row,'height')],
+      };
+      await prefs.setString(sizePreferenceKey,jsonEncode(sizes));
+    } catch (_) {
+      // The server has already acknowledged publication.
+    }
+  }
+
   late final Future<_Mapping> mapping;
   _Mapping? loaded;
   List<Map<String,dynamic>> slots=[];
@@ -149,6 +207,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           manual = !data.verified && widget.save != null;
           scheduleValidation();
         });
+        if(clean) unawaited(loadRememberedSizes());
       }
       return data;
     });
@@ -445,6 +504,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       setState((){revision=(result['mappingRevision'] as num).toInt();dirty=false;});
       if (publish && clean) {
         await widget.publishClean!(cleanPackage!, loaded!.sourceSha256!, revision);
+        await rememberPublishedSizes();
         if (mounted) Navigator.pop(context, 'published');
         return;
       }
@@ -478,6 +538,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   }
   Widget controls(){
     final row=selection;
+    final remembered=rememberedSizes[sizeKey(row??{'key':field})];
     final roles=['', '__static',...checklist,...GlobalIdCardReview.textFields,...GlobalIdCardReview.imageFields,'qr'].toSet().toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
@@ -525,6 +586,8 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         SizedBox(width:115,child:TextFormField(key:ValueKey('color:'+identityHashCode(row).toString()),initialValue:(row['textColor']??'#000000').toString(),
           decoration:const InputDecoration(labelText:'Text colour',isDense:true),onFieldSubmitted:(v){if(RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(v))change((){row['textColor']=v;row['manual']=true;});})),
       ]),
+      if(clean&&remembered!=null)
+        Text('Last published size for ${label(field)}: ${remembered.width.toStringAsFixed(1)} × ${remembered.height.toStringAsFixed(1)} design units'),
       Text(tool=='draw'?'Choose a field and drag its exact area on the card.':tool=='mask'?'Draw the original sample area to erase, independently of the output field.':tool=='move'?'Select a field and drag to move it.':'Select a field and drag one of its four edge handles to resize.'),
     ]);
   }
@@ -543,6 +606,13 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       final uncertain=shown.where((r)=>r['key']==''||r['roleConfidence']=='low').length;
       bool found(String key)=>tracked.contains(key);
       final image=data.images[active],editable=!data.verified&&widget.save!=null;
+      final failed=visible.where((r)=>r['key']==failedRole&&r['side']==failedSide).firstOrNull;
+      final errorGuide=clean&&failed!=null?suggestedBox(failed,current):null;
+      final selectedRow=selection;
+      final remembered=selectedRow==null?null:rememberedSizes[sizeKey(selectedRow)];
+      final rememberedGuide=clean&&selectedRow!=null&&remembered!=null
+          ?suggestedBox(selectedRow,current,remembered:remembered):null;
+      final guide=errorGuide??rememberedGuide;
       return SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(widget.name,style:Theme.of(context).textTheme.titleMedium),
         Text(data.verified?'Approved template mapping • read only':manual&&revision>0?'Saved draft mapping • not published':'Automatic detection candidates • not yet approved'),
@@ -570,9 +640,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             Image.memory(image,fit:BoxFit.fill),
             for(final row in visible.where((r)=>n(r,'width')>0&&n(r,'height')>0))
               overlay(row,rect(row),c,w,h,data.verified),
-            if(clean)
-              for(final row in visible.where((r)=>r['key']==failedRole&&r['side']==failedSide))
-                sizeGuide(row,c,w,h),
+            if(guide!=null)sizeGuide(guide,errorGuide!=null?failedRole:selectedRow?['key'],c,w,h),
             if(manual&&validSelection&&dragRect==null)overlay(slots[selected],rect(slots[selected]),c,w,h,false,ghost:true),
             if(manual&&tool=='mask'&&validSelection&&slots[selected]['sample_x']!=null)
               overlay({'key':'Sample mask','oval':slots[selected]['sampleOval']==true},rect(slots[selected],prefix:'sample_'),c,w,h,false,ghost:true),
@@ -601,7 +669,9 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             title: const Text('I checked the demo card, field positions and clean artwork.'),
           ),
         ],
-        if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+        if(error!=null)Text(clean&&failed!=null&&errorGuide==null
+          ? '${label(failedRole)}: no room for the suggested size. Move this box or a nearby field.'
+          : error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
         if(saving||validating)const LinearProgressIndicator(),
       ]));
     })),
