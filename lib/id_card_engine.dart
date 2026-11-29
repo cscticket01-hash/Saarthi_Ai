@@ -281,6 +281,11 @@ class IdCardEngine {
         align: region.align,
         color: 0xFF000000 | int.parse(region.textColor.substring(1),radix:16),
         bold:IdCardIdentity.isGlobalId(template.id)&&region.bold,
+        allowEllipsis: region.textFitWarningAccepted && region.overflow == 'ellipsis',
+        italic: region.italic,
+        underline: region.underline,
+        fontFamily: region.fontFamily == 'sans'
+            ? null : IdCardRegion.fontFamilies[region.fontFamily],
         optionalParts: optionalAddressParts(template, region, data),
       );
       } on FormatException catch(e) {
