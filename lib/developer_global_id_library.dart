@@ -213,24 +213,6 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
     finally{if(mounted)setState(()=>reviewing.remove(id));}
     await refresh();
   }
-  Future<void> reviseMapping(Map<String,dynamic> row)async{
-    if(busy||!storageReady)return;
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('Edit mapping in a new revision?'),
-      content:const Text('Reuse the private original PDF and run fresh analysis. The published version and existing school selections stay unchanged until a new revision is approved.'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Create revision'))]));
-    if(ok!=true||!mounted)return;
-    setState(()=>busy=true);
-    Map<String,dynamic>? draft;
-    try{final result=await ManagedDeveloperService.call('id-library/create-revision',{'id':row['id']});
-      draft=Map<String,dynamic>.from(result['template'] as Map);}
-    catch(e){if(mounted)setState(()=>message='Revision failed: $e');}
-    finally{if(mounted)setState(()=>busy=false);}
-    if(!mounted||draft==null)return;
-    await refresh();
-    if(mounted)await trackMapping(draft);
-  }
   Future<void> makeCurrent(Map<String,dynamic> row) async {
     if(busy)return;
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
@@ -332,17 +314,17 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
       })),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))])));
   }
-  Future<void> trackMapping(Map<String,dynamic> row)async{
+  Future<void> trackMapping(Map<String,dynamic> row,{bool editPublished=false})async{
     if(busy||reviewing.contains(row['id'].toString())||deleting.contains(row['id'].toString()))return;
     // Serialize with thumbnail work to avoid simultaneous PDF processes.
-    final request=_previewTail.then((_)=>ManagedDeveloperService.call('id-library/preview',{'id':row['id'],'trackMapping':true}));
+    final request=_previewTail.then((_)=>ManagedDeveloperService.call('id-library/preview',{'id':row['id'],'trackMapping':true,if(editPublished)'editPublished':true}));
     _previewTail=request.then<void>((_) {},onError:(Object _,StackTrace __){});
     final action=await showDialog<String>(context:context,barrierDismissible:false,builder:(_)=>DeveloperGlobalIdMappingTracker(
-      name:row['name'].toString(),kind:row['kind'].toString(),data:request,save:row['state']=='draft'?(payload)=>ManagedDeveloperService.call('id-library/save-mapping',{'id':row['id'],...payload}):null,
+      name:row['name'].toString(),kind:row['kind'].toString(),data:request,save:editPublished||row['state']=='draft'?(payload)=>ManagedDeveloperService.call('id-library/save-mapping',{'id':row['id'],...payload,if(editPublished)'editPublished':true}):null,
       templateId: row['id'].toString(),
-      publishClean: row['state']=='draft' ? (package, sha, revision) async {
+      publishClean: editPublished||row['state']=='draft' ? (package, sha, revision) async {
         await ManagedDeveloperService.call('id-library/publish', {
-          'id':row['id'], 'sourceSha256':sha, 'mappingRevision':revision,
+          'id':row['id'], 'sourceSha256':sha, 'mappingRevision':revision,if(editPublished)'editPublished':true,
           'reviewConfirmed':true, 'package':package,
           'textFitWarningConfirmed': ((package['manifest'] as Map)['regions'] as List)
               .any((region) => region['overflow']=='ellipsis'),
@@ -398,13 +380,13 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
             child:Text(published?'Published':draft?'Draft':'Archived',style:Theme.of(context).textTheme.labelSmall))),
           Positioned(top:1,right:2,child:Material(color:colors.surface,shape:const CircleBorder(),
             child:PopupMenuButton<String>(enabled:!busy&&!removing&&!processing,tooltip:'Template actions',
-              onSelected:(v){if(v=='review'){trackMapping(row);}else if(v=='revision'){upload(row);}else if(v=='edit-mapping'){reviseMapping(row);}else if(v=='current'){makeCurrent(row);}else if(v=='track'){trackMapping(row);}else if(v=='delete'){deleteDraft(row);}else{change(row);}},
+              onSelected:(v){if(v=='review'){trackMapping(row);}else if(v=='revision'){upload(row);}else if(v=='edit-mapping'){trackMapping(row,editPublished:true);}else if(v=='current'){makeCurrent(row);}else if(v=='track'){trackMapping(row);}else if(v=='delete'){deleteDraft(row);}else{change(row);}},
               itemBuilder:(_)=>[
                 if(draft)const PopupMenuItem(value:'review',child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(Icons.publish),title:Text('Publish'))),
                 const PopupMenuItem(value:'track',child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(Icons.track_changes),title:Text('Track Mapping Data'))),
                 if(deletable)const PopupMenuItem(value:'delete',child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(Icons.delete_outline),title:Text('Delete'))),
                 if(row['schoolSelectionObserved']==true)const PopupMenuItem(enabled:false,child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(Icons.lock_outline),title:Text('Protected • school selection'))),
-                if(published)const PopupMenuItem(value:'edit-mapping',child:Text('Edit Mapping in new revision')),
+                if(published)const PopupMenuItem(value:'edit-mapping',child:Text('Edit Mapping')),
                 if(published)const PopupMenuItem(value:'revision',child:Text('Upload new revision')),
                 if(['published','archived'].contains(row['state'])&&row['mappingState']=='verified'&&row['isCurrent']!=true)const PopupMenuItem(value:'current',child:Text('Restore / make current')),
                 PopupMenuItem(value:'change',child:Text(row['state']=='archived'?'Restore draft':'Archive')),

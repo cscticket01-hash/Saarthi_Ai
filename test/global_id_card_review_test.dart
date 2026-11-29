@@ -222,7 +222,10 @@ void main(){
     await tester.pumpAndSettle();
 
     Offset onCard(double x, double y) {
-      final canvas = tester.getRect(find.byType(Image));
+      final artwork = find.byWidgetPredicate(
+        (widget) => widget is Image && widget.fit == BoxFit.fill,
+      );
+      final canvas = tester.getRect(artwork);
       return canvas.topLeft + Offset(canvas.width * x / 240, canvas.height * y / 150);
     }
     Finder handle(String edge) => find.byKey(ValueKey('mapping-resize-$edge'));

@@ -47,7 +47,9 @@ class _NativeIdCardPreviewState extends State<NativeIdCardPreview> {
 
   TextStyle globalStyle(IdCardRegion r,double size)=>TextStyle(
     color:Color(0xff000000|int.parse(r.textColor.substring(1),radix:16)),
-    fontSize:size,fontFamily:'VidyaIdCardSans',height:1.25,
+    fontSize:size,fontFamily:IdCardRegion.fontFamilies[r.fontFamily],height:1.25,
+    fontStyle:r.italic?FontStyle.italic:null,
+    decoration:r.underline?TextDecoration.underline:null,
     fontWeight:r.bold?FontWeight.bold:null,
     fontFamilyFallback:const ['VidyaNotoBengali','VidyaNotoDevanagari']);
   FittedIdText fitGlobal(IdCardRegion r,Map<String,dynamic> data){

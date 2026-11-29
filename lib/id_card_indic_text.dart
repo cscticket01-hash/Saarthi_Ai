@@ -37,9 +37,13 @@ class IdCardIndicText {
     required String align,
     int color = 0xFF000000,
     bool bold=false,
+    bool italic = false,
+    bool underline = false,
+    String? fontFamily,
+    bool allowEllipsis = false,
     List<String> optionalParts = const [],
   }) async {
-    if (!needsShaping(text) && !optionalParts.any(needsShaping)) return null;
+    if (fontFamily == null && !italic && !underline && !needsShaping(text) && !optionalParts.any(needsShaping)) return null;
     if (text.runes.length > 400 ||
         !width.isFinite || !height.isFinite ||
         !fontSize.isFinite || !minFontSize.isFinite ||
@@ -62,7 +66,7 @@ class IdCardIndicText {
     TextPainter? painter;
     var font = fontSize;
     try {
-      TextPainter layout(String value) => TextPainter(
+      TextPainter layout(String value, {int? lineLimit}) => TextPainter(
           text: TextSpan(
             text: value,
             style: TextStyle(
@@ -70,13 +74,18 @@ class IdCardIndicText {
               fontSize: font,
               fontWeight:bold?ui.FontWeight.bold:null,
               height: 1.16,
-              fontFamily: hasBengali ? bengaliFamily : devanagariFamily,
+              fontFamily: needsShaping(value)
+                  ? (hasBengali ? bengaliFamily : devanagariFamily)
+                  : fontFamily ?? 'VidyaIdCardSans',
+              fontStyle: italic ? ui.FontStyle.italic : null,
+              decoration: underline ? ui.TextDecoration.underline : null,
               fontFamilyFallback: const [bengaliFamily, devanagariFamily],
               locale: ui.Locale(language),
             ),
           ),
           textDirection: ui.TextDirection.ltr,
-          maxLines: maxLines,
+          maxLines: lineLimit ?? maxLines,
+          ellipsis: lineLimit == null ? null : '…',
           textAlign: align == 'center'
               ? ui.TextAlign.center
               : align == 'right'
@@ -95,11 +104,21 @@ class IdCardIndicText {
         if(font<=minFontSize)break;
         font=(font-.5).clamp(minFontSize,fontSize).toDouble();
       }
+      if (painter == null && allowEllipsis) {
+        for (var lines = maxLines; lines >= 1; lines--) {
+          final candidate = layout(text, lineLimit: lines);
+          if (candidate.height <= height && candidate.width <= width) {
+            painter = candidate;
+            break;
+          }
+          candidate.dispose();
+        }
+      }
       if (painter == null) {
-        throw const FormatException('Indic text cannot fit readable region');
+        throw const FormatException('Text cannot fit at the readable minimum font size.');
       }
       var output = text;
-      for (final extra in optionalParts) {
+      for (final extra in painter.didExceedMaxLines ? const <String>[] : optionalParts) {
         final value = output.isEmpty ? extra : '$output, $extra';
         final candidate = layout(value);
         if (value.runes.length <= 400 && fits(candidate)) {
