@@ -86,6 +86,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
               r['overflow']=='error').firstOrNull;
           if (region == null) rethrow;
           region['overflow'] = 'ellipsis';
+          region['textFitWarningAccepted'] = true;
           firstRole ??= role;
           firstSide ??= pageSide;
           warnings.add('${label(role)} ($pageSide): ${failure.message.substring(failure.message.indexOf(':')+1).trim()}');
@@ -469,7 +470,10 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   Future<void> saveMapping({bool publish=false})async{
     if(widget.save==null||saving||loaded==null)return;
     if(publish && clean && (cleanPackage == null || validating || start != null)) {
-      if (!validating && error == null) setState(()=>error='Finish editing and wait for the card preview.');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        validating ? 'Checking the card preview. Try Publish when it finishes.'
+          : error ?? 'Finish editing the current box before publishing.',
+      )));
       return;
     }
     if(publish && !clean){

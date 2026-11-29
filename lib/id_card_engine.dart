@@ -461,7 +461,8 @@ class PreparedIdCard {
                           minFontSize: r.minFontSize,
                           wrap: r.wrap,
                           maxLines: r.maxLines,
-                          overflow: IdCardIdentity.isGlobalId(template.id)?'error':r.overflow,
+                          overflow: IdCardIdentity.isGlobalId(template.id) &&
+                                  !r.textFitWarningAccepted ? 'error' : r.overflow,
                           fieldName: IdCardIdentity.isGlobalId(template.id)?'${r.key} (${r.side})':null,
                           align: r.align == 'center'
                               ? pw.TextAlign.center

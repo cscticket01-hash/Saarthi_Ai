@@ -259,6 +259,13 @@ void main() {
     final backgrounds={'front':img.encodePng(image)};
     await expectLater(IdCardEngine.render(make(slots),{'class':'VIII'},backgrounds:backgrounds,printOnly:true),
       throwsA(isA<FormatException>().having((e)=>e.message,'message',contains('class (front)'))));
+    final accepted = make([
+      {...slots.single, 'width':26.3, 'height':9.0, 'overflow':'ellipsis',
+        'textFitWarningAccepted':true},
+    ]);
+    final warnedPdf = await IdCardEngine.render(accepted, {'class':'Class VIII'},
+      backgrounds:backgrounds,printOnly:true);
+    expect(latin1.decode(warnedPdf).startsWith('%PDF'),true);
     final repaired=GlobalIdCardReview.fitOutputRegions(pages,slots);
     final pdf=await IdCardEngine.render(make(repaired),{'class':'VIII'},backgrounds:backgrounds,printOnly:true);
     expect(latin1.decode(pdf).startsWith('%PDF'),true);

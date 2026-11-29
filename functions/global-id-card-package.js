@@ -54,6 +54,7 @@ function validatePackage(input,id,{allowTextTruncation=false}={}){
   if(r.key==='photo'&&(r.width*pw/w<8||r.height*ph/h<10))bad('Photo region too small');
   return {key:r.key,side:r.side,kind:r.kind,x:r.x,y:r.y,width:r.width,height:r.height,
    label:r.label??'',fontSize,minFontSize,padding,wrap,maxLines,rotation,fit,shape,align:r.align??'left',
+   ...(r.kind==='text'&&allowTextTruncation&&r.overflow==='ellipsis'?{textFitWarningAccepted:true}:{}),
    overflow:r.kind==='text'&&!allowTextTruncation?'error':r.overflow??'error',textColor:r.textColor??'#000000',bold:r.kind==='text'&&r.bold===true,focusX:r.focusX??.5,focusY:r.focusY??.35,required:r.required===true||r.key==='confirmedUniversalStudentUid'};
  });
  if(!keys.has('front:name')||!regions.some(r=>r.key==='qr'))bad('Name and authentication QR required');

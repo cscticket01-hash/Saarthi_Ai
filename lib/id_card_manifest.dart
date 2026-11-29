@@ -123,6 +123,7 @@ class IdCardRegion {
         wrap = data['wrap'] == true,
         maxLines = (data['maxLines'] as int? ?? 1),
         overflow = data['overflow']?.toString() ?? 'ellipsis',
+        textFitWarningAccepted = data['textFitWarningAccepted'] == true,
         focusX = (data['focusX'] as num? ?? .5).toDouble(),
         focusY = (data['focusY'] as num? ?? .35).toDouble(),
         allowOverlapWith = List<String>.from(
@@ -170,5 +171,6 @@ class IdCardRegion {
   final double padding;
   final int maxLines;
   final String overflow;
+  final bool textFitWarningAccepted;
   final List<String> allowOverlapWith;
 }
