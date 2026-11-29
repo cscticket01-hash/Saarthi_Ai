@@ -329,10 +329,17 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
     _previewTail=request.then<void>((_) {},onError:(Object _,StackTrace __){});
     final action=await showDialog<String>(context:context,barrierDismissible:false,builder:(_)=>DeveloperGlobalIdMappingTracker(
       name:row['name'].toString(),kind:row['kind'].toString(),data:request,save:row['state']=='draft'?(payload)=>ManagedDeveloperService.call('id-library/save-mapping',{'id':row['id'],...payload}):null,
+      templateId: row['id'].toString(),
+      publishClean: row['state']=='draft' ? (package, sha, revision) async {
+        await ManagedDeveloperService.call('id-library/publish', {
+          'id':row['id'], 'sourceSha256':sha, 'mappingRevision':revision,
+          'reviewConfirmed':true, 'package':package,
+        });
+      } : null,
       publish:row['state']=='draft'?()=>review(row):null));
     if(!mounted)return;
     if(action=='publish')await review(row);
-    else if(action=='draft')await refresh();
+    else if(action=='draft'||action=='published')await refresh();
   }
   Widget _gallery(BuildContext context){
     final visible=rows.where((r)=>r['kind']==kind).toList();
