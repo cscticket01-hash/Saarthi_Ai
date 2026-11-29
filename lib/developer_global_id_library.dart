@@ -344,6 +344,8 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         await ManagedDeveloperService.call('id-library/publish', {
           'id':row['id'], 'sourceSha256':sha, 'mappingRevision':revision,
           'reviewConfirmed':true, 'package':package,
+          'textFitWarningConfirmed': ((package['manifest'] as Map)['regions'] as List)
+              .any((region) => region['overflow']=='ellipsis'),
         });
       } : null,
       publish:row['state']=='draft'?()=>review(row):null));
