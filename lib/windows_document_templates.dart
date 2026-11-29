@@ -200,9 +200,9 @@ class WindowsDocumentTemplates {
       template: manifest,
       data: <String,dynamic>{...profile,...cardData,'schoolName':schoolName,
         if(IdCardCatalog.isGlobalId(manifest.id))...{
-          'address':data['address']??data['streetAddress']??'',
+          'streetAddress':data['streetAddress']??data['address']??'',
           'district':data['district']??'','state':data['state']??'', 'country':data['country']??'',
-          'pinCode':data['pinCode']??data['pin']??'',
+          'pinCode':data['pinCode']??data['pin']??data['pincode']??'',
           if(kind!='studentId')'_greenBlueVerifiedUid':'',
         },
         'schoolAddress':profile['address'] ?? profile['schoolAddress'] ?? '',
@@ -1079,6 +1079,11 @@ class WindowsDocumentTemplates {
         {
           ...profile,
           ...data,
+          if (IdCardCatalog.isGlobalId(templateId)) ...{
+            'streetAddress': data['streetAddress'] ?? data['address'] ?? '',
+            'district': data['district'] ?? '',
+            'pinCode': data['pinCode'] ?? data['pin'] ?? data['pincode'] ?? '',
+          },
           'schoolName': schoolName,
           'schoolAddress': profile['address'] ?? '',
           'designation':
