@@ -81,7 +81,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       setState(() {
         failedRole = fieldError?.group(1);
         failedSide = fieldError?.group(2);
-        error = fieldError == null ? message : '${label(failedRole)}: adjust the highlighted box and check the preview.';
+        error = fieldError == null ? message : '${label(failedRole)}: ${message.substring(fieldError.end).trim()}';
         validating = false;
       });
     }
@@ -592,7 +592,16 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     ]);
   }
   @override Widget build(BuildContext context)=>PopScope(canPop:!saving&&!dirty,child:AlertDialog(
-    title:const Text('Track Mapping Data'),
+    title:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+      const Text('Track Mapping Data'),
+      if(clean) Text(
+        validating ? 'Checking the card preview…' :
+        error ?? (approved ? 'Ready to publish.' : 'Review and confirm the demo card to enable Publish.'),
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: error!=null&&!validating ? Theme.of(context).colorScheme.error : null,
+        ),
+      ),
+    ]),
     content:SizedBox(width:860,child:FutureBuilder<_Mapping>(future:mapping,builder:(ctx,snapshot){
       if(snapshot.hasError)return const Text('Mapping data unavailable. Refresh the library and retry.');
       if(!snapshot.hasData)return const SizedBox(height:180,child:Center(child:CircularProgressIndicator()));
@@ -669,16 +678,21 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             title: const Text('I checked the demo card, field positions and clean artwork.'),
           ),
         ],
-        if(error!=null)Text(clean&&failed!=null&&errorGuide==null
-          ? '${label(failedRole)}: no room for the suggested size. Move this box or a nearby field.'
-          : error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+        if(!clean&&error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+        if(clean&&failed!=null&&errorGuide==null)
+          Text('${label(failedRole)}: no room for the suggested size. You can resize or move the box manually.'),
         if(saving||validating)const LinearProgressIndicator(),
       ]));
     })),
     actions:[TextButton(onPressed:saving?null:close,child:const Text('Close')),
       if(widget.save!=null&&loaded?.verified==false)...[
         OutlinedButton(onPressed:saving?null:()=>saveMapping(),child:Text(widget.publish!=null?'Save Draft':'Save Mapping')),
-        if(widget.publish!=null&&(!clean||cleanPackage!=null))FilledButton(onPressed:saving||(clean&&!approved)?null:()=>saveMapping(publish:true),child:const Text('Publish')),
+        if(widget.publish!=null)
+          FilledButton(
+            onPressed: saving || (clean && (validating || cleanPackage==null || !approved))
+              ? null : ()=>saveMapping(publish:true),
+            child: const Text('Publish'),
+          ),
       ]]));
 }
 class _Mapping{
