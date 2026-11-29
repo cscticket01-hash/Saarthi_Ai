@@ -101,6 +101,11 @@ class IdCardManifest {
 }
 
 class IdCardRegion {
+  static const fontFamilies = {
+    'sans': 'VidyaIdCardSans',
+    'serif': 'serif',
+    'mono': 'monospace',
+  };
   IdCardRegion.fromJson(Map<String, dynamic> data)
       : key = data['key'] as String,
         side = data['side'] as String,
@@ -114,6 +119,9 @@ class IdCardRegion {
         isRequired = data['required'] == true &&
             data['key'] != 'confirmedUniversalStudentUid',
         bold = data['bold']==true,
+        fontFamily = data['fontFamily'] as String? ?? 'sans',
+        italic = data['italic'] == true,
+        underline = data['underline'] == true,
         padding = (data['padding'] as num? ?? 0).toDouble(),
         x = (data['x'] as num).toDouble(),
         y = (data['y'] as num).toDouble(),
@@ -130,7 +138,7 @@ class IdCardRegion {
         allowOverlapWith = List<String>.from(
           data['allowOverlapWith'] as List? ?? const [],
         ) {
-    if (!RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(textColor) || !padding.isFinite || padding<0 || padding*2>=width || padding*2>=height || key.isEmpty ||
+    if (!fontFamilies.containsKey(fontFamily) || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(textColor) || !padding.isFinite || padding<0 || padding*2>=width || padding*2>=height || key.isEmpty ||
         !{'front', 'back'}.contains(side) ||
         !{'text', 'image', 'qr'}.contains(kind) ||
         !{'contain', 'cover'}.contains(fit) ||
@@ -168,7 +176,8 @@ class IdCardRegion {
   double get contentWidth => (rotation == 0 ? width : height) - 2 * padding;
   double get contentHeight => (rotation == 0 ? height : width) - 2 * padding;
   final double x, y, width, height, fontSize, minFontSize, focusX, focusY;
-  final bool wrap, isRequired, bold;
+  final String fontFamily;
+  final bool wrap, isRequired, bold, italic, underline;
   final double padding;
   final int maxLines;
   final String overflow;
