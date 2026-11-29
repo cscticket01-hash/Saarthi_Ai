@@ -151,6 +151,77 @@ void main(){
     expect(action,'draft');expect(saved?['mappingRevision'],0);
   });
 
+  testWidgets('mapping size presets and custom sizes persist on draft reopen, with full demo UID', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 1450));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final image=img.Image(width:240,height:150,numChannels:4);
+    img.fill(image,color:img.ColorRgba8(255,255,255,255));
+    final raw=<String,dynamic>{
+      'mode':'private_reference','sourceSha256':'synthetic-hash','mappingRevision':0,
+      'rasters':{'front':base64Encode(img.encodePng(image))},
+      'analysis':{'pages':[{'side':'front','canvasWidth':240,'canvasHeight':150,'candidates':[]}]},
+      'manualSlots':[
+        {'key':'confirmedUniversalStudentUid','side':'front','x':12.0,'y':20.0,
+          'width':12.0,'height':110.0,'rotation':-90,'fontSize':6.0},
+        {'key':'name','side':'front','x':40.0,'y':30.0,'width':150.0,'height':25.0,'fontSize':8.0},
+      ],
+    };
+    Map<String,dynamic>? saved;
+    Future<void> open(Map<String,dynamic> data) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(MaterialApp(home:Scaffold(body:DeveloperGlobalIdMappingTracker(
+        name:'Synthetic',kind:'studentId',data:Future.value(data),
+        save:(payload)async{saved=payload;return {'mappingRevision':1};},
+      ))));
+      await tester.pumpAndSettle();
+    }
+    Future<void> select(String label) async {
+      final chip=find.widgetWithText(ActionChip,label);
+      await tester.ensureVisible(chip);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+    }
+    Future<void> preset(String size) async {
+      final menu=find.byTooltip('Choose text size');
+      await tester.ensureVisible(menu);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      final item=find.text(size);
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+    Future<void> custom(String size) async {
+      final field=find.byType(TextFormField);
+      await tester.ensureVisible(field);
+      await tester.enterText(field,size);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+    await open(raw);
+    final uid=find.text('ID no123456789');
+    final name=find.text('Demo Student');
+    expect(uid,findsOneWidget);
+    expect(tester.widget<FittedBox>(find.ancestor(of:uid,matching:find.byType(FittedBox))).fit,BoxFit.scaleDown);
+    final uidBefore=tester.widget<Text>(uid).style!.fontSize!;
+    final nameBefore=tester.widget<Text>(name).style!.fontSize!;
+    await select('Student ID');
+    await preset('12');
+    expect(tester.widget<Text>(uid).style!.fontSize!,closeTo(uidBefore*2,.01));
+    expect(tester.widget<Text>(name).style!.fontSize!,closeTo(nameBefore,.01));
+    await select('Name');
+    await custom('10.5');
+    expect(tester.widget<Text>(name).style!.fontSize!,closeTo(nameBefore*10.5/8,.01));
+    await tester.tap(find.text('Save Mapping'));
+    await tester.pumpAndSettle();
+    final slots=saved!['slots'] as List;
+    expect(slots[0]['fontSize'],12);
+    expect(slots[1]['fontSize'],10.5);
+    await open({...raw,'manualSlots':slots,'mappingRevision':1});
+    expect(tester.widget<Text>(uid).style!.fontSize!,closeTo(uidBefore*2,.01));
+    expect(tester.widget<Text>(name).style!.fontSize!,closeTo(nameBefore*10.5/8,.01));
+  });
+
   test('vertical Student ID repair expands only output and preserves the sample mask', () {
     final uid = <String, dynamic>{
       'key': 'confirmedUniversalStudentUid', 'side': 'front', 'rotation': -90,

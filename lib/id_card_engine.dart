@@ -246,6 +246,7 @@ class IdCardEngine {
     Map<String, Uint8List> backgrounds = const {},
     pw.Font? font,
     int printMediaStage = 0,
+    String? demoStudentId,
   }) async {
     if (template.id == IdCardIdentity.greenBlueId && printMediaStage == 2 &&
         (backgrounds['front'] == null ||
@@ -253,6 +254,9 @@ class IdCardEngine {
       throw const FormatException('Original approved Green Blue Modern artwork is unavailable or changed.');
     }
     data = normalizedInput(template,data);
+    if (demoStudentId != null) {
+      data['confirmedUniversalStudentUid'] = demoStudentId;
+    }
     qr = compactQr(qr);
     for (final r in template.regions) {
       if (r.isRequired &&
@@ -314,7 +318,7 @@ class IdCardEngine {
   static Future<pw.Font> loadFont() async =>
       pw.Font.ttf(await rootBundle.load('assets/id_card_regular.ttf'));
 
-  static Future<Uint8List> render(IdCardManifest template, Map<String,dynamic> data, {Map<String,Uint8List> images=const {},String qr='',Map<String,Uint8List> backgrounds=const {},bool frontOnly=false,bool printOnly=false}) => _render(template,data,images:images,qr:qr,backgrounds:backgrounds,frontOnly:frontOnly,printOnly:printOnly);
+  static Future<Uint8List> render(IdCardManifest template, Map<String,dynamic> data, {Map<String,Uint8List> images=const {},String qr='',Map<String,Uint8List> backgrounds=const {},bool frontOnly=false,bool printOnly=false,String? demoStudentId}) => _render(template,data,images:images,qr:qr,backgrounds:backgrounds,frontOnly:frontOnly,printOnly:printOnly,demoStudentId:demoStudentId);
 
   /// Explicit user-local download only; never enters the 85 KiB cloud outbox.
   static Future<Uint8List> renderLocalDownload(IdCardManifest template, Map<String,dynamic> data, {
@@ -332,6 +336,7 @@ class IdCardEngine {
     bool compactBitmapAssets = false,
     bool frontOnly = false,
     bool printOnly = false,
+    String? demoStudentId,
   }) async {
     // Embed school-owned source backgrounds at their actual CR80 print size.
     // This is bitmap-only optimization; the original image assets, vector
@@ -355,6 +360,7 @@ class IdCardEngine {
       backgrounds: optimizedBackgrounds,
       font: useCompactVectorFont ? pw.Font.helvetica() : null,
       printMediaStage: fullResolution ? 2 : compactBitmapAssets ? 1 : 0,
+      demoStudentId: demoStudentId,
     );
     final pdf = pw.Document(theme: pw.ThemeData.withFont(base: prepared.font));
     final width = template.printWidth * PdfPageFormat.mm;

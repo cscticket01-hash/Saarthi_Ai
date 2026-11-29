@@ -9,6 +9,7 @@ import 'id_card_manifest.dart';
 /// The review uses the real school card PDF renderer with fictional values.
 /// No school identity, real login QR, source sample photo or credential is used.
 class DeveloperGlobalIdPreview {
+  static const studentId = 'ID no123456789';
   static const qr = 'SAARTHI-DEMO-NOT-A-LOGIN';
   static Map<String,dynamic> demoData(String kind) => {
     'name': kind == 'studentId' ? 'Demo Student' : 'Demo Staff',
@@ -21,13 +22,11 @@ class DeveloperGlobalIdPreview {
     'country':'India','designation':kind=='teacherId'?'Teacher':'Office Staff',
     'subject':'Science','employeeId':'DEMO-001','session':'2026-27',
     'academicSession':'2026-27','bloodGroup':'A+','emergencyContact':'0000000000',
-    '_greenBlueVerifiedUid':'DEMO-000001',
   };
   static Map<String,dynamic> qualityData(String kind)=>{...demoData(kind),
     'name':'Alex Morgan Williams','parentName':'Jordan Morgan Williams',
     'schoolName':'Example Public School','class':'Class VIII','rollNo':'128',
     'contact':'0000000000','address':'Example Road, Sample Town, District',
-    '_greenBlueVerifiedUid':'STU-EXAMPLE-000001',
   };
   static Map<String,Uint8List> demoImages(){
     final result=<String,Uint8List>{};
@@ -82,9 +81,11 @@ class DeveloperGlobalIdPreview {
     final backgrounds={for(final e in raw.entries)e.key:base64Decode(e.value as String)};
     if(validateQuality){
       if(!allowTextTruncation&&m.regions.any((r)=>r.kind=='text'&&r.overflow!='error'))throw const FormatException('All text fields must use full readable content, without ellipsis.');
-      await IdCardEngine.render(m,qualityData(kind),images:demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true);
+      await IdCardEngine.render(m,qualityData(kind),images:demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true,
+      demoStudentId:kind=='studentId'?studentId:null);
     }
-    final pdf=await IdCardEngine.render(m,demoData(kind),images:demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true);
+    final pdf=await IdCardEngine.render(m,demoData(kind),images:demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true,
+      demoStudentId:kind=='studentId'?studentId:null);
     Uint8List? result;
     await for(final page in Printing.raster(pdf,dpi:300).timeout(const Duration(seconds:45))){
       if(result!=null)throw const FormatException('Unexpected extra demo print page.');
