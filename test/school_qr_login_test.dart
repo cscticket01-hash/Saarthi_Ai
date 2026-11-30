@@ -210,7 +210,7 @@ void main() {
   test('compact QR role codes round-trip Office Staff and Other Staff without exposing private data',(){
     const codes={'student':'s','teacher':'t','office_staff':'o','other_staff':'u'};
     for(final entry in codes.entries){
-      final stable='p-${entry.value.padRight(64,entry.value)}';
+      final stable='p-${List.filled(64,'a').join()}';
       final fields=<String,dynamic>{'managed':true,'schoolId':'vs-${List.filled(32,'a').join()}',
         'centralEndpoint':'https://saarthi-oauth-staging.onrender.com/school-cloud',
         'type':entry.key,'personId':stable,'linkToken':List.filled(43,entry.value).join()};
