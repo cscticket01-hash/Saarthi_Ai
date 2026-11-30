@@ -250,7 +250,7 @@ function VS_mobileAction(b){
  if(action==='mobile_leave_request'){
   if(session.role!=='student')throw new Error('Only students can submit student leave requests');
   const start=String(b.startDate||''),end=String(b.endDate||''),reason=String(b.reason||'').trim(),requestId=String(b.requestId||'');
-  const validDay=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&Utilities.formatDate(new Date(value+'T12:00:00+05:30'),'Asia/Kolkata','yyyy-MM-dd')===value;
+  const validDay=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Utilities.formatDate(new Date(value+'T12:00:00+05:30'),'Asia/Kolkata','yyyy-MM-dd')===value;
   if(!validDay(start)||!validDay(end)||end<start||!validDay(VS_day()))throw new Error('Select a valid leave date range');
   const days=Math.round((new Date(end+'T12:00:00+05:30')-new Date(start+'T12:00:00+05:30'))/86400000)+1;
   if(start<VS_day()||start>Utilities.formatDate(new Date(Date.now()+90*86400000),'Asia/Kolkata','yyyy-MM-dd')||days<1||days>31)throw new Error('Student leave requests must be 1–31 days and within the next 90 days');
