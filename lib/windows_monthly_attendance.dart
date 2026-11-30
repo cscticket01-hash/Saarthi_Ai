@@ -5,6 +5,7 @@ List<double> windowsMonthlyAttendance({
   required Iterable<Map<String, dynamic>> calendar,
   required String role, required int people, required int startYear,
   required int rolloverMonth, required DateTime today,
+  Iterable<Map<String,dynamic>> approvedLeave = const [],
 }) {
   final result = List<double>.filled(12, 0);
   if (people <= 0) return result;
@@ -17,6 +18,21 @@ List<double> windowsMonthlyAttendance({
   for (var d = DateTime(startYear, rolloverMonth); d.isBefore(DateTime(startYear + 1, rolloverMonth)) && !d.isAfter(until); d = DateTime(d.year, d.month, d.day + 1)) {
     if (open(d)) days[d.month - 1]++;
   }
+  final leaveDays = <String>{};
+  if (role == 'student') {
+    for (final leave in approvedLeave) {
+      if (leave['requestType'] != 'student_leave' || leave['status'] != 'approved') continue;
+      final person = leave['personId']?.toString() ?? '';
+      final from = DateTime.tryParse(leave['startDate']?.toString() ?? '');
+      final to = DateTime.tryParse(leave['endDate']?.toString() ?? '');
+      if (person.isEmpty || from == null || to == null || to.isBefore(from)) continue;
+      for (var d = DateTime(from.year,from.month,from.day); !d.isAfter(to) && !d.isAfter(until); d = DateTime(d.year,d.month,d.day+1)) {
+        if ((d.month >= rolloverMonth ? d.year : d.year - 1) == startYear && open(d)) leaveDays.add(''.trim().isEmpty ? '' : '$person/${key(d)}');
+      }
+    }
+  }
+  final leaveCounts = List<int>.filled(12,0);
+  for (final item in leaveDays) { final day=DateTime.tryParse(item.substring(item.indexOf('/')+1)); if(day!=null)leaveCounts[day.month-1]++; }
   final present = List<Set<String>>.generate(12, (_) => <String>{});
   for (final row in records) {
     if (row['role'] != role || row['checkIn'] == null || row['checkIn'] == 0) continue;
@@ -24,10 +40,12 @@ List<double> windowsMonthlyAttendance({
     final id = row['personId']?.toString() ?? row['documentId']?.toString() ?? '';
     if (day == null || id.isEmpty || day.isAfter(until) || !open(day)) continue;
     if ((day.month >= rolloverMonth ? day.year : day.year - 1) != startYear) continue;
+    if (leaveDays.contains('$id/${key(day)}')) continue;
     present[day.month - 1].add('$id/${key(day)}');
   }
   for (var i = 0; i < 12; i++) {
-    if (days[i] > 0) result[i] = (present[i].length * 100 / (people * days[i])).clamp(0, 100).toDouble();
+    final possible = people * days[i] - leaveCounts[i];
+    if (possible > 0) result[i] = (present[i].length * 100 / possible).clamp(0, 100).toDouble();
   }
   return result;
 }
