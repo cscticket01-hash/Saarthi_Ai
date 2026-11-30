@@ -21,7 +21,7 @@ function buildAttendancePayloadReceipt({schoolId,operationId,row,request,verifie
   // decrypts them with unprotect(), never with the Cloudflare EDGE_KEY.
   if(!/^[a-f0-9]{24}$/i.test(envelope.iv)||typeof envelope.tag!=='string'||!/^[a-f0-9]{32}$/i.test(envelope.tag)||Buffer.from(envelope.body,'base64').length<1)refuse();
  }
- if(!request||request.action!=='mobile_mark_attendance'||!['student','teacher'].includes(request.role)||!validDocument(request.personId)||(request.schoolId!==undefined&&request.schoolId!==schoolId)||(request.projectId!==undefined&&request.projectId!==schoolId)||(request.mode==='exit'?'exit':'entry')!==row.mode)refuse();
+ if(!request||request.action!=='mobile_mark_attendance'||!['student','teacher','office_staff','other_staff'].includes(request.role)||!validDocument(request.personId)||(request.schoolId!==undefined&&request.schoolId!==schoolId)||(request.projectId!==undefined&&request.projectId!==schoolId)||(request.mode==='exit'?'exit':'entry')!==row.mode)refuse();
  if(request.clientCapturedAt!==undefined&&(!Number.isSafeInteger(request.clientCapturedAt)||request.clientCapturedAt<=0||new Date(request.clientCapturedAt+19800000).toISOString().slice(0,10)!==row.day))refuse();
  // The operation ID uses the grant's stable personId, whereas the request uses
  // documentId. They can differ across student generations; never hash documentId
