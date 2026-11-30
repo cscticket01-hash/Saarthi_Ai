@@ -10,6 +10,7 @@ import 'developer_global_id_mapping_tracker.dart';
 
 /// Source library only. Mapping review must finish before a school can use a PDF.
 /// PR #461: verified published templates and shared demo previews.
+/// PR #462: school branding, cached preview and verified usage diagnostics.
 class DeveloperGlobalIdLibrary extends StatefulWidget {
   const DeveloperGlobalIdLibrary({super.key});
   @override State<DeveloperGlobalIdLibrary> createState()=>_DeveloperGlobalIdLibraryState();
