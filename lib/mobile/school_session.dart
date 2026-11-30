@@ -644,7 +644,8 @@ class SchoolSession {
     }
     if (permit['schoolId'] != current.schoolId ||
         permit['role'] != current.role ||
-        permit['documentId'] != current.personId)
+        permit['personId'] != current.personId ||
+        permit['documentId'] != (person['id']?.toString() ?? current.personId))
       return;
     for (var batch = 0; batch < 25; batch++) {
       if (syncPaused || generation != _generation || owner != _attendanceOwner)
