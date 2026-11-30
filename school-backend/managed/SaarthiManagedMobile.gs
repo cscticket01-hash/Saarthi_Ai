@@ -212,7 +212,7 @@ function VS_mobileAction(b){
    }
    if(mode==='exit'&&!current.checkIn)throw new Error('Check in before checking out');
    if(mode==='exit'&&current.checkOut)throw new Error('Today’s check-out is already recorded');
-   const doc=Object.assign({},current,{personId:session.personId,documentId:session.person.id,role:session.role,name:session.person.name||'',studentClass:session.person.class||'',rollNo:session.person.rollNo||'',date:day,source:'ANDROID_QR',updatedAt:Date.now()});delete doc.id;
+   const doc=Object.assign({},current,{personId:session.personId,documentId:session.person.id,role:session.role,name:session.person.name||'',studentClass:session.person.class||'',section:session.person.section||'',rollNo:session.person.rollNo||'',displayId:(session.role==='student'?session.person.studentUid:session.person.teacherId)||session.person.id,date:day,source:'ANDROID_QR',updatedAt:Date.now()});delete doc.id;
    // Client capture is explicitly device-reported metadata, never a licence/session clock.
    if(Number.isSafeInteger(b.clientCapturedAt)&&b.clientCapturedAt>0&&b.clientCapturedAt<=Date.now()+120000){
     doc[mode==='entry'?'entryCapturedAt':'exitCapturedAt']=b.clientCapturedAt;
