@@ -318,11 +318,11 @@ class SchoolSession {
     if (mode == 'exit' ? exited : entered) {
       return '${mode == 'exit' ? 'Check-out' : 'Check-in'} captured today. Locked until tomorrow, including pending submissions.';
     }
-    if (mode == 'exit' && link?.role == 'student' && !studentCheckoutEnabled) {
-      return 'This school has disabled student check-out.';
+    if (mode == 'exit' && !studentCheckoutEnabled) {
+      return 'This school has disabled check-out for your role.';
     }
     if (mode == 'exit' && !entered) return 'Check in before checking out.';
-    if (link?.role == 'student') {
+    if (link?.role == 'student' || (status is Map && status['scheduleRole'] == link?.role)) {
       if (status is! Map) {
         return 'Refresh school attendance settings before marking attendance.';
       }
@@ -330,7 +330,7 @@ class SchoolSession {
         return 'School attendance update required. Ask the school to update its attendance backend.';
       }
       if (!attendanceModeAllows(status['schedule'], DateTime.now(), mode)) {
-        return 'Student attendance is locked outside the school schedule (India time).';
+        return 'Attendance is locked outside the school schedule (India time).';
       }
     }
     return '';
@@ -338,22 +338,23 @@ class SchoolSession {
 
   bool get studentCheckoutEnabled {
     final status = dashboard['attendanceStatus'];
-    final schedule = status is Map ? status['schedule'] : null;
+    final schedule = status is Map && (link?.role == 'student' || status['scheduleRole'] == link?.role)
+        ? status['schedule'] : null;
     return schedule is! Map || schedule['checkoutEnabled'] != false;
   }
 
   String get attendanceScheduleLabel {
     final status = dashboard['attendanceStatus'];
-    if (link?.role != 'student' || status is! Map || status['version'] != 1)
+    if (status is! Map || status['version'] != 1 || (link?.role != 'student' && status['scheduleRole'] != link?.role))
       return '';
     final w = status['schedule'];
     if (w == null || w is Map && w['enabled'] == false)
-      return 'Student attendance: no daily time limit.';
+      return 'Attendance: no daily time limit.';
     if (w is! Map || w['startMinute'] is! int || w['endMinute'] is! int)
       return '';
     String clock(int n) =>
         '${(n ~/ 60).toString().padLeft(2, '0')}:${(n % 60).toString().padLeft(2, '0')}';
-    return 'Student attendance: ${clock(w['startMinute'])}–${clock(w['endMinute'])} IST. Locks at closing time.';
+    return 'Attendance: ${clock(w['startMinute'])}–${clock(w['endMinute'])} IST. Locks at closing time.';
   }
 
   Future<void> refreshAttendanceStatus() async {
@@ -535,7 +536,7 @@ class SchoolSession {
     final date =
         '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
     if (date != attendanceDay(DateTime.now()) ||
-        current.role == 'student' &&
+        (current.role == 'student' || (dashboard['attendanceStatus'] as Map?)?['scheduleRole'] == current.role) &&
             !attendanceModeAllows(
               (dashboard['attendanceStatus'] as Map?)?['schedule'],
               DateTime.fromMillisecondsSinceEpoch(capturedAt),
