@@ -75,6 +75,11 @@ class WindowsSqliteStore {
       (await _call('collection', [profile, collection]) as Map).map(
           (key, value) =>
               MapEntry(key as String, Map<String, dynamic>.from(value as Map)));
+  Future<Map<String, Map<String, dynamic>>> readAttendanceRange(
+      String profile, String role, String from, String toExclusive) async =>
+      (await _call('attendanceRange', [profile, role, from, toExclusive]) as Map)
+          .map((key,value) => MapEntry(key as String, Map<String,dynamic>.from(value as Map)));
+
   Future<void> writeRoot(Map<String, dynamic> root,
           {bool failBeforeCommit = false}) async =>
       await _call('write', [root, failBeforeCommit]);
@@ -179,6 +184,11 @@ class _SqliteDriver {
           'CREATE INDEX IF NOT EXISTS operation_identity ON records(profile,operation_id)');
       db.execute(
           'CREATE INDEX IF NOT EXISTS school_capture ON records(profile,school_id,collection,captured_at)');
+      // Partial index only affects attendance rows; existing storage schema,
+      // record IDs and receipt/outbox data remain unchanged.
+      db.execute("""CREATE INDEX IF NOT EXISTS attendance_role_date ON records(
+        profile, json_extract(content,'$.role'), json_extract(content,'$.date'))
+        WHERE collection='attendance_records'""");
       db.execute("INSERT OR IGNORE INTO metadata VALUES('generation','0')");
       db.execute(
           "INSERT OR IGNORE INTO metadata VALUES('root','{\"version\":2}')");
@@ -260,6 +270,16 @@ class _SqliteDriver {
             : jsonDecode(rows.single['content'] as String);
       case 'collection':
         return collection(args[0] as String, args[1] as String);
+      case 'attendanceRange':
+        return {
+          for (final row in db.select("""SELECT id,content FROM records
+              WHERE profile=? AND collection='attendance_records'
+              AND json_extract(content,'$.role')=?
+              AND json_extract(content,'$.date')>=?
+              AND json_extract(content,'$.date')<?""",
+              List<Object?>.from(args as List)))
+            row['id'] as String: jsonDecode(row['content'] as String),
+        };
       case 'write':
         write(Map<String, dynamic>.from(args[0] as Map), args[1] == true);
         return null;
