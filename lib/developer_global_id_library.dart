@@ -7,18 +7,25 @@ import 'platform/managed_developer_service.dart';
 import 'developer_global_id_review_editor.dart';
 import 'developer_global_id_preview.dart';
 import 'developer_global_id_mapping_tracker.dart';
+import 'template_loading_skeleton.dart';
 
 /// Source library only. Mapping review must finish before a school can use a PDF.
 /// PR #461: verified published templates and shared demo previews.
 /// PR #462: school branding, cached preview and verified usage diagnostics.
 /// PR #463: optional personal email mapping.
 /// PR #464: per-field text case and single published editing canvas.
+class DeveloperIdLibrarySessionCache {
+  Map<String,dynamic>? listing;
+  final previews=<String,Map<String,dynamic>>{};
+}
 class DeveloperGlobalIdLibrary extends StatefulWidget {
-  const DeveloperGlobalIdLibrary({super.key});
+  const DeveloperGlobalIdLibrary({super.key,this.sessionCache});
+  final DeveloperIdLibrarySessionCache? sessionCache;
   @override State<DeveloperGlobalIdLibrary> createState()=>_DeveloperGlobalIdLibraryState();
 }
 class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
   List<Map<String,dynamic>> rows=[];
+  bool _hasListing=false,_listingLoading=true;
   bool busy=false, storageReady=false, analysisReady=false, imageAnalysisReady=false, rasterReady=false;
   String kind='studentId';
   String? uploadingName,uploadingKind,uploadingId;
@@ -36,7 +43,24 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
   String? message;
   String storageReason='not_configured';
   static const categories={'studentId':'Student','teacherId':'Teacher','otherStaffId':'Other Staff'};
-  @override void initState(){super.initState();refresh();}
+  @override void initState(){
+    super.initState();
+    final cache=widget.sessionCache;
+    if(cache?.listing!=null){
+      _applyListing(cache!.listing!);
+      for(final e in cache.previews.entries)_previews[e.key]=Future.value(e.value);
+    }
+    refresh();
+  }
+  void _applyListing(Map<String,dynamic> result){
+    rows=(result['templates'] as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();
+    final keys=rows.map((r)=>[r['id'],r['updatedAt'],r['state']].join(':')).toSet();
+    _previews.removeWhere((k,v)=>!keys.contains(k));
+    widget.sessionCache?.previews.removeWhere((k,v)=>!keys.contains(k));
+    storageReady=result['storageReady']==true;storageReason=result['storageReason']?.toString()??'unverified';analysisReady=result['analysisConfigured']==true;
+    imageAnalysisReady=result['imageAnalysisConfigured']==true;rasterReady=result['reviewRasterizerConfigured']==true;
+    _hasListing=true;message=null;
+  }
   Future<void> _loadUsage() async {
     if(!mounted)return;
     if(_usageLoading){_usageRefreshPending=true;return;}
@@ -100,21 +124,21 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
   Future<void> refresh({bool background=false}) async {
     if(!mounted||(!background&&busy))return;
     if(!background)setState(()=>busy=true);
+    if(!_hasListing)setState(()=>_listingLoading=true);
     final request=_refreshTail.then((_)=>_readLibrary());
     _refreshTail=request;
     try{await request;}
-    finally{if(mounted&&!background)setState(()=>busy=false);}
+    finally{if(mounted)setState((){if(!background)busy=false;_listingLoading=false;});}
   }
   Future<void> _readLibrary() async {
     if(!mounted)return;
     try {
       final result=await ManagedDeveloperService.call('id-library/list',{});
       if(!mounted)return;
-      setState((){rows=(result['templates'] as List).map((v)=>Map<String,dynamic>.from(v as Map)).toList();
-        final keys=rows.map((r)=>[r['id'],r['updatedAt'],r['state']].join(':')).toSet();
-        _previews.removeWhere((k,v)=>!keys.contains(k));
-        storageReady=result['storageReady']==true;storageReason=result['storageReason']?.toString()??'unverified';analysisReady=result['analysisConfigured']==true;
-        imageAnalysisReady=result['imageAnalysisConfigured']==true;rasterReady=result['reviewRasterizerConfigured']==true;message=null;});
+      setState((){
+        _applyListing(result);
+        widget.sessionCache?.listing=Map<String,dynamic>.of(result);
+      });
       if(rows.any((row)=>row['state']=='published'))unawaited(_loadUsage());
     }catch(e){if(mounted)setState((){storageReady=false;message='Library unavailable: $e';});}
   }
@@ -357,7 +381,14 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         final demo=raw['mode']=='verified'
           ? await DeveloperGlobalIdPreview.generate({'manifest':raw['manifest'],'backgrounds':rasters},row['kind'].toString())
           : null;
-        return <String,dynamic>{'mode':raw['mode'],'images':images,'demo':demo};
+        final result=<String,dynamic>{'mode':raw['mode'],'images':images,'demo':demo};
+        // In-memory cache only, bounded and tied to this developer dashboard.
+        final cache=mounted?widget.sessionCache:null;
+        if(cache!=null&&rows.any((r)=>[r['id'],r['updatedAt'],r['state']].join(':')==key)){
+          if(cache.previews.length>=20)cache.previews.remove(cache.previews.keys.first);
+          cache.previews[key]=result;
+        }
+        return result;
       });
       _previewTail=request.then<void>((_) {},onError:(Object _,StackTrace __){
         // A temporary failure must not poison subsequent opens of this draft.
@@ -386,7 +417,7 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
             TextButton(onPressed:()=>update(()=>request=_preview(row)),child:const Text('Retry preview')),
           ]);
         }
-        if(!snapshot.hasData)return const SizedBox(height:160,child:Center(child:CircularProgressIndicator()));
+        if(!snapshot.hasData)return const SizedBox(height:160,child:TemplateSkeleton(child:SkeletonBlock(width:double.infinity,height:160)));
         final data=snapshot.data!,images=data['images'] as Map<String,Uint8List>;
         return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
           Text(data['mode']=='verified'?'Fictional final print preview':'Private original PDF • not published'),
@@ -428,7 +459,9 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
   Widget _gallery(BuildContext context){
     final visible=rows.where((r)=>r['kind']==kind).toList();
     final pending=uploadingName!=null&&uploadingKind==kind&&uploadingId==null;
-    if(visible.isEmpty&&!pending)return const Padding(padding:EdgeInsets.symmetric(vertical:24),child:Center(child:Text('No templates in this category. Upload PDF to add a design.')));
+    final firstLoad=!_hasListing&&_listingLoading;
+    if(!_hasListing&&!firstLoad)return const SizedBox.shrink();
+    if(!firstLoad&&visible.isEmpty&&!pending)return const Padding(padding:EdgeInsets.symmetric(vertical:24),child:Center(child:Text('No templates in this category. Upload PDF to add a design.')));
     final pageCount=visible.isEmpty?1:(visible.length+_pageSize-1)~/_pageSize;
     final page=_galleryPage.clamp(0,pageCount-1).toInt();
     return Column(children:[
@@ -437,7 +470,10 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         final columns=width>=1100?5:width>=840?4:width>=610?3:width>=380?2:1;
         final itemWidth=(width-(columns-1)*16)/columns;
         return Wrap(spacing:16,runSpacing:16,children:[
-          if(pending)SizedBox(width:itemWidth,child:Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[const SizedBox(height:96,child:Center(child:CircularProgressIndicator())),Text(uploadingName!,maxLines:2,overflow:TextOverflow.ellipsis),const Text('Uploading / analyzing PDF'),const LinearProgressIndicator()])))),
+          if(firstLoad)
+            for(var i=0;i<columns.clamp(1,3);i++)
+              SizedBox(width:itemWidth,child:const TemplateSkeletonCard(compact:true)),
+          if(pending)SizedBox(width:itemWidth,child:Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[const SizedBox(height:96,child:TemplateSkeleton(child:SkeletonBlock(width:double.infinity,height:96))),Text(uploadingName!,maxLines:2,overflow:TextOverflow.ellipsis),const Text('Uploading / analyzing PDF'),const LinearProgressIndicator()])))),
           for(final row in visible.skip(page*_pageSize).take(_pageSize))
             SizedBox(width:itemWidth,child:_templateCard(row)),
         ]);
@@ -464,7 +500,7 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
             child:FutureBuilder<Map<String,dynamic>>(future:_preview(row),builder:(_,snapshot){
               if(snapshot.hasData)return _previewImage(snapshot.data!);
               if(snapshot.hasError)return const Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.picture_as_pdf_outlined,size:36),Text('Preview unavailable')]));
-              return const Center(child:SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2)));
+              return const TemplateSkeleton(child:SkeletonBlock(width:double.infinity,height:double.infinity));
             })))),
           Positioned(top:8,left:8,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
             decoration:BoxDecoration(color:colors.surface,borderRadius:BorderRadius.circular(8)),
@@ -510,8 +546,8 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
       ]),
       const SizedBox(height:12),
       Wrap(spacing:8,children:[for(final e in categories.entries)ChoiceChip(label:Text(e.value),
-        selected:kind==e.key,onSelected:busy?null:(_)=>setState((){kind=e.key;_galleryPage=0;}))]),
-      if(busy)const LinearProgressIndicator(),
+        selected:kind==e.key,onSelected:(_)=>setState((){kind=e.key;_galleryPage=0;}))]),
+      if(busy&&_hasListing)const Padding(padding:EdgeInsets.only(top:8),child:Text('Checking for updates…')),
       if(!storageReady&&!busy)Text('Private template storage is not verified ($storageReason). Upload disabled.'),
       if(storageReady&&!analysisReady)const Text('Central PDF text analysis is not configured; uploads remain private drafts.'),
       if(storageReady&&analysisReady&&!imageAnalysisReady)const Text('Image geometry analysis is not configured; manual image-slot review required.'),

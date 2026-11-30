@@ -97,7 +97,7 @@ class _DeveloperAccess extends StatelessWidget {
             ),
           ),
         );
-      return const _DeveloperDashboard();
+      return _DeveloperDashboard(key:ValueKey(user.uid));
     },
   );
 }
@@ -340,7 +340,7 @@ class _DeveloperLoginState extends State<_DeveloperLogin> {
 }
 
 class _DeveloperDashboard extends StatefulWidget {
-  const _DeveloperDashboard();
+  const _DeveloperDashboard({super.key});
   @override
   State<_DeveloperDashboard> createState() => _DeveloperDashboardState();
 }
@@ -359,6 +359,7 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
       )
       .toList();
   final _service = DeveloperService();
+  final _globalFeaturesCache=DeveloperGlobalFeaturesCache();
   int _page = 0;
   int _earningsDays = 30;
   String _earningsSchool = 'all';
@@ -1565,8 +1566,8 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                         ),
                       ),
                     ),
-                  if (_loading) const LinearProgressIndicator(),
-                  if (!_loading) ...[
+                  if (_loading && _page!=8) const LinearProgressIndicator(),
+                  if (!_loading || _page==8) ...[
                     _page == 0
                         ? _overview()
                         : _page == 1
@@ -1581,7 +1582,7 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                         ? _support()
                         : _page == 7
                         ? const FirebaseMonitorPanel()
-                        : const DeveloperGlobalFeatures(),
+                        : DeveloperGlobalFeatures(cache:_globalFeaturesCache),
                   ],
                   if (narrow)
                     TextButton(
