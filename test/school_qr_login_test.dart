@@ -211,14 +211,14 @@ void main() {
     const codes={'student':'s','teacher':'t','office_staff':'o','other_staff':'u'};
     for(final entry in codes.entries){
       final stable='p-${entry.value.padRight(64,entry.value)}';
-      final fields=<String,dynamic>{'managed':true,'schoolId':'vs-${'a'*32}',
+      final fields=<String,dynamic>{'managed':true,'schoolId':'vs-${List.filled(32,'a').join()}',
         'centralEndpoint':'https://saarthi-oauth-staging.onrender.com/school-cloud',
-        'type':entry.key,'personId':stable,'linkToken':entry.value*43};
+        'type':entry.key,'personId':stable,'linkToken':List.filled(43,entry.value).join()};
       final raw=SchoolLink.encodeCompact(fields),link=SchoolLink.parse(raw);
       expect(raw,startsWith('VS3|'));expect(raw.split('|')[2],entry.value);
       expect(link.role,entry.key);expect(link.personId,stable);
       final response=<String,dynamic>{'success':true,'schoolId':link.schoolId,'projectId':link.schoolId,
-        'personId':stable,'sessionToken':'t'*64,'expiresAt':200000,'person':{'mobileStableId':stable}};
+        'personId':stable,'sessionToken':List.filled(64,'t').join(),'expiresAt':200000,'person':{'mobileStableId':stable}};
       expect(()=>QrAuthenticationEngine.validateSession(link,response,now:100000),returnsNormally);
     }
   });
