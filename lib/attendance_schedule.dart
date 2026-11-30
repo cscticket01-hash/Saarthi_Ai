@@ -21,3 +21,12 @@ bool attendanceWindowAllows(dynamic schedule, DateTime at) {
   final minute = india.hour * 60 + india.minute;
   return minute >= start && minute < end;
 }
+
+/// Entry uses the configured time window. Exit is independently enabled.
+/// The authoritative school still verifies identity, calendar and entry receipt.
+bool attendanceModeAllows(dynamic schedule, DateTime at, String mode) {
+  if (mode == 'entry') return attendanceWindowAllows(schedule, at);
+  if (mode != 'exit') return false;
+  if (schedule == null) return true;
+  return schedule is Map && schedule['checkoutEnabled'] != false;
+}
