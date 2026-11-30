@@ -269,13 +269,17 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       }
       var start = fromMinute(data['startMinute'], 8 * 60);
       var end = fromMinute(data['endMinute'], 10 * 60);
+      var lateEnabled = data['lateMinute'] is int;
+      var late = fromMinute(data['lateMinute'], 9 * 60);
+      var minEnabled = data['minimumFullDayMinutes'] is int;
+      var minimum = data['minimumFullDayMinutes'] is int ? data['minimumFullDayMinutes'] as int : 240;
       int minute(TimeOfDay t) => t.hour * 60 + t.minute;
       final save = await showDialog<bool>(context: context, builder: (ctx) =>
         StatefulBuilder(builder: (ctx, update) {
           WindowsAppearance.watch(ctx);
           return AlertDialog(
             title: Text('$roleLabel attendance schedule'),
-            content: SizedBox(width: 380, child: Column(
+            content: SizedBox(width: 380, child: SingleChildScrollView(child: Column(
               mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('Only this school • $roleLabel mobile app • Every day • India time (IST).'),
@@ -302,12 +306,28 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 if (enabled && minute(start) >= minute(end))
                   Text('Lock time must be after opening time on the same day.',
                     style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent))),
+                SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Late arrival classification'),
+                  value: lateEnabled, onChanged: (v) => update(() => lateEnabled = v)),
+                if (lateEnabled) ListTile(title: const Text('Late at or after'), trailing: Text(late.format(ctx)),
+                  onTap: () async {
+                    final t = await showTimePicker(context: ctx, initialTime: late);
+                    if (t != null && ctx.mounted) update(() => late = t);
+                  }),
+                SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Half-day review threshold'),
+                  value: minEnabled, onChanged: (v) => update(() => minEnabled = v)),
+                if (minEnabled) TextFormField(initialValue: minimum > 0 ? '$minimum' : '',
+                  decoration: const InputDecoration(labelText: 'Minimum full-day scan interval (minutes)'),
+                  keyboardType: TextInputType.number,
+                  onChanged: (v) => update(() => minimum = int.tryParse(v) ?? 0)),
+                if (minEnabled && (!checkoutEnabled || minimum < 1 || minimum >= 1440))
+                  const Text('Enable check-out and use 1–1439 minutes.'),
+                const Text('Short scan intervals are for review, not automatic half-day salary deductions. Thresholds apply to newly confirmed entries.'),
                 const Text('Pending captures stay locked and continue syncing after the window closes.'),
               ],
-            )),
+            ))),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(onPressed: enabled && minute(start) >= minute(end) ? null :
+              FilledButton(onPressed: (enabled && minute(start) >= minute(end)) || (minEnabled && (!checkoutEnabled || minimum < 1 || minimum >= 1440)) ? null :
                 () => Navigator.pop(ctx, true), child: const Text('Save schedule')),
             ],
           );
@@ -319,10 +339,12 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       batch.set(ref, {
         'enabled': enabled, 'startMinute': minute(start), 'endMinute': minute(end),
         'checkoutEnabled': checkoutEnabled,
+        'lateMinute': lateEnabled ? minute(late) : null,
+        'minimumFullDayMinutes': minEnabled ? minimum : null,
         'timeZone': 'Asia/Kolkata', 'updatedAt': FieldValue.serverTimestamp(),
         'updatedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
         'previousPolicy': {
-          for (final key in ['enabled','startMinute','endMinute','checkoutEnabled']) key: data[key],
+          for (final key in ['enabled','startMinute','endMinute','checkoutEnabled','lateMinute','minimumFullDayMinutes']) key: data[key],
         },
       }, const SetOptions(merge: true));
       await batch.commit();
@@ -386,6 +408,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     }
     if (r['_localUnrecorded'] == true) return _schoolOpen ? 'Not marked locally' : 'School closed';
     if (_timestampMillis(r['checkIn']) <= 0) return 'Review record';
+    if (r['shortScanInterval'] == true && _timestampMillis(r['checkOut']) > 0) return 'Half-day review';
+    if (r['lateArrival'] == true) return 'Late';
     return _timestampMillis(r['checkOut']) > 0 ? 'Checked out' : 'Checked in';
   }
 
@@ -798,6 +822,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             Wrap(spacing: 8, runSpacing: 8, children: [
               metric('Recorded check-ins', _uniqueCount('checkIn'), Icons.login),
               metric('Recorded check-outs', _uniqueCount('checkOut'), Icons.logout),
+              if (allRows.any((r) => r['lateArrival'] is bool)) metric('Late', allRows.where((r) => r['lateArrival'] == true).length, Icons.schedule),
+              if (allRows.any((r) => r['shortScanInterval'] is bool)) metric('Half-day review', allRows.where((r) => r['shortScanInterval'] == true).length, Icons.timelapse),
               if (_todayView && _rosterReady) ...[
                 metric('Local directory', _roster.length, Icons.groups),
                 if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
