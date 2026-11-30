@@ -288,6 +288,7 @@ function VS_mobileAction(b){
    const current=VS_get('attendance_records',id)||{};const mode=b.mode==='exit'?'exit':'entry';
    if(current.verifiedAbsent===true)throw new Error('Attendance has been verified absent by the school. Contact the administrator for correction.');
    const operationField=mode==='entry'?'entryOperationId':'exitOperationId';
+   if(b.personId&&b.personId!==session.personId||b.documentId&&b.documentId!==session.person.id)throw new Error('Attendance identity changed; scan the current school ID again');
    if(b.operationId&&current[operationField]===b.operationId)return {message:'Attendance already recorded',record:current};
    if(mode==='entry'&&(current.checkIn||current.checkOut))throw new Error('Today’s attendance is already recorded');
    // Replays return above before a changed schedule can reject a committed ACK.
