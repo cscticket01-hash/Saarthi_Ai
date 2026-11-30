@@ -54,7 +54,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   final _attendanceSubscriptions = <StreamSubscription<void>>[];
   Timer? _attendanceReload;
   int _loadGeneration = 0;
-  bool _calendarSaving = false;
+  bool _calendarSaving = false, _scheduleSaving = false, _weekSaving = false;
   String _search = '';
   String _period = 'day', _classFilter = '', _sectionFilter = '', _statusFilter = '', _personFilter = '';
   int _pageIndex = 0;
@@ -159,13 +159,77 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     }
   }
 
+  Future<bool> _authorizeAttendanceSetting(String target) async {
+    if (!mounted || !_sameProfile) return false;
+    // Reuse the independent, school-bound Admin Password, not the App Lock.
+    final token = await requestWindowsAdminApproval(context,
+        scope: 'protected-settings', target: target);
+    if (token == null || !mounted || !_sameProfile) return false;
+    await WindowsAdminSecurity.consumeApproval(token: token,
+        scope: 'protected-settings', target: target);
+    return mounted && _sameProfile;
+  }
+
+  Future<void> _editWeeklyHolidays() async {
+    if (!_sameProfile || _weekSaving || _loading || _error != null) return;
+    setState(() => _weekSaving = true);
+    try {
+      final db = FirebaseFirestore.instance;
+      final ref = db.collection('school_settings').doc('calendar');
+      final before = (await ref.get()).data();
+      if (!mounted || !_sameProfile) return;
+      final original = before?['closedWeekdays'] ?? [0];
+      if (original is! List || original.any((v) => v is! int || v < 0 || v > 6)) {
+        throw StateError('Invalid existing calendar; review required.');
+      }
+      final selected = Set<int>.from(original);
+      const labels = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      final saved = await showDialog<bool>(context: context, builder: (ctx) =>
+        StatefulBuilder(builder: (ctx, update) => AlertDialog(
+          title: const Text('Weekly school holidays'),
+          content: SizedBox(width: 360, child: SingleChildScrollView(child: Column(
+            mainAxisSize: MainAxisSize.min, children: [
+              const Text('These are default closures. Explicit dates override them. Changes also affect calendar-based historical estimates.'),
+              for (var i = 0; i < 7; i++) CheckboxListTile(
+                title: Text(labels[i]), value: selected.contains(i),
+                onChanged: (v) => update(() { if (v == true) { selected.add(i); } else { selected.remove(i); } }),
+              ),
+            ]))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save weekly holidays')),
+          ],
+        )));
+      if (saved != true || !mounted || !_sameProfile) return;
+      if (!await _authorizeAttendanceSetting('school_settings/calendar')) return;
+      final days = selected.toList()..sort();
+      final batch = db.batch();
+      batch.requireUnchanged(ref, before);
+      batch.set(ref, {'closedWeekdays': days,
+        'previousClosedWeekdays': List<int>.from(original),
+        'updatedAt': FieldValue.serverTimestamp(),
+        'updatedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin'}, const SetOptions(merge: true));
+      await batch.commit();
+      if (!mounted || !_sameProfile) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Weekly holidays saved locally. School sync pending.')));
+      await _load();
+      if (_sameProfile) await WindowsConnectionCenter.refreshProfileAndSync();
+    } catch (e) {
+      if (mounted && _sameProfile) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Weekly holiday save needs attention: $e')));
+    } finally {
+      if (mounted) setState(() => _weekSaving = false);
+    }
+  }
+
   Future<void> _editSchedule() async {
     final profile = _profileId;
     bool sameSchool() => FirebaseFirestore.instance.activeProfileId == profile;
-    if (!sameSchool()) return;
+    if (!sameSchool() || _scheduleSaving) return;
+    setState(() => _scheduleSaving = true);
     try {
-      final doc = await FirebaseFirestore.instance.collection('school_settings')
-          .doc('attendance_schedule').get();
+      final db = FirebaseFirestore.instance;
+      final ref = db.collection('school_settings').doc('attendance_schedule');
+      final doc = await ref.get();
       if (!mounted || !sameSchool()) return;
       final data = doc.data() ?? {};
       var enabled = data['enabled'] == true;
@@ -220,12 +284,19 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           );
         }));
       if (save != true || !mounted || !sameSchool()) return;
-      await FirebaseFirestore.instance.collection('school_settings').doc('attendance_schedule').set({
+      if (!await _authorizeAttendanceSetting('school_settings/attendance_schedule')) return;
+      final batch = db.batch();
+      batch.requireUnchanged(ref, doc.data());
+      batch.set(ref, {
         'enabled': enabled, 'startMinute': minute(start), 'endMinute': minute(end),
         'checkoutEnabled': checkoutEnabled,
         'timeZone': 'Asia/Kolkata', 'updatedAt': FieldValue.serverTimestamp(),
         'updatedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
-      });
+        'previousPolicy': {
+          for (final key in ['enabled','startMinute','endMinute','checkoutEnabled']) key: data[key],
+        },
+      }, const SetOptions(merge: true));
+      await batch.commit();
       if (!mounted || !sameSchool()) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Schedule saved locally. Syncing to this school’s student app…')));
@@ -233,6 +304,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     } catch (e) {
       if (mounted && sameSchool()) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Schedule save/sync failed: $e')));
+    } finally {
+      if (mounted) setState(() => _scheduleSaving = false);
     }
   }
 
@@ -393,10 +466,15 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     if (!_sameProfile || _loading || _error != null || _calendarSaving) return;
     setState(() => _calendarSaving = true);
     bool open = _schoolOpen;
+    var lastDay = day;
     final reason = TextEditingController(
       text: _calendar['reason']?.toString() ?? '',
     );
     try {
+    final db = FirebaseFirestore.instance;
+    final originalRef = db.collection('school_calendar').doc(schoolDateKey(day));
+    final original = (await originalRef.get()).data();
+    if (!mounted || !_sameProfile || day != _day) return;
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) { WindowsAppearance.watch(ctx); return  StatefulBuilder(
@@ -416,11 +494,18 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   ),
                 ),
                 TextField(
-                  controller: reason,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason / holiday name',
-                  ),
+                  controller: reason, maxLength: 250,
+                  decoration: const InputDecoration(labelText: 'Reason / holiday name'),
                 ),
+                ListTile(title: const Text('Through date'),
+                  subtitle: Text(schoolDateKey(lastDay)),
+                  trailing: const Icon(Icons.date_range),
+                  onTap: () async {
+                    final chosen = await showDatePicker(context: ctx, initialDate: lastDay,
+                      firstDate: day, lastDate: DateTime(day.year,day.month,day.day + 61));
+                    if (chosen != null && ctx.mounted) setD(() => lastDay = chosen);
+                  }),
+                const Text('Up to 62 dates. Each date is stored individually. Existing mobile attendance records are never deleted.'),
               ],
             ),
           ),
@@ -439,16 +524,31 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     );
     if (!mounted || FirebaseFirestore.instance.activeProfileId != origin || day != _day) return;
     if (saved == true) {
-      await FirebaseFirestore.instance
-          .collection('school_calendar')
-          .doc(schoolDateKey(day))
-          .set({
-            'date': schoolDateKey(day),
-            'isOpen': open,
-            'reason': reason.text.trim(),
-            'updatedAt': FieldValue.serverTimestamp(),
-            'updatedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
-          });
+      final note = reason.text.trim();
+      if (note.length > 250 || note.isEmpty) throw StateError('Enter a reason for the calendar change.');
+      final dates = <String>[];
+      final expected = <String,Map<String,dynamic>?>{};
+      for (var date = day; !date.isAfter(lastDay); date = DateTime(date.year,date.month,date.day+1)) {
+        final key = schoolDateKey(date);
+        dates.add(key);
+        expected[key] = date == day ? original : (await db.collection('school_calendar').doc(key).get()).data();
+        if (!mounted || !_sameProfile || day != _day) return;
+      }
+      if (!await _authorizeAttendanceSetting('school_calendar/${dates.first}/${dates.last}')) return;
+      if (day != _day) return;
+      final batch = db.batch();
+      for (final key in dates) {
+        final ref = db.collection('school_calendar').doc(key);
+        final before = expected[key];
+        batch.requireUnchanged(ref, before);
+        batch.set(ref, {
+          'date': key, 'isOpen': open, 'reason': note,
+          'previousCalendarPolicy': {'isOpen': before?['isOpen'], 'reason': before?['reason']},
+          'updatedAt': FieldValue.serverTimestamp(),
+          'updatedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
+        }, const SetOptions(merge: true));
+      }
+      await batch.commit();
       if (mounted && _sameProfile) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Calendar saved locally. School sync pending.')));
         await _load();
@@ -525,6 +625,11 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   icon: const Icon(Icons.edit_calendar),
                   label: const Text('Set open / closed'),
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _loading || _error != null || _weekSaving ? null : _editWeeklyHolidays,
+                  icon: const Icon(Icons.date_range), label: const Text('Weekly holidays'),
+                ),
               ],
             ),
           ),
@@ -558,6 +663,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 Row(mainAxisSize: MainAxisSize.min, children: [
                 PopupMenuButton<String>(
                   tooltip: 'Attendance options', icon: const Icon(Icons.more_vert),
+                  enabled: !_scheduleSaving,
                   onSelected: (_) => _editSchedule(),
                   itemBuilder: (_) => const [PopupMenuItem(value: 'schedule', child: Text('Schedule'))],
                 ),
