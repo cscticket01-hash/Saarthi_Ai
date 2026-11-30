@@ -1526,10 +1526,11 @@ class WindowsBackendBridge {
     final originProfile = FirebaseFirestore.instance.activeProfileId;
     final savedIdentity = await CentralSchoolCloud.saved();
     final localAction = _decodeBody(body);
-    // Attendance captures originate only from the authenticated mobile app.
-    // Do not allow old Windows callers to write a second attendance schema.
-    if (const {'mark_attendance','mark_student_attendance','mark_teacher_attendance'}
-        .contains(localAction['action'])) {
+    // Managed schools use the signed mobile attendance protocol. Keep the
+    // legacy Windows QR route available only for non-managed legacy schools.
+    if (savedIdentity['managed'] == true &&
+        const {'mark_attendance','mark_student_attendance','mark_teacher_attendance'}
+            .contains(localAction['action'])) {
       return _jsonResponse(jsonEncode({'success':false,'code':'MOBILE_ATTENDANCE_ONLY',
         'message':'Attendance must be captured using the mobile app.'}),403);
     }
