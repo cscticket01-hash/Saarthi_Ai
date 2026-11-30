@@ -293,3 +293,14 @@ test('known shared owner cooldown stops claims even in a newly constructed queue
  await q.enqueue(event());const result=await q.drain();assert.equal(claims,0);assert.equal(deliveries,0);
  assert.equal(result.nextRetryAt,121000);assert.equal([...s.rows.values()][0].state,'pending');
 });
+
+test('verified Office Staff and Other Staff captures are accepted as distinct attendance owners',async()=>{
+ const s=store(),q=createAttendanceQueue({store:s,deliver:async(_,items)=>items.map(item=>({operationId:item.operationId,success:true}))});
+ for(const [role,personId] of [['office_staff','p-office'],['other_staff','p-other']]){
+  const result=await q.enqueue({schoolId:A,role,personId,day:'2026-10-07',mode:'entry',payload:{sealed:true}});
+  assert.equal(result.accepted,true);
+ }
+ assert.equal(s.rows.size,2);
+ await q.drain();
+ assert([...s.rows.values()].every(row=>row.state==='completed'));
+});
