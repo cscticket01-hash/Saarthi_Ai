@@ -73,3 +73,16 @@ test('enabled check-out after entry window exposes committed exit in school poli
  assert.equal(exit.success,true,JSON.stringify(exit));
  assert.equal(f.mobile({action:'mobile_refresh',sessionToken:f.request.sessionToken}).attendancePolicy.checkedOut,true);
 });
+
+
+test('teacher schedule is independent from student schedule and retains checkout toggle',()=>{
+ const f=fixture(),token=f.login('teacher','teacher','t'.repeat(48));
+ const request={...f.request,sessionToken:token,role:'teacher',personId:'teacher',linkToken:'t'.repeat(48)};
+ f.write('school_settings','teacher_attendance_schedule',{enabled:true,startMinute:480,endMinute:600,checkoutEnabled:false});
+ const policy=f.mobile({action:'mobile_refresh',sessionToken:token}).attendancePolicy;
+ assert.equal(policy.scheduleRole,'teacher');assert.equal(policy.schedule.checkoutEnabled,false);
+ assert.equal(f.mobile(request).success,false);
+ const at=Date.parse('2026-10-19T03:00:00Z');
+ assert.equal(f.mobile({...request,clientCapturedAt:at}).success,true);
+ assert.equal(f.mobile({...request,mode:'exit'}).success,false);
+});
