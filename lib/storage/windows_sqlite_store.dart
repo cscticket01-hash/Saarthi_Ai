@@ -186,7 +186,7 @@ class _SqliteDriver {
           'CREATE INDEX IF NOT EXISTS school_capture ON records(profile,school_id,collection,captured_at)');
       // Partial index only affects attendance rows; existing storage schema,
       // record IDs and receipt/outbox data remain unchanged.
-      db.execute("""CREATE INDEX IF NOT EXISTS attendance_role_date ON records(
+      db.execute(r"""CREATE INDEX IF NOT EXISTS attendance_role_date ON records(
         profile, json_extract(content,'$.role'), json_extract(content,'$.date'))
         WHERE collection='attendance_records'""");
       db.execute("INSERT OR IGNORE INTO metadata VALUES('generation','0')");
@@ -272,7 +272,7 @@ class _SqliteDriver {
         return collection(args[0] as String, args[1] as String);
       case 'attendanceRange':
         return {
-          for (final row in db.select("""SELECT id,content FROM records
+          for (final row in db.select(r"""SELECT id,content FROM records
               WHERE profile=? AND collection='attendance_records'
               AND json_extract(content,'$.role')=?
               AND json_extract(content,'$.date')>=?
