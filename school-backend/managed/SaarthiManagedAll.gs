@@ -9369,7 +9369,8 @@ function VS_mobileAction(b){
   const revisions={},result={person:safePerson,attendancePolicy:policy,sessionExpiresAt:session.doc.expiresAt};
   const groups={school:'school_config',templates:'school_settings',notices:'school_notices',calendar:'school_calendar',documents:'documents',examinations:'exams'};
   if(session.role==='student')Object.assign(groups,{reportCards:'exam_results',fees:'fee_ledger',payments:'fee_payments',feeStructures:'fee_settings'});
-  else groups.salary='teacher_salary';
+  else if(session.role==='teacher')groups.salary='teacher_salary';
+  else {delete groups.documents;delete groups.examinations;}
   const checkpoints=b.knownGroupRecordRevisions||{};
   if(b.mobileRecordDeltaVersion===1){
    if(!checkpoints||typeof checkpoints!=='object'||Array.isArray(checkpoints)||JSON.stringify(checkpoints).length>200000)throw new Error('Invalid mobile record checkpoint');
