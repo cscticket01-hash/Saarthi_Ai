@@ -34,18 +34,22 @@ List<double> windowsMonthlyAttendance({
   final leaveCounts = List<int>.filled(12,0);
   for (final item in leaveDays) { final day=DateTime.tryParse(item.substring(item.indexOf('/')+1)); if(day!=null)leaveCounts[day.month-1]++; }
   final present = List<Set<String>>.generate(12, (_) => <String>{});
+  final halfDays = List<Set<String>>.generate(12, (_) => <String>{});
   for (final row in records) {
     if (row['role'] != role || row['checkIn'] == null || row['checkIn'] == 0) continue;
     final day = DateTime.tryParse(row['date']?.toString() ?? '');
     final id = row['personId']?.toString() ?? row['documentId']?.toString() ?? '';
     if (day == null || id.isEmpty || day.isAfter(until) || !open(day)) continue;
     if ((day.month >= rolloverMonth ? day.year : day.year - 1) != startYear) continue;
-    if (leaveDays.contains('$id/${key(day)}')) continue;
-    present[day.month - 1].add('$id/${key(day)}');
+    final personDay='$id/${key(day)}';
+    if (leaveDays.contains(personDay)) continue;
+    present[day.month - 1].add(personDay);
+    if(row['halfDayVerified']==true&&row['halfDayDecision']=='approved')halfDays[day.month-1].add(personDay);
   }
   for (var i = 0; i < 12; i++) {
     final possible = people * days[i] - leaveCounts[i];
-    if (possible > 0) result[i] = (present[i].length * 100 / possible).clamp(0, 100).toDouble();
+    final credit = present[i].length - halfDays[i].length * 0.5;
+    if (possible > 0) result[i] = (credit * 100 / possible).clamp(0, 100).toDouble();
   }
   return result;
 }
