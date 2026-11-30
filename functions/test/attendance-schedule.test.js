@@ -63,3 +63,13 @@ test('school can hide check-out; unchanged schools remain compatible and old ACK
  const old=f.mobile({...f.request,mode:'exit',operationId:'f'.repeat(64)});
  assert.equal(old.success,true,'Same operation ID is idempotent');
 });
+
+
+test('enabled check-out after entry window exposes committed exit in school policy',()=>{
+ const f=fixture();
+ const entry=f.mobile({...f.request,operationId:'a'.repeat(64),clientCapturedAt:Date.parse('2026-10-19T02:30:00Z')});
+ assert.equal(entry.success,true,JSON.stringify(entry));
+ const exit=f.mobile({...f.request,mode:'exit',operationId:'b'.repeat(64),clientCapturedAt:Date.parse('2026-10-19T05:30:00Z')});
+ assert.equal(exit.success,true,JSON.stringify(exit));
+ assert.equal(f.mobile({action:'mobile_refresh',sessionToken:f.request.sessionToken}).attendancePolicy.checkedOut,true);
+});
