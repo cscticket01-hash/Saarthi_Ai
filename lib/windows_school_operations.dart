@@ -1294,19 +1294,19 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 if(_syncStatusError!=null)Text('Status refresh failed: $_syncStatusError'),
                 if(_syncStatus!=null)...[
                   Text('Last verified Cloudflare ACK: ${_syncStatus!['scopeVerified']==true&&_syncStatus!['lastCloudAckMillis'] is int&&(_syncStatus!['lastCloudAckMillis'] as int)>0
-                    ? DateTime.fromMillisecondsSinceEpoch(_syncStatus!['lastCloudAckMillis'] as int).toLocal().toString().substring(0,16)
+                    ? '${schoolDateKey(attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(_syncStatus!['lastCloudAckMillis'] as int)))} ${_time(_syncStatus!['lastCloudAckMillis'])} IST'
                     : 'Not available for this school/device scope'}'),
                   Text('Cloudflare-owned Drive pending: ${_syncStatus!['scopeVerified']==true?_syncStatus!['cloudflareOwnedPendingDrive']??'Unavailable':'Unavailable'}'),
                   if(_syncStatus!.containsKey('enabled'))
-                    Text(cloudTransferMessage(_syncStatus!)??'Cloudflare server queue status returned.'),
+                    Text(cloudTransferMessage(_syncStatus!)??'Cloudflare background queues clear; latest device ACK shown above.'),
                   if(!(_syncStatus!.containsKey('enabled')))
                     const Text('Cloudflare server queue status is unavailable; local verified receipts remain separate.'),
                   for(final message in driveSaveMessages(_syncStatus!).take(3))
                     Text(message),
                   if(measuredDriveProgress(_syncStatus!) case final progress?)
-                    if(progress['state']=='uploading'&&progress['progress'] is num)...[
-                      Text('Google Drive upload: ${(progress['progress'] as num).toStringAsFixed(0)}%'),
-                      LinearProgressIndicator(value:((progress['progress'] as num).toDouble()/100).clamp(0,1)),
+                    if(progress['state']=='uploading'&&progress['percent'] is num)...[
+                      Text('Google Drive upload: ${(progress['percent'] as num).toStringAsFixed(0)}%'),
+                      LinearProgressIndicator(value:((progress['percent'] as num).toDouble()/100).clamp(0,1)),
                     ]else if(progress['state']=='verifying')
                       const Text('Google Drive: verifying stored bytes and receipt…')
                     else if(progress['state']=='completed')
