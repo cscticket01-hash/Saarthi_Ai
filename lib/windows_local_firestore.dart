@@ -98,6 +98,13 @@ class FirebaseFirestore {
   Map<String, dynamic> get activeProfileIdentity =>
       _database.activeProfileIdentity;
 
+  /// Local commit notifications, without reading the entire collection again.
+  /// A listener from an old school must never receive another school's data.
+  Stream<void> watchCollectionChanges(String collection) {
+    final origin = activeProfileId;
+    return _database.changesFor(collection).where((_) => activeProfileId == origin);
+  }
+
   /// Serialized active-profile snapshot. Other school profiles never leave storage.
   Future<Map<String, dynamic>> exportActiveSchoolSnapshot() =>
       _database.exportActiveSchoolSnapshot();
