@@ -76,6 +76,16 @@ void main() {
     expect(template.printWidth, closeTo(85.598, .001));
     expect(template.printHeight, closeTo(54.102, .001));
   });
+  test('global personal Email ID does not fall back to School Email', () {
+    final m=IdCardManifest.fromJson({
+      'id':'gid-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','version':1,
+      'canvasWidth':300,'canvasHeight':300,'printWidthMm':54,'printHeightMm':54,
+      'regions':[{'key':'email','side':'front','kind':'text','x':10,'y':10,'width':220,'height':20}],
+    });
+    expect(IdCardEngine.normalizedInput(m,{'email':'staff@example.invalid','schoolEmail':'school@example.invalid'})['email'],'staff@example.invalid');
+    expect(IdCardEngine.normalizedInput(m,{'schoolEmail':'school@example.invalid'})['email'],'');
+    expect(DeveloperGlobalIdPreview.demoData('teacherId')['email'],isNotEmpty);
+  });
   test('Green Blue Modern release asset matches exact original 600 DPI master', () async {
     final asset = File(IdCardCatalogEntry.greenBlueAsset);
     expect(asset.existsSync(), isTrue, reason: 'Upload the approved original PNG before merging.');
