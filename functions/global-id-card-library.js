@@ -491,15 +491,19 @@ async function readSelectionUsagePage({db,readSelection,cursor=null}){
     invalid(400,'Invalid usage cursor');
   const size=4;
   let query=db.collection('platform_schools').orderBy('__name__');
-  if(cursor!==null)query=query.startAfter(cursor);
+  // Use a document reference for a Firestore document-ID cursor. This also
+  // avoids SDK differences in interpreting a bare string as a document path.
+  if(cursor!==null)query=query.startAfter(db.doc('platform_schools/'+cursor));
   const snapshot=await query.limit(size+1).get();
   const docs=snapshot.docs.slice(0,size),counts=Object.create(null);
   let verified=0,unverified=0;
+  const reasons=Object.create(null);
+  const unknown=code=>{unverified++;reasons[code]=(reasons[code]||0)+1;};
   await Promise.all(docs.map(async doc=>{
     const row=doc.data(),school=doc.id;
     if(row.managed!==true||row.deletedAt)return;
     if(!SCHOOL.test(school)||(row.schoolId!==undefined&&row.schoolId!==school)){
-      unverified++;return;
+      unknown('SCHOOL_IDENTITY_UNVERIFIED');return;
     }
     try{
       const reply=await readSelection(school);
@@ -508,11 +512,11 @@ async function readSelectionUsagePage({db,readSelection,cursor=null}){
          reply.partial||reply.partialRecords||reply.missingRecords?.length||
          !reply.records||typeof reply.records!=='object'||Array.isArray(reply.records)||
          Object.keys(reply.records).some(key=>key!=='document_templates'))
-        throw Error('Unverified selection response');
+        throw Object.assign(Error('Unverified selection response'),{code:'SELECTION_RESPONSE_UNVERIFIED'});
       const record=reply.records.document_templates;
       if(record!==undefined&&(!record||typeof record!=='object'||Array.isArray(record)||
           (record.schoolId!==undefined&&record.schoolId!==school)))
-        throw Error('Invalid selection record');
+        throw Object.assign(Error('Invalid selection record'),{code:'SELECTION_RECORD_UNVERIFIED'});
       if(record&&!record._syncDeleted&&!record.deleted){
         for(const kind of KINDS){
           const value=record[kind];
@@ -523,9 +527,12 @@ async function readSelectionUsagePage({db,readSelection,cursor=null}){
         }
       }
       verified++;
-    }catch(_){unverified++;}
+    }catch(error){
+      const code=typeof error?.code==='string'&&/^[A-Z_0-9]{1,80}$/.test(error.code)?error.code:'SELECTION_READ_UNAVAILABLE';
+      unknown(code);
+    }
   }));
-  return {success:true,counts,verified,unverified,
+  return {success:true,counts,verified,unverified,reasons,
     nextCursor:snapshot.docs.length>size?docs[docs.length-1].id:null};
 }
 module.exports={createGlobalIdCardLibrary,parseSource,accessDecision,publicEntry,verifyPrivateBucket,MAX_PDF_BYTES,readSelectionUsagePage};

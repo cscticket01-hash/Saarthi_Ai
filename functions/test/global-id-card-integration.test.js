@@ -320,9 +320,9 @@ test('usage counts current verified school selections, not devices or old select
  const id='gid-'+'a'.repeat(32),other='gid-'+'b'.repeat(32),key='studentId:'+id,otherKey='studentId:'+other;
  const schools=Array.from({length:6},(_,i)=>'vs-'+(i+1).toString(16).padStart(32,'0'));
  const docs=schools.map((school,i)=>({id:school,data:()=>({schoolId:school,managed:true,...(i===5?{deletedAt:1}:{})})}));
- const db={collection(name){assert.equal(name,'platform_schools');let after=null,n=0;return {
+ const db={doc(path){return {id:path.split('/').at(-1)};},collection(name){assert.equal(name,'platform_schools');let after=null,n=0;return {
   orderBy(field){assert.equal(field,'__name__');return this;},
-  startAfter(cursor){after=cursor;return this;},
+  startAfter(cursor){after=cursor.id;return this;},
   limit(value){n=value;return this;},
   async get(){return {docs:docs.filter(d=>after===null||d.id>after).slice(0,n)};}
  };}};
@@ -343,7 +343,7 @@ test('usage counts current verified school selections, not devices or old select
  assert.equal(first.counts['teacherId:'+id],1);
  assert.equal(first.verified,4);assert.equal(first.unverified,0);
  const second=await readSelectionUsagePage({db,readSelection,cursor:first.nextCursor});
- assert.equal(second.verified,0);assert.equal(second.unverified,1);assert.equal(second.nextCursor,null);
+ assert.equal(second.verified,0);assert.equal(second.unverified,1);assert.equal(second.reasons.SELECTION_READ_UNAVAILABLE,1);assert.equal(second.nextCursor,null);
  records.set(schools[0],{studentId:'manifest:'+other});
  const switched=await readSelectionUsagePage({db,readSelection});
  assert.equal(switched.counts[key],1);assert.equal(switched.counts[otherKey],2);
