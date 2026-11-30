@@ -248,28 +248,28 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
 
   Future<void> _markVerifiedAbsent(Map<String,dynamic> row) async {
     if (_absenceSaving || !_sameProfile || !_todayView || row['_localUnrecorded']!=true) return;
-    final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
-    if(personId.isEmpty||date.isEmpty||date.compareTo(attendanceDay(DateTime.now()))>0)
-      throw StateError('Select a past or current school day and verify the person identity.');
-    if(row['_approvedLeave']!=null||row['_leaveReview']==true)
-      throw StateError('Resolve the student leave request before recording absence.');
-    if((role=='office_staff'||role=='other_staff')&&
-        !RegExp(r'^p-[a-f0-9]{32,64}$').hasMatch(personId))
-      throw StateError('Issue the staff mobile attendance QR before verifying absence.');
-    final day=DateTime.parse(date),today=attendanceDay(DateTime.now());
-    if(date==today){
-      final setting=role=='student'?'attendance_schedule':role=='teacher'?'teacher_attendance_schedule':
-          role=='office_staff'?'office_staff_attendance_schedule':'other_staff_attendance_schedule';
-      final policy=(await FirebaseFirestore.instance.collection('school_settings').doc(setting).get()).data();
-      if(policy?['enabled']!=true||policy?['endMinute'] is! int)
-        throw StateError('Today’s absence can only be verified after a configured attendance window closes.');
-      final india=attendanceIndiaTime(DateTime.now()),minute=india.hour*60+india.minute;
-      if(minute<(policy!['endMinute'] as int))
-        throw StateError('Attendance window is still open. Verify absence after it closes.');
-    }
-    setState(()=>_absenceSaving=true);
     final reasonController=TextEditingController();
+    var busy=false;
     try{
+      final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
+      if(personId.isEmpty||date.isEmpty||date.compareTo(attendanceDay(DateTime.now()))>0)
+        throw StateError('Select a past or current school day and verify the person identity.');
+      if(row['_approvedLeave']!=null||row['_leaveReview']==true)
+        throw StateError('Resolve the student leave request before recording absence.');
+      if((role=='office_staff'||role=='other_staff')&&
+          !RegExp(r'^p-[a-f0-9]{32,64}$').hasMatch(personId))
+        throw StateError('Issue the staff mobile attendance QR before verifying absence.');
+      if(date==attendanceDay(DateTime.now())){
+        final setting=role=='student'?'attendance_schedule':role=='teacher'?'teacher_attendance_schedule':
+            role=='office_staff'?'office_staff_attendance_schedule':'other_staff_attendance_schedule';
+        final policy=(await FirebaseFirestore.instance.collection('school_settings').doc(setting).get()).data();
+        if(policy?['enabled']!=true||policy?['endMinute'] is! int)
+          throw StateError('Today’s absence can only be verified after a configured attendance window closes.');
+        final india=attendanceIndiaTime(DateTime.now()),minute=india.hour*60+india.minute;
+        if(minute<(policy!['endMinute'] as int))
+          throw StateError('Attendance window is still open. Verify absence after it closes.');
+      }
+      setState(()=>_absenceSaving=true);busy=true;
       final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
         title:const Text('Verify absence'),
         content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -298,6 +298,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       final at=DateTime.now().millisecondsSinceEpoch;
       final history=(before?['auditHistory'] as List? ?? []).whereType<Map>()
           .map((v)=>Map<String,dynamic>.from(v)).toList();
+      if(history.length>=1000)throw StateError('Audit history limit reached; archive the record before another change.');
       history.add({'action':'verified_absent','previousStatus':before?['status']??'unmarked',
         'status':'verified_absent','reason':reason,'by':email,'at':at});
       final batch=FirebaseFirestore.instance.batch();
@@ -324,7 +325,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         SnackBar(content:Text('Absence verification failed: ${e.toString().replaceFirst('Bad state: ', '')}')));
     }finally{
       reasonController.dispose();
-      if(mounted)setState(()=>_absenceSaving=false);
+      if(busy&&mounted)setState(()=>_absenceSaving=false);
     }
   }
 
