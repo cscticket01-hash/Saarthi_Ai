@@ -7,6 +7,13 @@ List<double> windowsMonthlyAttendance({
   required int rolloverMonth, required DateTime today,
   Iterable<Map<String,dynamic>> approvedLeave = const [],
 }) {
+  leaveDays.removeWhere((item){
+    final slash=item.indexOf('/');if(slash<0)return true;
+    final day=DateTime.tryParse(item.substring(slash+1));
+    return day==null||present[day.month-1].contains(item);
+  });
+  final leaveCounts = List<int>.filled(12,0);
+  for (final item in leaveDays) { final day=DateTime.tryParse(item.substring(item.indexOf('/')+1)); if(day!=null)leaveCounts[day.month-1]++; }
   final result = List<double>.filled(12, 0);
   if (people <= 0) return result;
   final overrides = <String, bool>{for (final d in calendar)
@@ -31,8 +38,6 @@ List<double> windowsMonthlyAttendance({
       }
     }
   }
-  final leaveCounts = List<int>.filled(12,0);
-  for (final item in leaveDays) { final day=DateTime.tryParse(item.substring(item.indexOf('/')+1)); if(day!=null)leaveCounts[day.month-1]++; }
   final present = List<Set<String>>.generate(12, (_) => <String>{});
   final halfDays = List<Set<String>>.generate(12, (_) => <String>{});
   for (final row in records) {
@@ -42,7 +47,6 @@ List<double> windowsMonthlyAttendance({
     if (day == null || id.isEmpty || day.isAfter(until) || !open(day)) continue;
     if ((day.month >= rolloverMonth ? day.year : day.year - 1) != startYear) continue;
     final personDay='$id/${key(day)}';
-    if (leaveDays.contains(personDay)) continue;
     present[day.month - 1].add(personDay);
     if(row['halfDayVerified']==true&&row['halfDayDecision']=='approved')halfDays[day.month-1].add(personDay);
   }
