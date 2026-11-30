@@ -1,5 +1,6 @@
 import 'managed_school_live_view.dart';
 import 'developer_global_id_library.dart';
+import 'template_loading_skeleton.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -233,21 +234,27 @@ class _ManagedDeveloperPanelState extends State<ManagedDeveloperPanel>{
 
 
 // Permanent platform-wide feature page. Reuse the authenticated broker.
+class DeveloperGlobalFeaturesCache {
+ final library=DeveloperIdLibrarySessionCache();
+ bool? uploadEnabled;
+}
 class DeveloperGlobalFeatures extends StatelessWidget {
- const DeveloperGlobalFeatures({super.key});
- @override Widget build(BuildContext context)=>const Column(
+ const DeveloperGlobalFeatures({super.key,this.cache});
+ final DeveloperGlobalFeaturesCache? cache;
+ @override Widget build(BuildContext context)=>Column(
   crossAxisAlignment:CrossAxisAlignment.stretch,
   children:[
    _GlobalFeatureCard(title:'Custom TemplateForge',route:'features/global',
-    field:'uploadEnabled',switchLabel:'New template uploads',inactiveLabel:'Maintenance'),
-   SizedBox(height:16),
-   DeveloperGlobalIdLibrary(),
+    field:'uploadEnabled',switchLabel:'New template uploads',inactiveLabel:'Maintenance',cache:cache),
+   const SizedBox(height:16),
+   DeveloperGlobalIdLibrary(sessionCache:cache?.library),
   ],
  );
 }
 class _GlobalFeatureCard extends StatefulWidget{
  const _GlobalFeatureCard({required this.title,required this.route,required this.field,
-  required this.switchLabel,required this.inactiveLabel});
+  required this.switchLabel,required this.inactiveLabel,this.cache});
+ final DeveloperGlobalFeaturesCache? cache;
  final String title,route,field,switchLabel,inactiveLabel;
  @override State<_GlobalFeatureCard> createState()=>_GlobalFeatureCardState();
 }
@@ -256,7 +263,11 @@ class _GlobalFeatureCardState extends State<_GlobalFeatureCard>{
  bool? _verified,_desired;
  int? _revision;
  String? _error;
- @override void initState(){super.initState();_load();}
+ @override void initState(){
+  super.initState();
+  _verified=widget.cache?.uploadEnabled;_desired=_verified;
+  _load();
+ }
  Future<void> _load() async{
   if(mounted)setState(()=>_busy=true);
   try{
@@ -266,6 +277,7 @@ class _GlobalFeatureCardState extends State<_GlobalFeatureCard>{
    if(mounted)setState((){
     _verified=response[widget.field] as bool;_desired=_verified;
     _revision=response['revision'] as int;_error=null;
+    widget.cache?.uploadEnabled=_verified;
    });
   }catch(error){
    if(mounted)setState((){_verified=null;_desired=null;_revision=null;_error='Feature status unavailable. Refresh to retry: $error';});
@@ -283,6 +295,7 @@ class _GlobalFeatureCardState extends State<_GlobalFeatureCard>{
     throw StateError('Feature change not verified.');
    if(mounted)setState((){
     _verified=desired;_desired=desired;_revision=response['revision'] as int;_error=null;
+    widget.cache?.uploadEnabled=_verified;
    });
   }catch(error){
    if(mounted)setState((){
@@ -302,7 +315,8 @@ class _GlobalFeatureCardState extends State<_GlobalFeatureCard>{
       IconButton(onPressed:_busy?null:_load,tooltip:'Refresh',icon:const Icon(Icons.refresh)),
      ]),
      const Divider(),
-     if(_busy)const LinearProgressIndicator(),
+     if(_busy&&_verified==null)const TemplateSkeleton(child:TemplateFeatureSkeleton()),
+     if(_busy&&_verified!=null)const Text('Checking feature status…'),
      if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
      if(_verified!=null)...[
       SwitchListTile(contentPadding:EdgeInsets.zero,title:Text(widget.switchLabel),

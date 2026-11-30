@@ -19,6 +19,7 @@ import 'windows_connect/atomic_person_portrait_delivery.dart';
 import 'windows_connect/managed_school_session.dart';
 import 'id_card_catalog.dart';
 import 'developer_global_id_preview.dart';
+import 'template_loading_skeleton.dart';
 import 'green_blue_student_uid.dart';
 import 'id_card_school_branding.dart';
 import 'teacher_reference_native_preview.dart';
@@ -1536,8 +1537,8 @@ class _SchoolDocumentTemplatesScreenState
     FutureBuilder<Uint8List?>(
       key:ObjectKey(entry),future:_globalPreview(entry,kind),
       builder:(_,snapshot){
-        if(snapshot.connectionState!=ConnectionState.done)
-          return const SizedBox(width:24,height:24,child:CircularProgressIndicator(strokeWidth:2));
+        if(!snapshot.hasData&&snapshot.connectionState!=ConnectionState.done)
+          return const TemplateSkeleton(child:SkeletonBlock(width:double.infinity,height:double.infinity));
         final bytes=snapshot.data;
         return bytes==null
           ? const Text('Preview unavailable. Use Preview to retry.')
@@ -2072,7 +2073,7 @@ class _SchoolDocumentTemplatesScreenState
             ),
           ],
           if (_loading && !WindowsDocumentTemplates.personKind(_kind)) const LinearProgressIndicator(),
-          if(!_loading&&WindowsDocumentTemplates.personKind(_kind)&&_visibleIndices.isEmpty)
+          if(!_loading&&_catalogError==null&&WindowsDocumentTemplates.personKind(_kind)&&_visibleIndices.isEmpty)
             const Text('No published website ID templates for this category are available.'),
           Expanded(
             child: GridView.builder(
@@ -2082,8 +2083,9 @@ class _SchoolDocumentTemplatesScreenState
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
               ),
-              itemCount: _visibleIndices.length,
+              itemCount: _loading&&WindowsDocumentTemplates.personKind(_kind)?3:_visibleIndices.length,
               itemBuilder: (ctx, n) {
+                if(_loading&&WindowsDocumentTemplates.personKind(_kind))return const TemplateSkeletonCard();
                 final i = _visibleIndices[n];
                 final chosen = _chosen();
                 final active = i == chosen;
