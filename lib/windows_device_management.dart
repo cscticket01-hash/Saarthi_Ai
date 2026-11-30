@@ -1,4 +1,5 @@
 // Windows release of PR #466; server-side revoke rollout remains deferred.
+// Windows release of PR #467: verified section-password and navigation fixes.
 import 'windows_appearance.dart';
 import 'windows_admin_security.dart';
 import 'dart:async';
