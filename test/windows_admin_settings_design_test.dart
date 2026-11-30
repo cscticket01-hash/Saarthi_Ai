@@ -8,13 +8,50 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../lib/windows_admin_settings_design.dart';
-import '../lib/main_dashboard_screen_windows.dart' show AdminSettingsScreen;
+import '../lib/main_dashboard_screen_windows.dart' show AdminSettingsScreen,WindowsSectionLocks,WindowsDeviceManagementRoute;
+import '../lib/windows_admin_security.dart';
 import '../lib/windows_local_auth.dart' as local;
 
 void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
+  });
+  test('Device Management accepts 4–10 characters only for newly set passwords',(){
+    for(final length in [4,6,10]){
+      expect(WindowsSectionLocks.validNewPassword('device_management','x'*length),isTrue);
+    }
+    for(final length in [0,3,11,128]){
+      expect(WindowsSectionLocks.validNewPassword('device_management','x'*length),isFalse);
+    }
+    expect(WindowsSectionLocks.validNewPassword('device_management',' abc'),isFalse);
+    expect(WindowsSectionLocks.validNewPassword('device_management','abc '),isFalse);
+    expect(WindowsSectionLocks.validNewPassword('student_records','x'*6),isFalse);
+    expect(WindowsSectionLocks.validNewPassword('student_records','x'*8),isTrue);
+  });
+  testWidgets('verified Admin opens Device Management directly when section lock is off', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'vidya_saarthi_windows_section_password_v1_admin_section':'fixture-admin',
+    });
+    WindowsAdminSecurity.clearPanelSession();
+    addTearDown(WindowsAdminSecurity.clearPanelSession);
+    await tester.runAsync(WindowsAdminSecurity.grantPanelSession);
+    local.FirebaseAuth.instance.useManagedIdentity('admin@school.example');
+    await tester.binding.setSurfaceSize(const Size(1280,900));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      home:const AdminSettingsScreen(),
+      routes:{'/admin/device-management':(_)=>const WindowsDeviceManagementRoute(
+        child:Scaffold(body:Text('Verified device directory')))},
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Device Management'));
+    await tester.pumpAndSettle();
+    expect(find.text('Verified device directory'),findsOneWidget);
+    expect(find.text('Admin Panel Security'),findsNothing);
+    expect(find.text('Device Management Password'),findsNothing);
+    expect(find.byType(CircularProgressIndicator),findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
   testWidgets('approved settings actions and month selector remain reachable at desktop and high DPI', (tester) async {
     final actions=<String>[];
