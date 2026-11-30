@@ -308,9 +308,13 @@ class SchoolSession {
         status is Map && status['day'] == day && status['recorded'] == true;
     final exited =
         _exitedToday ||
+        status is Map && status['day'] == day && status['checkedOut'] == true ||
         (_historyOwner == _attendanceOwner &&
             _historyDay == day &&
             _historyExit);
+    if (status is Map && status['day'] == day && status['open'] == false) {
+      return 'School is closed today. Attendance is disabled.';
+    }
     if (mode == 'exit' ? exited : entered) {
       return '${mode == 'exit' ? 'Check-out' : 'Check-in'} captured today. Locked until tomorrow, including pending submissions.';
     }
@@ -325,7 +329,7 @@ class SchoolSession {
       if (status['version'] != 1) {
         return 'School attendance update required. Ask the school to update its attendance backend.';
       }
-      if (!attendanceWindowAllows(status['schedule'], DateTime.now())) {
+      if (!attendanceModeAllows(status['schedule'], DateTime.now(), mode)) {
         return 'Student attendance is locked outside the school schedule (India time).';
       }
     }
@@ -488,9 +492,10 @@ class SchoolSession {
         '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
     if (date != attendanceDay(DateTime.now()) ||
         current.role == 'student' &&
-            !attendanceWindowAllows(
+            !attendanceModeAllows(
               (dashboard['attendanceStatus'] as Map?)?['schedule'],
               DateTime.fromMillisecondsSinceEpoch(capturedAt),
+              mode,
             )) {
       throw StateError(
         'Attendance capture is outside today’s school schedule.',
