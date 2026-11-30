@@ -142,7 +142,7 @@ class IdCardEngine {
     final label = region.key == 'confirmedUniversalStudentUid' ||
             (IdCardIdentity.isGlobalId(template.id) && region.key == 'class')
         ? '' : region.label;
-    return '$label${data[region.key] ?? ''}';
+    return IdCardRegion.applyTextCase('$label${data[region.key] ?? ''}',region.textCase,region.key);
   }
 
   static bool hideStudentUid(IdCardRegion region, Map<String, dynamic> data) =>
@@ -158,7 +158,7 @@ class IdCardEngine {
     return [
       if ((data['pinCode'] as String?)?.isNotEmpty == true) "PIN: ${data['pinCode']}",
       if ((data['district'] as String?)?.isNotEmpty == true) "Dist: ${data['district']}",
-    ];
+    ].map((value)=>IdCardRegion.applyTextCase(value,region.textCase,region.key)).toList();
   }
 
   static bool imageCover(IdCardManifest template, IdCardRegion region) =>

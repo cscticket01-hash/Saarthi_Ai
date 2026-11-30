@@ -192,6 +192,7 @@ class IdCardRegion {
         fontFamily = data['fontFamily'] as String? ?? 'sans',
         italic = data['italic'] == true,
         underline = data['underline'] == true,
+        textCase = data['textCase'] as String? ?? 'original',
         padding = (data['padding'] as num? ?? 0).toDouble(),
         x = (data['x'] as num).toDouble(),
         y = (data['y'] as num).toDouble(),
@@ -208,7 +209,9 @@ class IdCardRegion {
         allowOverlapWith = List<String>.from(
           data['allowOverlapWith'] as List? ?? const [],
         ) {
-    if (!fontFamilies.containsKey(fontFamily) || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(textColor) || !padding.isFinite || padding<0 || padding*2>=width || padding*2>=height || key.isEmpty ||
+    if (!{'original','upper','lower'}.contains(textCase) ||
+        (textCase!='original' && (kind!='text'||!canChangeCase(key))) ||
+        !fontFamilies.containsKey(fontFamily) || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(textColor) || !padding.isFinite || padding<0 || padding*2>=width || padding*2>=height || key.isEmpty ||
         !{'front', 'back'}.contains(side) ||
         !{'text', 'image', 'qr'}.contains(kind) ||
         !{'contain', 'cover'}.contains(fit) ||
@@ -251,7 +254,14 @@ class IdCardRegion {
     return bold ? 700.0 : 600.0;
   }
 
-  final String fontFamily;
+  final String fontFamily, textCase;
+  static bool canChangeCase(Object? key) => key!='confirmedUniversalStudentUid' && key!='employeeId';
+  static String applyTextCase(String value,Object? mode,Object? key) {
+    if(!canChangeCase(key))return value;
+    if(mode=='upper')return value.toUpperCase();
+    if(mode=='lower')return value.toLowerCase();
+    return value;
+  }
   final bool wrap, isRequired, bold, italic, underline;
   final double padding;
   final int maxLines;

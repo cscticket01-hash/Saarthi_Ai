@@ -76,6 +76,22 @@ void main() {
     expect(template.printWidth, closeTo(85.598, .001));
     expect(template.printHeight, closeTo(54.102, .001));
   });
+  test('case formatting changes rendered text without changing person values or ID', () {
+    final data=<String,dynamic>{'name':'Demo Staff','email':'Staff@Example.invalid'};
+    for(final mode in ['original','upper','lower']){
+      final m=IdCardManifest.fromJson({
+        'id':'gid-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','version':1,
+        'canvasWidth':300,'canvasHeight':300,'printWidthMm':54,'printHeightMm':54,
+        'regions':[{'key':'name','side':'front','kind':'text','x':10,'y':10,'width':220,'height':20,'textCase':mode}],
+      });
+      expect(IdCardEngine.regionText(m,m.regions.single,data),
+        {'original':'Demo Staff','upper':'DEMO STAFF','lower':'demo staff'}[mode]);
+    }
+    expect(data['name'],'Demo Staff');
+    expect(IdCardRegion.applyTextCase('ID no123456789','upper','confirmedUniversalStudentUid'),'ID no123456789');
+    expect(IdCardRegion.applyTextCase('Staff-01','lower','employeeId'),'Staff-01');
+    expect(IdCardRegion.applyTextCase(data['email'] as String,'lower','email'),'staff@example.invalid');
+  });
   test('global personal Email ID does not fall back to School Email', () {
     final m=IdCardManifest.fromJson({
       'id':'gid-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','version':1,

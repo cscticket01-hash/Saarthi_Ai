@@ -122,6 +122,48 @@ void main(){
     expect(find.text('1 / 14 reference fields located • 0 uncertain candidates'),findsOneWidget);
   });
 
+  testWidgets('published mapping edit has one active canvas and retains side switching',(tester)async{
+    await tester.binding.setSurfaceSize(const Size(1200,1000));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    final image=img.Image(width:200,height:100,numChannels:4);
+    img.fill(image,color:img.ColorRgba8(255,255,255,255));
+    final front=base64Encode(img.encodePng(image));
+    img.fill(image,color:img.ColorRgba8(230,240,250,255));
+    final back=base64Encode(img.encodePng(image));
+    for(final twoSides in [false,true]){
+      final raw=<String,dynamic>{'mode':'verified','editPublished':true,
+        'sourceSha256':'synthetic-hash','mappingRevision':1,
+        'rasters':{'front':front,if(twoSides)'back':back},
+        'manifest':{'canvasWidth':200,'canvasHeight':100,'printWidthMm':100,'printHeightMm':50,
+          'regions':[{'side':'front','key':'name','kind':'text','x':50,'y':20,'width':80,'height':15},
+            if(twoSides){'side':'back','key':'name','kind':'text','x':50,'y':20,'width':80,'height':15}]}};
+      await tester.pumpWidget(MaterialApp(home:Scaffold(body:DeveloperGlobalIdMappingTracker(
+        key:ValueKey(twoSides),name:'Synthetic',kind:'teacherId',data:Future.value(raw),
+        templateId:'gid-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        save:(_)async=>{'mappingRevision':2},publishClean:(_,__,___)async{}))));
+      await tester.pump();
+      expect(find.text('Edit Mapping'),findsOneWidget);
+      expect(find.text('Publish Changes'),findsOneWidget);
+      expect(find.byKey(const ValueKey('mapping-final-demo-preview')),findsNothing);
+      final artwork=find.byWidgetPredicate((widget)=>widget is Image&&widget.fit==BoxFit.fill);
+      expect(artwork,findsOneWidget);
+      expect((tester.widget<Image>(artwork).image as MemoryImage).bytes,orderedEquals(base64Decode(front)));
+      if(twoSides){
+        await tester.ensureVisible(find.widgetWithText(ChoiceChip,'Back'));
+        await tester.tap(find.widgetWithText(ChoiceChip,'Back'));
+        await tester.pump();
+        expect(artwork,findsOneWidget);
+        expect((tester.widget<Image>(artwork).image as MemoryImage).bytes,orderedEquals(base64Decode(back)));
+      }else{
+        expect(find.widgetWithText(ChoiceChip,'Back'),findsNothing);
+      }
+      // Dispose before the debounced native PDF validation timer. Rendering and
+      // validation are covered by the existing engine/preview regression tests.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    }
+  });
+
   test('oval removal masks leave corner decoration untouched',(){
     final source=img.Image(width:400,height:200,numChannels:4);
     img.fill(source,color:img.ColorRgba8(255,255,255,255));
@@ -212,14 +254,23 @@ void main(){
     await select('Name');
     await custom('10.5');
     expect(tester.widget<Text>(name).style!.fontSize!,closeTo(nameBefore*10.5/8,.01));
+    final caseMenu=find.byTooltip('Change case');
+    await tester.ensureVisible(caseMenu);
+    await tester.tap(caseMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('UPPERCASE'));
+    await tester.pumpAndSettle();
+    expect(find.text('DEMO STUDENT'),findsOneWidget);
+    expect(uid,findsOneWidget);
     await tester.tap(find.text('Save Mapping'));
     await tester.pumpAndSettle();
     final slots=saved!['slots'] as List;
+    expect(slots[1]['textCase'],'upper');
     expect(slots[0]['fontSize'],12);
     expect(slots[1]['fontSize'],10.5);
     await open({...raw,'manualSlots':slots,'mappingRevision':1});
     expect(tester.widget<Text>(uid).style!.fontSize!,closeTo(uidBefore*2,.01));
-    expect(tester.widget<Text>(name).style!.fontSize!,closeTo(nameBefore*10.5/8,.01));
+    expect(tester.widget<Text>(find.text('DEMO STUDENT')).style!.fontSize!,closeTo(nameBefore*10.5/8,.01));
   });
 
   test('vertical Student ID repair expands only output and preserves the sample mask', () {
