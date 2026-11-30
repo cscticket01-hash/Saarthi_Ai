@@ -809,11 +809,13 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                     ['office_staff','Office Staff'],['other_staff','Other Staff'],
                   ])
                     ChoiceChip(label:Text(option[1]),selected:_role==option[0],
-                      onSelected:(_)=>setState((){
-                        _role=option[0];_records=[];_roster=[];_rosterReady=false;_pageIndex=0;
-                        _classFilter='';_sectionFilter='';_statusFilter='';_personFilter='';
+                      onSelected:(_){
+                        setState((){
+                          _role=option[0];_records=[];_roster=[];_rosterReady=false;_pageIndex=0;
+                          _classFilter='';_sectionFilter='';_statusFilter='';_personFilter='';
+                        });
                         unawaited(_load());
-                      })),
+                      }),
                 ]),
                 ]),
               ],
