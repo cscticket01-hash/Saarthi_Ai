@@ -1293,7 +1293,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   const Text('Refresh to read the latest verified Cloudflare ACK and Google Drive delivery status.'),
                 if(_syncStatusError!=null)Text('Status refresh failed: $_syncStatusError'),
                 if(_syncStatus!=null)...[
-                  Text('Last verified Cloudflare ACK: ${_syncStatus!['scopeVerified']==true&&_syncStatus!['lastCloudAckMillis'] is int&&(_syncStatus!['lastCloudAckMillis'] as int)>0
+                  Text('Last verified school-data Cloudflare ACK (this PC): ${_syncStatus!['scopeVerified']==true&&_syncStatus!['lastCloudAckMillis'] is int&&(_syncStatus!['lastCloudAckMillis'] as int)>0
                     ? '${schoolDateKey(attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(_syncStatus!['lastCloudAckMillis'] as int)))} ${_time(_syncStatus!['lastCloudAckMillis'])} IST'
                     : 'Not available for this school/device scope'}'),
                   Text('Cloudflare-owned Drive pending: ${_syncStatus!['scopeVerified']==true?_syncStatus!['cloudflareOwnedPendingDrive']??'Unavailable':'Unavailable'}'),
