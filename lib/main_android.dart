@@ -1341,6 +1341,33 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           ])),
         if (_s.attendanceFailure.isNotEmpty)
           _card(Text(_s.attendanceFailure)),
+        _card(Container(
+          decoration:BoxDecoration(
+            borderRadius:BorderRadius.circular(16),
+            gradient:LinearGradient(colors:[
+              Colors.teal.withValues(alpha:0.22),
+              Theme.of(context).colorScheme.surface.withValues(alpha:0.9),
+            ]),
+          ),
+          padding:const EdgeInsets.all(14),
+          child:Row(children:[
+            Icon(
+              policy is Map && policy['verifiedAbsent']==true ? Icons.event_busy :
+              policy is Map && policy['recorded']==true ? Icons.verified :
+              _s.attendancePending>0 ? Icons.cloud_upload_outlined : Icons.fingerprint,
+              size:32,color:Colors.tealAccent),
+            const SizedBox(width:12),
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              const Text("Today's attendance",style:TextStyle(fontWeight:FontWeight.bold)),
+              Text(
+                policy is Map && policy['verifiedAbsent']==true ? 'Verified absent by school' :
+                policy is Map && policy['recorded']==true ? 'Attendance captured for today' :
+                _s.attendancePending>0 ? 'Saved locally • confirmation pending' :
+                schoolOpen ? 'Ready for secure check-in' : 'School closed',
+              ),
+            ])),
+          ]),
+        )),
         if (_history.error != null)
           _card(const Text('Attendance history could not refresh. Previously confirmed records are retained.')),
         if (!_history.ready && _history.error == null)
@@ -1414,7 +1441,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                   Text(
                     !_history.ready || !calendarKnown || working == 0
                         ? '—'
-                        : '${(onWorkingDays / working * 100).toStringAsFixed(0)}%',
+                        : '${(attendanceCredit / working * 100).toStringAsFixed(0)}%',
                     style: const TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.bold,
@@ -1500,6 +1527,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(r['date'].toString()),
+                      if(r['verifiedAbsent']==true) const Text('Verified absent by school',style:TextStyle(color:Colors.orangeAccent,fontSize:12))
+                      else if(r['halfDayVerified']==true&&r['halfDayDecision']=='approved') const Text('Admin-approved half day • 50% credit',style:TextStyle(color:Colors.tealAccent,fontSize:12))
+                      else if(r['lateArrival']==true) const Text('Late arrival',style:TextStyle(color:Colors.orangeAccent,fontSize:12)),
                       if (r['captureTimeSource'] == 'DEVICE_REPORTED')
                         const Text(
                           'Attendance time',
