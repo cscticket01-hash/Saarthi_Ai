@@ -1025,7 +1025,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
     const value=row.data();if(value.schoolId!==b.schoolId)fail(403,'Another school is not accessible');
     const payload=value.attendancePayloadPurged===true?(require('./attendance-payload-receipt').attendanceReceiptOwns({schoolId:b.schoolId,operationId:ids[index],row:value,permit})?{personId:permit.personId,documentId:permit.documentId,role:permit.role}:null):value.payloadTransport==='cloudflare-v1'?cloudflareSync.decryptAttendance(value.payload):JSON.parse(unprotect(value.payload,encryptionKey));
     if(!payload)fail(403,'Another person attendance is not accessible');
-    if(payload.personId!==permit.personId||payload.documentId!==(permit.documentId)||payload.role!==permit.role)fail(403,'Another person attendance is not accessible');
+    if(payload.personId!==permit.personId||(payload.documentId||payload.personId)!==(permit.documentId)||payload.role!==permit.role)fail(403,'Another person attendance is not accessible');
     return {operationId:ids[index],state:value.state,createdAt:value.createdAt,
       ...(value.state==='completed'?{completedAt:value.completedAt}:{})};
    });
