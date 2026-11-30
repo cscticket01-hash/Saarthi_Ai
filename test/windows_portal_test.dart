@@ -359,7 +359,6 @@ void main() {
   test('approved student leave removes only that student-day from historical denominator', () {
     final months=windowsMonthlyAttendance(records:[
       {'date':'2026-01-01','role':'student','personId':'s1','checkIn':1},
-      {'date':'2026-01-02','role':'student','personId':'s1','checkIn':1},
       {'date':'2026-01-02','role':'student','personId':'s2','checkIn':1},
     ],calendar:[],role:'student',people:2,startYear:2026,rolloverMonth:1,
       today:DateTime(2026,1,2),approvedLeave:[
@@ -379,5 +378,18 @@ void main() {
       {'date':'2026-01-01','role':'student','personId':'s2','checkIn':1},
     ],calendar:[],role:'student',people:2,startYear:2026,rolloverMonth:1,today:DateTime(2026,1,1));
     expect(approved[0],75);expect(rejected[0],100);
+  });
+
+  test('attendance on an approved leave day still counts as present', () {
+    final months=windowsMonthlyAttendance(records:[
+      {'date':'2026-01-01','role':'student','personId':'s1','checkIn':1},
+      {'date':'2026-01-02','role':'student','personId':'s1','checkIn':1},
+      {'date':'2026-01-02','role':'student','personId':'s2','checkIn':1},
+    ],calendar:[],role:'student',people:2,startYear:2026,rolloverMonth:1,
+      today:DateTime(2026,1,2),approvedLeave:[
+        {'requestType':'student_leave','status':'approved','personId':'s1',
+         'startDate':'2026-01-02','endDate':'2026-01-02'},
+      ]);
+    expect(months[0],75);
   });
 }
