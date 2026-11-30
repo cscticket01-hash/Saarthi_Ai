@@ -6,7 +6,7 @@ const IDENT=/^[A-Za-z0-9_-]{1,120}$/, OP=/^[A-Za-z0-9_-]{16,100}$/;
 function deny(status,message){const e=new Error(message);e.status=status;e.publicMessage=true;throw e;}
 function validInput(request) {
   if (!request || !['issue','reissue','revoke','status','verify'].includes(request.operation) ||
-      !['student','teacher'].includes(request.role) ||
+      !['student','teacher','office_staff','other_staff'].includes(request.role) ||
       !IDENT.test(request.personId||'') ||
       request.schoolId!==undefined && !/^vs-[a-f0-9]{32}$/.test(request.schoolId)) {
     deny(400,'Invalid school card identity');
