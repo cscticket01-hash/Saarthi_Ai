@@ -9454,6 +9454,12 @@ function VS_mobileAction(b){
    });
    delete result.noticesDelta;delete result.noticeIds;
   }
+  if(session.role==='student'){
+   result.leaveRequests=VS_query('school_settings','personId',session.personId)
+    .filter(row=>row.requestType==='student_leave'&&row._syncDeleted!==true)
+    .sort((a,b)=>Number(b.submittedAt||0)-Number(a.submittedAt||0)).slice(0,100)
+    .map(row=>({id:row.id,startDate:row.startDate,endDate:row.endDate,reason:row.reason,status:row.status,submittedAt:row.submittedAt,reviewReason:row.reviewReason||''}));
+  }
   result.revisions=revisions;
   result.revision=VS_hash(JSON.stringify([revisions,session.person._syncRevision||'',safePerson]));
   if(b.knownRevision===result.revision&&!Object.keys(groups).some(key=>Object.prototype.hasOwnProperty.call(result,key)))return {unchanged:true,revision:result.revision,revisions:revisions,attendancePolicy:policy,sessionExpiresAt:session.doc.expiresAt,...(b.mobileRecordDeltaVersion===1?{mobileRecordDeltaVersion:1}:{})};
@@ -9468,6 +9474,30 @@ function VS_mobileAction(b){
   const blob=VS_managedFile(document.fileId).getBlob(),bytes=blob.getBytes();
   if(bytes.length>20*1024*1024)throw new Error('File limit exceeded');
   return {base64:Utilities.base64Encode(bytes),mime:blob.getContentType(),documentRevision:document.documentRevision,contentHash:document.contentHash};
+ }
+ if(action==='mobile_leave_request'){
+  if(session.role!=='student')throw new Error('Only students can submit student leave requests');
+  const start=String(b.startDate||''),end=String(b.endDate||''),reason=String(b.reason||'').trim(),requestId=String(b.requestId||'');
+  const validDay=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&Utilities.formatDate(new Date(value+'T12:00:00+05:30'),'Asia/Kolkata','yyyy-MM-dd')===value;
+  if(!validDay(start)||!validDay(end)||end<start||!validDay(VS_day()))throw new Error('Select a valid leave date range');
+  const days=Math.round((new Date(end+'T12:00:00+05:30')-new Date(start+'T12:00:00+05:30'))/86400000)+1;
+  if(start<VS_day()||start>Utilities.formatDate(new Date(Date.now()+90*86400000),'Asia/Kolkata','yyyy-MM-dd')||days<1||days>31)throw new Error('Student leave requests must be 1–31 days and within the next 90 days');
+  if(reason.length<5||reason.length>500||!/^[-A-Za-z0-9_]{16,100}$/.test(requestId))throw new Error('Enter a reason and retry the leave request');
+  const existing=VS_query('school_settings','personId',session.personId).filter(row=>row.requestType==='student_leave'&&['pending','approved'].includes(row.status));
+  if(existing.some(row=>row.startDate<=end&&row.endDate>=start))throw new Error('A pending or approved leave already overlaps these dates');
+  const id='student_leave_'+VS_hash(JSON.stringify([school,session.personId,requestId]));
+  const prior=VS_get('school_settings',id);
+  if(prior){
+   if(prior.personId!==session.personId||prior.requestId!==requestId||prior.startDate!==start||prior.endDate!==end)throw new Error('Leave request identity conflict');
+   return {success:true,leaveRequest:prior,duplicate:true};
+  }
+  const row={schoolId:school,id:id,requestType:'student_leave',role:'student',ownerRole:'student',
+   personId:session.personId,documentId:session.person.id,studentId:session.person.id,
+   studentName:session.person.name||'',studentClass:session.person.class||'',rollNo:session.person.rollNo||'',
+   startDate:start,endDate:end,reason:reason,status:'pending',requestId:requestId,
+   submittedAt:Date.now(),updatedAt:Date.now(),auditHistory:[{action:'submitted',by:'student',at:Date.now(),status:'pending'}]};
+  VS_set('school_settings',id,row);
+  return {success:true,leaveRequest:row,duplicate:false};
  }
  if(action==='mobile_attendance_list'){
   const month=String(b.month||'');if(!/^\d{4}-\d{2}$/.test(month))throw new Error('Select a month');
