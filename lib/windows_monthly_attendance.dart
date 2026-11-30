@@ -27,7 +27,7 @@ List<double> windowsMonthlyAttendance({
       final to = DateTime.tryParse(leave['endDate']?.toString() ?? '');
       if (person.isEmpty || from == null || to == null || to.isBefore(from)) continue;
       for (var d = DateTime(from.year,from.month,from.day); !d.isAfter(to) && !d.isAfter(until); d = DateTime(d.year,d.month,d.day+1)) {
-        if ((d.month >= rolloverMonth ? d.year : d.year - 1) == startYear && open(d)) leaveDays.add(''.trim().isEmpty ? '' : '$person/${key(d)}');
+        if ((d.month >= rolloverMonth ? d.year : d.year - 1) == startYear && open(d)) leaveDays.add('$person/${key(d)}');
       }
     }
   }
