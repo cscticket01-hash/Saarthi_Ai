@@ -378,7 +378,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       if(history.length>=1000)throw StateError('Audit history limit reached; archive the record before another correction.');
       history.add({'action':'corrected','previousStatus':before['status']??(before['verifiedAbsent']==true?'verified_absent':'present'),
         'status':exitMs>0?'checked_out':'checked_in','by':email,'at':DateTime.now().millisecondsSinceEpoch,
-        'reason':note,'previous':{'entryCapturedAt':oldEntry,'exitCapturedAt':oldExit,'verifiedAbsent':before['verifiedAbsent']==true},
+        'reason':note,'previous':{'entryCapturedAt':oldEntry,'exitCapturedAt':oldExit,'verifiedAbsent':before['verifiedAbsent']==true,'halfDayVerified':before['halfDayVerified']==true,'halfDayDecision':before['halfDayDecision']},
         'corrected':{'entryCapturedAt':entryMs,'exitCapturedAt':exitMs}});
       final policy=before['classificationPolicy'] is Map?Map<String,dynamic>.from(before['classificationPolicy'] as Map):<String,dynamic>{};
       final localEntry=DateTime.fromMillisecondsSinceEpoch(entryMs+19800000,isUtc:true);
@@ -391,7 +391,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       batch.set(ref,{
         'entryCapturedAt':entryMs,'exitCapturedAt':exitMs>0?exitMs:null,
         'checkIn':entryMs,'checkOut':exitMs>0?exitMs:null,
-        'verifiedAbsent':false,'status':exitMs>0?'checked_out':'checked_in',
+        'verifiedAbsent':false,'halfDayVerified':false,'halfDayDecision':null,'halfDayReason':null,'halfDayReviewedBy':null,'halfDayReviewedAt':null,'status':exitMs>0?'checked_out':'checked_in',
         'lateArrival':late,'shortScanInterval':short,
         'lastCorrectionReason':note,'lastCorrectedBy':email,
         'lastCorrectedAt':FieldValue.serverTimestamp(),'auditHistory':history,
