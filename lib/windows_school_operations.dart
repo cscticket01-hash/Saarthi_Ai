@@ -125,7 +125,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       final roster = <Map<String, dynamic>>[];
       var leaveReady = false;
       final todayView = period == 'day' && schoolDateKey(day) == attendanceDay(now);
-      if (todayView) {
+      if (todayView && (role == 'student' || role == 'teacher')) {
         final directory = await db.collection(role == 'student' ? 'students_directory' : 'teachers_directory').get();
         if (!current()) return;
         for (final d in directory.docs) {
@@ -138,6 +138,25 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             'studentClass': p['class'] ?? p['studentClass'],
             'section': p['section'], 'rollNo': p['rollNo'],
             'displayId': p['uid'] ?? p['studentUid'] ?? p['teacherId'] ?? d.id,
+            'date': schoolDateKey(day), 'role': role, '_localUnrecorded': true,
+          });
+        }
+      }
+      if (todayView && (role == 'office_staff' || role == 'other_staff')) {
+        final directory = await db.collection('school_settings').doc('staff_payroll_directory').get();
+        if (!current()) return;
+        final people = (directory.data()?['staff'] as List? ?? []).whereType<Map>()
+            .map((row) => Map<String,dynamic>.from(row));
+        for (final person in people) {
+          final office = person['role'] == 'Office staff';
+          final other = const ['Other staff','Driver','Guard','Support staff','Other'].contains(person['role']);
+          if (person['active'] == false || (role == 'office_staff' ? !office : !other)) continue;
+          final stable = person['mobileStableId']?.toString().trim() ?? '';
+          roster.add({
+            'personId': stable, 'documentId': person['id'],
+            'name': person['name'] ?? person['employeeId'] ?? person['id'],
+            'employeeId': person['employeeId'], 'designation': person['designation'],
+            'displayId': person['employeeId'] ?? person['id'],
             'date': schoolDateKey(day), 'role': role, '_localUnrecorded': true,
           });
         }
@@ -254,8 +273,11 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     try {
       final db = FirebaseFirestore.instance;
       final role = _role;
-      final roleLabel = role == 'teacher' ? 'Teacher' : 'Student';
-      final setting = role == 'teacher' ? 'teacher_attendance_schedule' : 'attendance_schedule';
+      final roleLabel = role == 'student' ? 'Student' : role == 'teacher' ? 'Teacher' :
+          role == 'office_staff' ? 'Office Staff' : 'Other Staff';
+      final setting = role == 'student' ? 'attendance_schedule' :
+          role == 'teacher' ? 'teacher_attendance_schedule' :
+          role == 'office_staff' ? 'office_staff_attendance_schedule' : 'other_staff_attendance_schedule';
       final ref = db.collection('school_settings').doc(setting);
       final doc = await ref.get();
       if (!mounted || !sameSchool()) return;
@@ -468,7 +490,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     if (selected.isEmpty) return;
     final rows = selected.map(_reportRow).toList();
     final period = attendanceReportPeriod(_day, _period);
-    final role = _role == 'student' ? 'Students' : 'Teachers';
+    final role = _role == 'student' ? 'Students' : _role == 'teacher' ? 'Teachers' : _role == 'office_staff' ? 'Office-Staff' : 'Other-Staff';
     final identity = FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'];
     bool current() => mounted && _sameProfile &&
         FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'] == identity;
@@ -781,18 +803,18 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   onSelected: (_) => _editSchedule(),
                   itemBuilder: (_) => const [PopupMenuItem(value: 'schedule', child: Text('Schedule'))],
                 ),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'student', label: Text('Students')),
-                    ButtonSegment(value: 'teacher', label: Text('Teachers')),
-                  ],
-                  selected: {_role},
-                  onSelectionChanged: (v) {
-                    setState(() { _role = v.first; _records = []; _roster = []; _rosterReady = false; _pageIndex = 0;
-                      _classFilter = ''; _sectionFilter = ''; _statusFilter = ''; _personFilter = ''; });
-                    _load();
-                  },
-                ),
+                Wrap(spacing:6,children:[
+                  for(final option in const <List<String>>[
+                    ['student','Students'],['teacher','Teachers'],
+                    ['office_staff','Office Staff'],['other_staff','Other Staff'],
+                  ])
+                    ChoiceChip(label:Text(option[1]),selected:_role==option[0],
+                      onSelected:(_)=>setState((){
+                        _role=option[0];_records=[];_roster=[];_rosterReady=false;_pageIndex=0;
+                        _classFilter='';_sectionFilter='';_statusFilter='';_personFilter='';
+                        unawaited(_load());
+                      })),
+                ]),
                 ]),
               ],
             ),
