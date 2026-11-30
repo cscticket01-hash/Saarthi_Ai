@@ -93,7 +93,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   return {school:school.exists?{...school.data()}:null,entitlement:entitlement.exists?e:null,licence:licence?.exists?{...licence.data()}:null};
  });}
  function attendancePermit(schoolId,sessionToken,policy,expiresAt){
-  if(!policy||typeof policy!=='object'||!['student','teacher'].includes(policy.role)||typeof policy.personId!=='string'||typeof policy.qrHash!=='string')return undefined;
+  if(!policy||typeof policy!=='object'||!['student','teacher','office_staff','other_staff'].includes(policy.role)||typeof policy.personId!=='string'||typeof policy.qrHash!=='string')return undefined;
   const value=Buffer.from(JSON.stringify({...policy,purpose:'attendance',schoolId,sessionHash:hash(sessionToken),
     expiresAt:Math.min(expiresAt,now()+900000,Date.parse(policy.day+'T00:00:00+05:30')+86400000)})).toString('base64url');
   return value+'.'+createHmac('sha256',encryptionKey).update(value).digest('hex');
@@ -105,17 +105,17 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   if(!timingSafeEqual(createHmac('sha256',encryptionKey).update(parts[0]).digest(),Buffer.from(parts[1],'hex')))fail(401,'Attendance verification rejected.');
   let p;try{p=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));}catch{fail(401,'Attendance verification rejected.');}
   if(p.purpose!=='attendance'||p.schoolId!==schoolId||p.expiresAt<=now()||p.sessionHash!==hash(String(request.sessionToken||''))||
-   p.role!==request.role||p.documentId!==request.personId||p.qrHash!==hash(p.role+'/'+request.personId+'/'+request.linkToken))fail(409,'Attendance verification expired or belongs to another person. Refresh school data and retry.');
+   !['student','teacher','office_staff','other_staff'].includes(p.role)||p.role!==request.role||p.documentId!==request.personId||p.qrHash!==hash(p.role+'/'+request.personId+'/'+request.linkToken))fail(409,'Attendance verification expired or belongs to another person. Refresh school data and retry.');
   return p;
  }
  function verifyAttendance(schoolId,request){
   const p=verifyAttendanceIdentity(schoolId,request);
   if(p.open!==true)fail(400,'School is closed today. Attendance is disabled for everyone','ATTENDANCE_SCHOOL_CLOSED');
-  const scheduleApplies=p.role==='student'||p.role==='teacher'&&p.scheduleRole==='teacher';
-  if(scheduleApplies&&request.mode==='exit'&&p.schedule?.checkoutEnabled===false)fail(400,'Student check-out is disabled by this school','ATTENDANCE_CHECKOUT_DISABLED');
+  const scheduleApplies=p.role==='student'||p.scheduleRole===p.role;
+  if(scheduleApplies&&request.mode==='exit'&&p.schedule?.checkoutEnabled===false)fail(400,(p.role==='student'?'Student':p.role==='teacher'?'Teacher':p.role==='office_staff'?'Office Staff':'Other Staff')+' check-out is disabled by this school','ATTENDANCE_CHECKOUT_DISABLED');
   if(scheduleApplies&&request.mode!=='exit'&&p.schedule!=null){
    const w=p.schedule,at=request.clientCapturedAt??now(),minute=new Date(at+19800000).getUTCHours()*60+new Date(at+19800000).getUTCMinutes();
-   if(w.enabled!==false&&(w.enabled!==true||!Number.isInteger(w.startMinute)||!Number.isInteger(w.endMinute)||w.startMinute<0||w.endMinute>1440||w.startMinute>=w.endMinute||minute<w.startMinute||minute>=w.endMinute))fail(400,(p.role==='teacher'?'Teacher':'Student')+' attendance is outside the school schedule','ATTENDANCE_SCHEDULE_CLOSED');
+   if(w.enabled!==false&&(w.enabled!==true||!Number.isInteger(w.startMinute)||!Number.isInteger(w.endMinute)||w.startMinute<0||w.endMinute>1440||w.startMinute>=w.endMinute||minute<w.startMinute||minute>=w.endMinute))fail(400,(p.role==='student'?'Student':p.role==='teacher'?'Teacher':p.role==='office_staff'?'Office Staff':'Other Staff')+' attendance is outside the school schedule','ATTENDANCE_SCHEDULE_CLOSED');
   }
   const lat=Number(request.latitude),lng=Number(request.longitude),accuracy=Number(request.accuracy),radius=Number(p.radiusMeters);
   if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180||!Number.isFinite(accuracy)||accuracy<0||accuracy>radius||!Number.isFinite(radius)||radius<25||radius>200||!Number.isFinite(Number(p.latitude))||!Number.isFinite(Number(p.longitude)))fail(400,'Accurate school location required','ATTENDANCE_LOCATION_ACCURACY');
@@ -216,7 +216,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   if(!messaging || request.action!=='mobile_refresh' || request.fcmToken===undefined)return;
   if(typeof request.fcmToken!=='string'||request.fcmToken.length<20||request.fcmToken.length>4096||
      typeof request.deviceId!=='string'||request.deviceId.length<32||request.deviceId.length>160)fail(400,'Invalid notification device');
-  if(typeof verified.personId!=='string'||!verified.personId.length||verified.personId.length>200||!['student','teacher'].includes(verified.role))fail(502,'Verified notification identity missing');
+  if(typeof verified.personId!=='string'||!verified.personId.length||verified.personId.length>200||!['student','teacher','office_staff','other_staff'].includes(verified.role))fail(502,'Verified notification identity missing');
   const ref=db.doc('managed_notification_devices/'+hash(request.fcmToken)),deviceHash=hash(request.deviceId);
   await db.runTransaction(async tx=>{const old=await tx.get(ref);
    if(old.exists&&old.data().deviceHash!==deviceHash)fail(403,'Notification device binding rejected');
@@ -572,7 +572,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
     }
     if(body.action==='managed_records'&&typeof ack.recordRevision==='string') {
      await cascadeDeleteHints(m.schoolId,body,ack);
-     const data=body.data||{};const owner=['students_directory','teachers_directory'].includes(body.collection)?{personId:data.mobileStableId||body.id,role:body.collection==='students_directory'?'student':'teacher'}:data.personId?{personId:data.personId,role:data.ownerRole||'student'}:undefined;
+     const data=body.data||{};const owner=['students_directory','teachers_directory'].includes(body.collection)?{personId:data.mobileStableId||body.id,role:body.collection==='students_directory'?'student':'teacher'}:data.personId?{personId:data.personId,role:data.ownerRole||data.role||'student'}:undefined;
      void notifyChanged(m.schoolId,body.operationId,false,owner).catch(()=>{});
     }
     invalidate(m.schoolId);return ack;
@@ -1957,6 +1957,15 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   if(!lease(m).allowed||(m.entitlement.status!=='trial'&&m.entitlement.activated!==true))fail(403,'School licence is inactive');
   const readPerson=async(school,role,personId)=>{
    if(school!==m.schoolId)fail(403,'Another school is not accessible');
+   if(role==='office_staff'||role==='other_staff'){
+    const result=await signed(m,{action:'managed_records',collection:'school_settings',id:'staff_payroll_directory',operation:'read',syncProtocol:2});
+    if(!result||result.syncProtocol!==2||!result.records||typeof result.records!=='object'||Array.isArray(result.records))fail(502,'Verified staff directory required','CARD_PERSON_UNVERIFIED');
+    const directory=result.records.staff_payroll_directory,rows=Array.isArray(directory?.staff)?directory.staff:[];
+    const matches=rows.filter(row=>row&&row.mobileStableId===personId&&row.active!==false&&row.deleted!==true&&
+      (role==='office_staff'?row.role==='Office staff':['Other staff','Driver','Guard','Support staff','Other'].includes(row.role)));
+    if(matches.length!==1)fail(409,'Staff card identity requires review');
+    return {...matches[0],schoolId};
+   }
    const collection=role==='student'?'students_directory':'teachers_directory';
    const result=await signed(m,{action:'managed_records',collection,operation:'read',syncProtocol:2});
    if(!result||result.syncProtocol!==2||!result.records||typeof result.records!=='object'||Array.isArray(result.records)||Object.keys(result.records).length>100000)fail(502,'Verified school person inventory required','CARD_PERSON_UNVERIFIED');
@@ -2032,7 +2041,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   if(b.operation!=='read')invalidate(m.schoolId);
   // Only verified durable Script ACK permits a hint. FCM is optional and never
   // changes the storage acknowledgement or sends private school content.
-  const owner=b.operation==='write'&&(b.collection==='students_directory'||b.collection==='teachers_directory')?{personId:data.mobileStableId||b.id,role:b.collection==='students_directory'?'student':'teacher'}:b.operation==='write'&&data?.personId?{personId:data.personId,role:data.ownerRole||'student'}:undefined;
+  const owner=b.operation==='write'&&(b.collection==='students_directory'||b.collection==='teachers_directory')?{personId:data.mobileStableId||b.id,role:b.collection==='students_directory'?'student':'teacher'}:b.operation==='write'&&data?.personId?{personId:data.personId,role:data.ownerRole||data.role||'student'}:undefined;
   if((b.syncProtocol===2||(b.collection==='documents'&&typeof b.expectedRevision==='string'))&&acknowledged.syncProtocol===2&&typeof acknowledged.recordRevision==='string'&&b.operation!=='read'&&['school_notices','school_config','school_settings','school_calendar','students_directory','teachers_directory','teacher_schedules','attendance_records','attendance_logs','teacher_attendance','fee_settings','fee_ledger','fee_payments','teacher_salary','exams','exam_center_results','exam_results','documents'].includes(b.collection))
    void notifyChanged(m.schoolId,b.operationId||hash(m.schoolId+'/'+b.collection+'/'+b.id+'/'+acknowledged.recordRevision),b.collection==='school_notices'&&b.operation==='write',owner).catch(error=>{const safe=['messaging/authentication-error','messaging/mismatched-credential','messaging/server-unavailable'];try{pushDiagnostics({event:'managed_push_hint_failure',code:safe.includes(error.code)?error.code:'FCM_UNAVAILABLE'});}catch{}});
   return acknowledged;
