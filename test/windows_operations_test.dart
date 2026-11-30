@@ -27,6 +27,8 @@ import '../lib/windows_local_session.dart';
 import '../lib/windows_sync_engine.dart';
 import '../lib/windows_school_operations.dart';
 import '../lib/windows_attendance_report.dart';
+import 'package:archive/archive.dart';
+import 'dart:convert';
 import '../lib/promotion_session_policy.dart';
 
 void main() {
@@ -972,6 +974,18 @@ void main() {
       await output.writeAsBytes(bytes!.buffer.asUint8List());
       image.dispose();
     });
+  });
+  test('attendance XLSX stores formula-like strings as text and preserves Unicode and IDs', () {
+    final bytes = attendanceXlsx([['Name','ID'],['বাংলা & <name>','=1+1'],['Hindi','0012']]);
+    final zip = ZipDecoder().decodeBytes(bytes);
+    final names = zip.files.map((f)=>f.name).toSet();
+    expect(names,containsAll(['[Content_Types].xml','xl/workbook.xml','xl/worksheets/sheet1.xml']));
+    final sheet = utf8.decode(zip.files.singleWhere((f)=>f.name=='xl/worksheets/sheet1.xml').content);
+    expect(sheet,contains('বাংলা &amp; &lt;name&gt;'));
+    expect(sheet,contains('=1+1'));
+    expect(sheet,contains('0012'));
+    expect(sheet,contains('t="inlineStr"'));
+    expect(sheet,isNot(contains('<f>')));
   });
   test('Attendance register uses exact IST dates and unique person-days', () {
     final now = DateTime.utc(2026,11,29,19); // 30 Nov in India.
