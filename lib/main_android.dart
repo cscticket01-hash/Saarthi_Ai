@@ -536,8 +536,8 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         _s.lastAttendanceAck?.millisecondsSinceEpoch.toString() ?? '',
   );
   List<Map<String, dynamic>> get _attendance => _history.rows;
-  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month),
-      _selectedDay = DateTime.now();
+  DateTime _month = DateTime(attendanceIndiaTime(DateTime.now()).year, attendanceIndiaTime(DateTime.now()).month),
+      _selectedDay = attendanceIndiaTime(DateTime.now());
   Timer? _timer;
   Timer? _attendanceClock;
   bool get _teacher => _s.link?.role == 'teacher';
@@ -767,7 +767,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${mode == 'exit' ? 'Check-out' : 'Check-in'} saved.',
+              '${mode == 'exit' ? 'Check-out' : 'Check-in'} saved on this device. School confirmation pending.',
             ),
           ),
         );
@@ -1243,14 +1243,22 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         .length;
     String time(dynamic n) {
       if (n is! num) return '—';
-      final d = DateTime.fromMillisecondsSinceEpoch(n.toInt());
-      return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+      final d = attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(n.toInt()));
+      return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')} IST';
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _heading('Attendance', 'Your school day at a glance'),
+        if (_s.attendancePending > 0)
+          _card(Text('${_s.attendancePending} saved capture(s) awaiting school confirmation. Do not submit again.')),
+        if (_s.attendanceFailure.isNotEmpty)
+          _card(Text(_s.attendanceFailure)),
+        if (_history.error != null)
+          _card(const Text('Attendance history could not refresh. Previously confirmed records are retained.')),
+        if (!_history.ready && _history.error == null)
+          const LinearProgressIndicator(),
         Row(
           children: [
             IconButton(
