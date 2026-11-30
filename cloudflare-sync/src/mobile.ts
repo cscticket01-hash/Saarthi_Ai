@@ -38,7 +38,7 @@ export async function mobileRequest(request:Request,env:Env):Promise<unknown>{
  demand(p.open===true,'School is closed today. Attendance is disabled for everyone');
  const captured=b.clientCapturedAt??Date.now();demand(Number.isSafeInteger(captured)&&Number(captured)>0&&Number(captured)<=Date.now()+120000&&new Date(Number(captured)+19800000).toISOString().slice(0,10)===p.day,'Attendance capture date needs school review',409);
  const at=new Date(Number(captured)+19800000),minute=at.getUTCHours()*60+at.getUTCMinutes(),w=p.schedule;
- const scheduleApplies=p.role==='student'||p.role==='teacher'&&p.scheduleRole==='teacher';
+ const scheduleApplies=p.role==='student'||p.scheduleRole===p.role;
  if(scheduleApplies&&b.mode==='exit'&&w?.checkoutEnabled===false)demand(false,'Student check-out is disabled by this school');
  if(scheduleApplies&&b.mode!=='exit'&&w&&w.enabled!==false)demand(w.enabled===true&&Number.isInteger(w.startMinute)&&Number.isInteger(w.endMinute)&&w.startMinute>=0&&w.endMinute<=1440&&w.startMinute<w.endMinute&&minute>=w.startMinute&&minute<w.endMinute,'Student attendance is outside the school schedule');
  const lat=Number(b.latitude),lng=Number(b.longitude),accuracy=Number(b.accuracy),radius=Number(p.radiusMeters);
