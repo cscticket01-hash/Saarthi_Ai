@@ -1525,10 +1525,10 @@ class _SchoolDocumentTemplatesScreenState
         final manifest=await entry.manifest();
         final backgrounds=await entry.backgrounds();
         return DeveloperGlobalIdPreview.generateFromManifest(manifest,backgrounds,kind,
-          previewImages:images,previewData:data);
+          previewImages:images,previewData:data,gallerySignatureAlignment:true);
       }
       // Never persist a blank caused by a temporary failed branding download.
-      return complete?IdCardCatalog.galleryPreview(entry,brandingKey,render,current:current):render();
+      return complete?IdCardCatalog.galleryPreview(entry,'signature-alignment-v1:$brandingKey',render,current:current):render();
     },current:()=>mounted&&db.activeProfileId==profile&&
       db.activeProfileIdentity['schoolSyncId']==school&&_catalog.contains(entry)&&_galleryBrandingKey==brandingKey);
   }

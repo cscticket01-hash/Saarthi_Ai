@@ -349,8 +349,7 @@ class _PromotionPanelState extends State<WindowsExamPromotionCenter> {
               maxLines:1,overflow:TextOverflow.ellipsis,
               style:TextStyle(color:WindowsAppearance.foreground(Colors.white60),fontSize:11)),
           ])),
-          IconButton(tooltip:'Refresh student list',onPressed:_working?null:_load,
-              icon:const Icon(Icons.refresh_rounded)),
+ 
         ]),
         const SizedBox(height:14),
         Row(children:[
@@ -396,13 +395,15 @@ class _PromotionPanelState extends State<WindowsExamPromotionCenter> {
           decoration:BoxDecoration(color:WindowsAppearance.background(const Color(0xFF1A3247)),
             borderRadius:BorderRadius.circular(8)),
           child:Row(children:[
-            SizedBox(width:30,child:Checkbox(
-              value:visible.isNotEmpty&&visible.every((s)=>_selected.contains(s['id'])),
-              onChanged:(_working||_loading)?null:(v)=>setState((){
-                if(v==true) _selected.addAll(visible.map((s)=>s['id'].toString()));
-                else _selected.removeAll(visible.map((s)=>s['id'].toString()));
-              }))),
-            const SizedBox(width:5),
+            if(widget.exam!=null)...[
+              SizedBox(width:30,child:Checkbox(
+                value:visible.isNotEmpty&&visible.every((s)=>_selected.contains(s['id'])),
+                onChanged:(_working||_loading||visible.isEmpty)?null:(v)=>setState((){
+                  if(v==true) _selected.addAll(visible.map((s)=>s['id'].toString()));
+                  else _selected.removeAll(visible.map((s)=>s['id'].toString()));
+                }))),
+              const SizedBox(width:5),
+            ],
             Expanded(flex:3,child:Text('Student',style:TextStyle(color:white,fontWeight:FontWeight.bold,fontSize:11))),
             Expanded(flex:2,child:Text('Result',style:TextStyle(color:white,fontWeight:FontWeight.bold,fontSize:11))),
             Expanded(flex:4,child:Text('Recommended Action',style:TextStyle(color:white,fontWeight:FontWeight.bold,fontSize:11))),
@@ -466,9 +467,7 @@ class _PromotionPanelState extends State<WindowsExamPromotionCenter> {
             icon:const Icon(Icons.admin_panel_settings_outlined,size:17),
             label:const Text('Admin Override')),
         ]),
-        const SizedBox(height:4),
-        Text('Student ID unchanged • Check Sync Center for verified Cloudflare status • PDF only on Download',
-          style:TextStyle(color:WindowsAppearance.foreground(Colors.white54),fontSize:10)),
+ 
       ]));
   }
 }
