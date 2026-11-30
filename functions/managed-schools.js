@@ -607,7 +607,21 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
       if(state==='active')return liveGateway.records(schoolId,record,body=>signedRequest(member,body));
       if(state==='rolling_back'||state==='preparing')fail(503,'School selection authority is changing');
      }
-     return signedRequest(member,record);
+     // Legacy Script point reads do not need the live transport flag.
+     // Older Script deployments can return a complete collection instead;
+     // accept only an explicitly complete verified record map, never a
+     // partial response or a stale Drive backup of an active live owner.
+     const {liveProtocol,...legacy}=record;
+     const reply=await signedRequest(member,legacy);
+     if(reply.pointRead===true)return reply;
+     if(reply.success===true&&reply.schoolId===schoolId&&reply.syncProtocol===2&&
+        typeof reply.collectionRevision==='string'&&!reply.unchanged&&!reply.partial&&
+        !reply.partialRecords&&!reply.missingRecords?.length&&reply.records&&
+        typeof reply.records==='object'&&!Array.isArray(reply.records)&&
+        Object.hasOwn(reply.records,'document_templates')){
+       return {...reply,pointRead:true,records:{document_templates:reply.records.document_templates}};
+     }
+     return reply;
     }
    });
   }
