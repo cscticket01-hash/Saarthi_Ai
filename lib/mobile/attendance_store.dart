@@ -124,6 +124,13 @@ class AttendanceStore {
         orderBy: 'capturedAt',
         limit: 1000,
       );
+  // Exit capture is durable, but first upload waits for local entry confirmation.
+  // Accepted exits may still query their original receipt.
+  static const _dueWhere = "owner=? AND state IN (?,?) AND nextAt<=? "
+      "AND NOT (state='pending' AND mode='exit' AND EXISTS "
+      "(SELECT 1 FROM attendance AS entry WHERE entry.owner=attendance.owner "
+      "AND entry.day=attendance.day AND entry.mode='entry' AND entry.state<>'completed'))";
+
   Future<Map<String, Object?>?> claim(
     String owner,
     int now,
@@ -131,7 +138,7 @@ class AttendanceStore {
   ) async => (await database).transaction((tx) async {
     final rows = await tx.query(
       'attendance',
-      where: 'owner=? AND state IN (?,?) AND nextAt<=?',
+      where: _dueWhere,
       whereArgs: [owner, 'pending', 'accepted', now],
       orderBy: 'capturedAt',
       limit: 1,
@@ -150,7 +157,7 @@ class AttendanceStore {
       (await (await database).query(
         'attendance',
         columns: ['id'],
-        where: 'owner=? AND state IN (?,?) AND nextAt<=?',
+        where: _dueWhere,
         whereArgs: [owner, 'pending', 'accepted', now],
         limit: 1,
       )).isNotEmpty;
