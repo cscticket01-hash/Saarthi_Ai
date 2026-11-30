@@ -278,7 +278,11 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     if(_syncStatusLoading||!_sameProfile)return;
     final profile=_profileId;
     final school=FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']?.toString()??'';
-    setState(()=>{_syncStatusLoading=true,_syncStatus=null,_syncStatusError=null});
+    setState(() {
+      _syncStatusLoading=true;
+      _syncStatus=null;
+      _syncStatusError=null;
+    });
     try{
       final engine=WindowsSyncEngine.instance;
       final transfer=await engine.refreshTransferStatus();
