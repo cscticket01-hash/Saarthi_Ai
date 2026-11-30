@@ -254,14 +254,23 @@ void main(){
     await select('Name');
     await custom('10.5');
     expect(tester.widget<Text>(name).style!.fontSize!,closeTo(nameBefore*10.5/8,.01));
+    final caseMenu=find.byTooltip('Change case');
+    await tester.ensureVisible(caseMenu);
+    await tester.tap(caseMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('UPPERCASE'));
+    await tester.pumpAndSettle();
+    expect(find.text('DEMO STUDENT'),findsOneWidget);
+    expect(uid,findsOneWidget);
     await tester.tap(find.text('Save Mapping'));
     await tester.pumpAndSettle();
     final slots=saved!['slots'] as List;
+    expect(slots[1]['textCase'],'upper');
     expect(slots[0]['fontSize'],12);
     expect(slots[1]['fontSize'],10.5);
     await open({...raw,'manualSlots':slots,'mappingRevision':1});
     expect(tester.widget<Text>(uid).style!.fontSize!,closeTo(uidBefore*2,.01));
-    expect(tester.widget<Text>(name).style!.fontSize!,closeTo(nameBefore*10.5/8,.01));
+    expect(tester.widget<Text>(find.text('DEMO STUDENT')).style!.fontSize!,closeTo(nameBefore*10.5/8,.01));
   });
 
   test('vertical Student ID repair expands only output and preserves the sample mask', () {

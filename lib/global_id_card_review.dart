@@ -573,6 +573,7 @@ class GlobalIdCardReview {
         'width':slot['width'],'height':slot['height'],'fontSize':font,'minFontSize':6,
         'textColor':slot['textColor']??'#000000',
         if(type=='text')'fontFamily':slot['fontFamily']??'sans',
+        if(type=='text'&&slot['textCase']!=null&&slot['textCase']!='original')'textCase':slot['textCase'],
         if(type=='text'&&slot['italic']==true)'italic':true,
         if(type=='text'&&slot['underline']==true)'underline':true,'align':slot['align']??'left','bold':type=='text'&&slot['bold']==true,'required':key=='name'||key=='qr',
         'overflow':'error',

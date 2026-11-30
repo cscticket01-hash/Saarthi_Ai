@@ -783,6 +783,21 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             IconButton(isSelected:row[entry.key]==true,tooltip:entry.key,visualDensity:VisualDensity.compact,
               selectedIcon:Icon(entry.value,color:Theme.of(context).colorScheme.primary),icon:Icon(entry.value),
               onPressed:saving?null:()=>setStyle(entry.key,row[entry.key]!=true)),
+          PopupMenuButton<String>(
+            tooltip:'Change case',
+            enabled:!saving&&IdCardRegion.canChangeCase(row['key']),
+            initialValue:row['textCase'] as String? ?? 'original',
+            onSelected:(value)=>setStyle('textCase',value),
+            child:const Padding(padding:EdgeInsets.symmetric(horizontal:8,vertical:8),
+              child:Row(mainAxisSize:MainAxisSize.min,children:[
+                Text('Aa',style:TextStyle(fontWeight:FontWeight.w600,fontSize:18)),
+                Icon(Icons.arrow_drop_down,size:18),
+              ])),
+            itemBuilder:(_)=>const [
+              PopupMenuItem(value:'original',child:Text('Original case')),
+              PopupMenuItem(value:'upper',child:Text('UPPERCASE')),
+              PopupMenuItem(value:'lower',child:Text('lowercase')),
+            ]),
           MenuAnchor(controller:colourMenuController,menuChildren:[
             Padding(padding:const EdgeInsets.all(12),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
               palette('Theme Colors',themeColours),const SizedBox(height:12),palette('Standard Colors',standardColours),
@@ -805,7 +820,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
       final image=Image.memory(asset,fit:key=='photo'?BoxFit.cover:BoxFit.contain);
       return row['oval']==true?ClipOval(child:image):image;
     }
-    final value=demoValues[key]?.toString()??label(key);
+    final value=IdCardRegion.applyTextCase(demoValues[key]?.toString()??label(key),row['textCase'],key);
     final rotated=row['rotation']==-90;
     final padding=(row['padding'] as num?)?.toDouble()??0;
     final height=n(row,rotated?'width':'height')-2*padding;

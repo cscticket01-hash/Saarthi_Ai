@@ -267,15 +267,16 @@ for(const hasBack of [false,true])test('published mapping updates styling and QR
  const edit={id:template.id,editPublished:true};
  const tracked=await library.developerAction('preview',edit,actor);
  const slots=tracked.manifest.regions;
- Object.assign(slots[0],{fontFamily:'serif',italic:true,underline:true,bold:true,textColor:'#FFFFFF'});
+ Object.assign(slots[0],{fontFamily:'serif',italic:true,underline:true,bold:true,textColor:'#FFFFFF',textCase:'upper'});
  slots.find(r=>r.key==='qr').x+=5;
- if(hasBack)slots.find(r=>r.side==='back').fontSize=14;
+ if(hasBack)Object.assign(slots.find(r=>r.side==='back'),{fontSize:14,textCase:'lower'});
  const draft=await library.developerAction('save-mapping',{...edit,sourceSha256:tracked.sourceSha256,
   mappingRevision:tracked.mappingRevision,slots},actor);
  const unpublished=await library.developerAction('preview',{id:template.id},actor);
  assert.equal(unpublished.manifest.regions[0].italic,undefined);
  const resumed=await library.developerAction('preview',edit,actor);
  assert.equal(resumed.manualSlots[0].fontFamily,'serif');
+ assert.equal(resumed.manualSlots[0].textCase,'upper');
  if(hasBack)assert.equal(resumed.manualSlots.find(r=>r.side==='back').fontSize,14);
  const publish={...edit,sourceSha256:tracked.sourceSha256,mappingRevision:draft.mappingRevision,
   package:{manifest:{...tracked.manifest,regions:slots}},reviewConfirmed:true};
@@ -286,10 +287,12 @@ for(const hasBack of [false,true])test('published mapping updates styling and QR
  assert.equal(updated.manifest.regions[0].textColor,'#FFFFFF');
  assert.equal(updated.manifest.regions[0].italic,true);
  assert.equal(updated.manifest.regions[0].underline,true);
+ assert.equal(updated.manifest.regions[0].textCase,'upper');
  assert.equal(updated.manifest.regions.find(r=>r.key==='qr').x,15);
  assert.deepEqual(updated.rasters,unpublished.rasters);
  if(hasBack){
   assert.equal(updated.manifest.regions.find(r=>r.side==='back').fontSize,14);
+  assert.equal(updated.manifest.regions.find(r=>r.side==='back').textCase,'lower');
   assert.ok(updated.rasters.back);
  }
  const listed=await library.developerAction('list',{},actor);
@@ -369,4 +372,21 @@ test('personal email mapping is optional, distinct from school email and persist
  const {clean}=validatePackage(p,id);
  assert.equal(clean.manifest.regions.filter(r=>r.key==='email').length,2);
  assert.equal(clean.manifest.regions.filter(r=>r.key==='schoolEmail').length,1);
+});
+
+
+test('case modes validate without changing identities or nontext regions',()=>{
+ const {sanitizeMapping}=require('../global-id-card-mapping');
+ const {validatePackage}=require('../global-id-card-package');
+ const id='gid-case-test',pages=[{side:'front',canvasWidth:300,canvasHeight:300}];
+ for(const mode of ['original','upper','lower']){
+  const p=pkg(id);p.manifest.regions[0].textCase=mode;
+  assert.equal(sanitizeMapping(p.manifest.regions,pages)[0].textCase??'original',mode);
+  assert.equal(validatePackage(p,id).clean.manifest.regions[0].textCase??'original',mode);
+ }
+ for(const [key,mode] of [['name','invalid'],['confirmedUniversalStudentUid','lower'],['employeeId','upper'],['qr','upper']]){
+  const p=pkg(id),r=p.manifest.regions[key==='qr'?1:0];r.key=key;r.textCase=mode;
+  assert.throws(()=>sanitizeMapping(p.manifest.regions,pages));
+  assert.throws(()=>validatePackage(p,id));
+ }
 });
