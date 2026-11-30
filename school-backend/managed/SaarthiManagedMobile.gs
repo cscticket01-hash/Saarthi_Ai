@@ -39,7 +39,7 @@ function VS_attendancePolicy(session){
   qrHash:VS_hash(session.role+'/'+session.person.id+'/'+session.doc.linkToken),day:day,
   open:VS_isOpen(day),latitude:loc.latitude,longitude:loc.longitude,radiusMeters:loc.radiusMeters||200,
   scheduleVersion:1,schedule:config?{enabled:config.enabled,startMinute:config.startMinute,endMinute:config.endMinute,checkoutEnabled:config.checkoutEnabled!==false}:null,
-  recorded:!!(record&&(record.checkIn||record.checkOut))};
+  recorded:!!(record&&(record.checkIn||record.checkOut)),checkedOut:!!(record&&record.checkOut)};
 }
 function VS_mobileAction(b){
  const action=b.action;
