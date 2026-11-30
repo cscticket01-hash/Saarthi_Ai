@@ -15,6 +15,11 @@ class WindowsAdminSecurity {
   static DateTime? _panelUntil;
   static int? _panelPasswordVersion;
   static String? _panelLocalFingerprint;
+  static int _panelSessionGeneration=0;
+  static int get panelSessionGeneration=>_panelSessionGeneration;
+  static bool panelSessionIsCurrent(int generation)=>
+      generation==_panelSessionGeneration&&_panelSchool!=null&&
+      _panelUntil!=null&&DateTime.now().isBefore(_panelUntil!);
   static final Map<String,Map<String,String>> _localApprovalTickets={};
   static final Map<String,DateTime> _consumedActions={};
 
@@ -48,6 +53,7 @@ class WindowsAdminSecurity {
   }
 
   static void clearPanelSession() {
+    _panelSessionGeneration++;
     _panelSchool=null;
     _panelUntil=null;
     _panelPasswordVersion=null;
@@ -93,6 +99,7 @@ class WindowsAdminSecurity {
       _panelSchool=_standaloneScope();
       _panelLocalFingerprint=fingerprint;
       _panelUntil=DateTime.now().add(const Duration(minutes:15));
+      _panelSessionGeneration++;
       return;
     }
     if(saved['schoolId'] is! String)
@@ -103,6 +110,7 @@ class WindowsAdminSecurity {
     _panelSchool=saved['schoolId'];
     _panelPasswordVersion=status['updatedAt'];
     _panelUntil=DateTime.now().add(const Duration(minutes:15));
+    _panelSessionGeneration++;
   }
 
   static Future<bool> get isManaged async =>

@@ -439,7 +439,7 @@ class WindowsSectionLocks {
     required String sectionKey,
     required String password,
   }) async {
-    _validatePassword(password);
+    _validatePassword(sectionKey,password);
     final secret=await _hashPassword(password);
     await _secure.write(key:await _passwordKey(sectionKey),value:secret);
     await _secure.write(key:await _enabledKey(sectionKey),value:'true');
@@ -454,7 +454,7 @@ class WindowsSectionLocks {
       throw StateError('Pehle section password add karein.');
     if(!await verify(sectionKey:sectionKey,password:currentPassword))
       throw StateError('Current section password galat hai.');
-    _validatePassword(newPassword);
+    _validatePassword(sectionKey,newPassword);
     final secret=await _hashPassword(newPassword);
     await _secure.write(key:await _passwordKey(sectionKey),value:secret);
     await _secure.write(key:await _enabledKey(sectionKey),value:'true');
@@ -470,11 +470,73 @@ class WindowsSectionLocks {
       value:value?'true':'false');
   }
 
-  static void _validatePassword(String password) {
-    if(password.length<8||password.length>128||password.trim()!=password)
-      throw const FormatException(
-        'New section password must contain 8–128 characters without surrounding spaces.');
+  static String newPasswordRange(String sectionKey) =>
+      sectionKey==_windowsDeviceManagementLock?'4–10':'8–128';
+
+  static bool validNewPassword(String sectionKey,String password) {
+    final device=sectionKey==_windowsDeviceManagementLock;
+    return password.length>=(device?4:8)&&password.length<=(device?10:128)&&
+        password.trim()==password;
   }
+
+  static void _validatePassword(String sectionKey,String password) {
+    if(!validNewPassword(sectionKey,password))
+      throw FormatException(
+        'New section password must contain ${newPasswordRange(sectionKey)} characters without surrounding spaces.');
+  }
+}
+
+/// A single-use admission for the named Device Management route. It is
+/// issued only after the current Admin session and optional section lock
+/// have been checked on the preceding screen. No credentials are carried.
+class _DeviceManagementAdmission {
+  _DeviceManagementAdmission(this.profile,this.school,this.sessionGeneration);
+  final String profile;
+  final Object? school;
+  final int sessionGeneration;
+  final DateTime expires=DateTime.now().add(const Duration(seconds:5));
+  bool _used=false;
+  bool consume(){
+    final db=FirebaseFirestore.instance;
+    final ok=!_used&&DateTime.now().isBefore(expires)&&
+        db.activeProfileId==profile&&db.activeProfileIdentity['schoolSyncId']==school&&
+        WindowsAdminSecurity.panelSessionIsCurrent(sessionGeneration);
+    _used=true;
+    return ok;
+  }
+}
+
+/// Direct navigation still requires the original independent Admin gate and
+/// section gate. A pre-authorized click never renders those loading screens.
+class WindowsDeviceManagementRoute extends StatefulWidget {
+  const WindowsDeviceManagementRoute({super.key,required this.child});
+  final Widget child;
+  @override State<WindowsDeviceManagementRoute> createState()=>_WindowsDeviceManagementRouteState();
+}
+class _WindowsDeviceManagementRouteState extends State<WindowsDeviceManagementRoute>{
+  bool? _admitted;
+  @override void initState(){
+    super.initState();
+    WindowsAdminSecurity.revision.addListener(_invalidate);
+    ManagedSchoolSession.changed.addListener(_invalidate);
+  }
+  @override void didChangeDependencies(){
+    super.didChangeDependencies();
+    if(_admitted!=null)return;
+    final admission=ModalRoute.of(context)?.settings.arguments;
+    _admitted=admission is _DeviceManagementAdmission&&admission.consume();
+  }
+  void _invalidate(){
+    if(mounted&&_admitted==true)setState(()=>_admitted=false);
+  }
+  @override void dispose(){
+    WindowsAdminSecurity.revision.removeListener(_invalidate);
+    ManagedSchoolSession.changed.removeListener(_invalidate);
+    super.dispose();
+  }
+  @override Widget build(BuildContext context)=>_admitted==true?widget.child:
+      WindowsAdminSecurityGate(requireConfigured:true,
+        child:WindowsDeviceManagementSectionGate(child:widget.child));
 }
 
 /// Optional, per-PC section lock, reached only after the independent Admin
@@ -10402,6 +10464,39 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
     }
   }
 
+  bool _openingDevices=false;
+  Future<void> _openDevices()async{
+    if(_openingDevices)return;
+    _openingDevices=true;
+    final db=FirebaseFirestore.instance,profile=db.activeProfileId;
+    final school=db.activeProfileIdentity['schoolSyncId'];
+    final generation=WindowsAdminSecurity.panelSessionGeneration;
+    bool sameSchool()=>mounted&&db.activeProfileId==profile&&
+        db.activeProfileIdentity['schoolSyncId']==school;
+    bool current()=>sameSchool()&&WindowsAdminSecurity.panelSessionIsCurrent(generation);
+    try{
+      // Retain the existing screen during checks instead of pushing a
+      // temporary password/loading page when the section lock is OFF.
+      if(!await WindowsAdminSecurity.hasPanelSession()){
+        if(sameSchool())await Navigator.of(context).pushNamed('/admin/device-management');
+        return;
+      }
+      if(!current())return;
+      final enabled=await WindowsSectionLocks.enabled(_windowsDeviceManagementLock);
+      if(!current())return;
+      if(enabled){
+        if(!await _requireWindowsSectionPassword(context,_windowsDeviceManagementLock,'Device Management'))return;
+        if(!current()||!await WindowsAdminSecurity.hasPanelSession())return;
+      }
+      if(!current())return;
+      await Navigator.of(context).pushNamed('/admin/device-management',
+        arguments:_DeviceManagementAdmission(profile,school,generation));
+    }catch(_){
+      if(sameSchool())ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content:Text('Device Management access could not be verified. Please retry.')));
+    }finally{_openingDevices=false;}
+  }
+
   String _profileInitial(User? user) {
     final name = user?.displayName?.trim() ?? '';
     if (name.isNotEmpty) return name.substring(0, 1).toUpperCase();
@@ -10426,7 +10521,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
       year: WindowsAcademicYearSettings.format(DateTime.now(), _academicYearRolloverMonth),
       month: _academicYearRolloverMonth, loadingYear: _academicYearSettingsLoading,
       onMonthChanged: _saveAcademicYearRolloverMonth,
-      onDevices: () => Navigator.of(context).pushNamed('/admin/device-management'),
+      onDevices: _openDevices,
       onSchool: () async {
         await Navigator.push(context, MaterialPageRoute(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  const SchoolSettingsScreen(); }));
         if (mounted) setState(() {});
@@ -19111,10 +19206,9 @@ class _WindowsSectionPasswordLocksPanelState
                 setDialogState(() => error = 'Current password required hai.');
                 return;
               }
-              if (next.text.length < 8 || next.text.length > 128 ||
-                  next.text.trim() != next.text) {
+              if (!WindowsSectionLocks.validNewPassword(definition.key,next.text)) {
                 setDialogState(
-                  () => error = 'Naya password 8–128 characters ka ho, bina extra spaces.',
+                  () => error = 'Naya password ${WindowsSectionLocks.newPasswordRange(definition.key)} characters ka ho, bina extra spaces.',
                 );
                 return;
               }

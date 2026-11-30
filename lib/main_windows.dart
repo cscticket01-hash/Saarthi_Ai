@@ -171,7 +171,7 @@ class VidyaSaarthiWindowsApp extends StatelessWidget {
           },
           routes: {
             '/admin/device-management': (_) =>
-                const WindowsAdminSecurityGate(requireConfigured:true,child:WindowsDeviceManagementSectionGate(child:WindowsDeviceManagement())),
+                const WindowsDeviceManagementRoute(child:WindowsDeviceManagement()),
             '/admin/student-import': (_) =>
                 const WindowsStartupGate(child: WindowsAdminSecurityGate(child: WindowsStudentImport())),
             '/first-run': (_) => const WindowsFirstRunSecuritySetup(),
