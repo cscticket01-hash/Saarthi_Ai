@@ -100,3 +100,30 @@ test('classification uses recorded entry policy and does not infer short day wit
  assert.equal(exit.record.classificationPolicy.minimumFullDayMinutes,240);
  assert.equal(exit.record.shortScanInterval,true);
 });
+
+test('Office Staff and Other Staff authenticate from active payroll rows and use separate attendance windows',()=>{
+ const f=fixture(),officeId='p-'+ '1'.repeat(64),otherId='p-'+'2'.repeat(64);
+ const officeToken='o'.repeat(48),otherToken='u'.repeat(48);
+ f.write('school_settings','staff_payroll_directory',{staff:[
+  {id:'staff:office-1',mobileStableId:officeId,mobileLinkToken:officeToken,role:'Office staff',employeeId:'OFF-01',name:'Office User',active:true},
+  {id:'staff:other-1',mobileStableId:otherId,mobileLinkToken:otherToken,role:'Driver',employeeId:'OTH-01',name:'Other User',active:true},
+ ]});
+ f.write('school_settings','office_staff_attendance_schedule',{enabled:true,startMinute:480,endMinute:600,checkoutEnabled:false});
+ f.write('school_settings','other_staff_attendance_schedule',{enabled:true,startMinute:600,endMinute:720,checkoutEnabled:true});
+ const office=f.login('office_staff',officeId,officeToken),other=f.login('other_staff',otherId,otherToken);
+ assert.ok(office);assert.ok(other);
+ const officePolicy=f.mobile({action:'mobile_refresh',sessionToken:office}).attendancePolicy;
+ const otherPolicy=f.mobile({action:'mobile_refresh',sessionToken:other}).attendancePolicy;
+ assert.equal(officePolicy.scheduleRole,'office_staff');assert.equal(officePolicy.schedule.startMinute,480);
+ assert.equal(otherPolicy.scheduleRole,'other_staff');assert.equal(otherPolicy.schedule.startMinute,600);
+ const request=(role,personId,linkToken,sessionToken,mode='entry')=>({...f.request,role,personId,linkToken,sessionToken,mode});
+ const at=Date.parse('2026-10-19T03:00:00Z');
+ assert.equal(f.mobile({...request('office_staff',officeId,officeToken,office),clientCapturedAt:at}).success,true);
+ assert.equal(f.mobile({...request('office_staff',officeId,officeToken,office,'exit')}).success,false);
+ assert.equal(f.mobile({...request('other_staff',otherId,otherToken,other),clientCapturedAt:at}).success,false);
+ const otherAt=Date.parse('2026-10-19T04:00:00Z');
+ assert.equal(f.mobile({...request('other_staff',otherId,otherToken,other),clientCapturedAt:otherAt}).success,true);
+ const rows=f.call({action:'managed_records',collection:'attendance_records',operation:'read'}).records;
+ assert.equal(Object.values(rows).filter(row=>row.role==='office_staff').length,1);
+ assert.equal(Object.values(rows).filter(row=>row.role==='other_staff').length,1);
+});
