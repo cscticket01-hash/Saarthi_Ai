@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:archive/archive.dart';
 import 'attendance_schedule.dart';
 
 /// Periods describe recorded school attendance, not inferred absences.
@@ -47,4 +50,55 @@ String attendanceCsvCell(Object? value) {
   // Spreadsheet formula injection protection, including leading whitespace.
   if (RegExp(r'^\s*[=+@\-]|^[\t\r\n]').hasMatch(text)) text = "'$text";
   return '"${text.replaceAll('"', '""')}"';
+}
+
+ 
+/// Minimal native OOXML workbook using inline text cells, not formulas.
+/// Preserves leading zeros, Unicode names and literal formula-like strings.
+Uint8List attendanceXlsx(List<List<String>> rows) {
+  if (rows.length > 1048576) throw ArgumentError('Excel row limit exceeded.');
+  final archive = Archive();
+  void add(String name, String value) {
+    final bytes = utf8.encode(value);
+    archive.addFile(ArchiveFile(name, bytes.length, bytes));
+  }
+  String xml(String text) => const HtmlEscape(HtmlEscapeMode.element).convert(
+      text.replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'), ''));
+  String column(int n) {
+    var name = '';
+    for (var i = n + 1; i > 0; i = (i - 1) ~/ 26) {
+      name = String.fromCharCode(65 + (i - 1) % 26) + name;
+    }
+    return name;
+  }
+  final sheet = StringBuffer('<?xml version="1.0" encoding="UTF-8"?>'
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetData>');
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].length > 16384) throw ArgumentError('Excel column limit exceeded.');
+    sheet.write('<row r="${i + 1}">');
+    for (var j = 0; j < rows[i].length; j++) {
+      sheet.write('<c r="${column(j)}${i + 1}" t="inlineStr"><is><t xml:space="preserve">${xml(rows[i][j])}</t></is></c>');
+    }
+    sheet.write('</row>');
+  }
+  sheet.write('</sheetData></worksheet>');
+  add('xl/worksheets/sheet1.xml', sheet.toString());
+  add('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?>'
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+      '<Default Extension="xml" ContentType="application/xml"/>'
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+      '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      '</Types>');
+  add('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?>'
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+  add('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?>'
+      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+      '<sheets><sheet name="Attendance" sheetId="1" r:id="rId1"/></sheets></workbook>');
+  add('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?>'
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+  return Uint8List.fromList(ZipEncoder().encode(archive));
 }
