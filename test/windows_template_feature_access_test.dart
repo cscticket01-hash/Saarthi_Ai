@@ -10,9 +10,14 @@ void main(){
  test('visible template catalog preserves original renderer indices',(){
   final manifest=WindowsDocumentTemplates.manifestName;
   final visible=WindowsDocumentTemplates.visibleCatalogIndices;
-  expect(visible('teacherId',['Green','Gold','Cyan','Navy',manifest]),[0,1,2,3]);
-  expect(visible('studentId',['Maroon','SVN']),[0,1]);
-  expect(visible('otherStaffId',[manifest]),[-1]);
+  const global='gid-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  expect(visible('teacherId',['Green','Gold','Cyan','Navy',manifest]),isEmpty);
+  expect(visible('studentId',['Maroon','SVN']),isEmpty);
+  expect(visible('otherStaffId',[manifest]),isEmpty);
+  expect(visible('teacherId',['Green','Gold','Cyan','Navy',manifest,'Website'],legacyCount:4,
+    manifestIds:['school-id-v1',global]),[5]);
+  expect(visible('studentId',['Maroon','Website'],manifestIds:['student-maroon-gold-v1',global]),[1]);
+  expect(visible('otherStaffId',['Website'],manifestIds:[global]),[0]);
   expect(visible('reportCard',['Maroon','Custom']),[0,1]);
   expect(visible('receipt',['Reference','Custom']),[0,1]);
   expect(visible('payslip',['Classic','Custom','Custom 2']),[-1,1,2]);

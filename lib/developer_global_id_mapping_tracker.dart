@@ -877,7 +877,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   }
   @override Widget build(BuildContext context)=>PopScope(canPop:!saving&&!dirty,child:AlertDialog(
     title:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
-      const Text('Track Mapping Data'),
+      Text(loaded?.editingPublished==true?'Edit Mapping':'Track Mapping Data'),
       if(clean) Text(
         validating ? 'Checking the card preview…' :
         error ?? 'Review the demo card before publishing.',

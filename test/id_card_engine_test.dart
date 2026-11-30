@@ -152,6 +152,14 @@ void main() {
     expect(DeveloperGlobalIdPreview.qr,'SAARTHI-DEMO-NOT-A-LOGIN');
     final images=DeveloperGlobalIdPreview.demoImages();
     expect(images.keys,unorderedEquals(['photo','logo','signature','seal']));
+    for(final role in ['photo','logo']){
+      final decoded=img.decodePng(images[role]!);
+      expect(decoded,isNotNull);
+      expect(decoded!.width,88);
+      expect(decoded.height,88);
+    }
+    expect(images['photo'],isNot(equals(images['logo'])));
+    expect(DeveloperGlobalIdPreview.demoImages()['photo'],orderedEquals(images['photo']!));
     final raw=manifest();
     final m=IdCardManifest.fromJson({...raw,'id':'gid-00000000000000000000000000000001'});
     final pdf=await IdCardEngine.render(m,data,images:images,qr:DeveloperGlobalIdPreview.qr);

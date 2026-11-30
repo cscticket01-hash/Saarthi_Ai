@@ -17,19 +17,84 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
   List<Map<String,dynamic>> rows=[];
   bool busy=false, storageReady=false, analysisReady=false, imageAnalysisReady=false, rasterReady=false;
   String kind='studentId';
-  String? uploadingName,uploadingKind;
+  String? uploadingName,uploadingKind,uploadingId;
+  Future<void> _refreshTail=Future<void>.value();
+  bool cardBusy(String id)=>reviewing.contains(id)||deleting.contains(id)||uploadingId==id;
   final deleting=<String>{}, reviewing=<String>{};
   final _previews=<String,Future<Map<String,dynamic>>>{};
   Future<void> _previewTail=Future<void>.value();
   int _galleryPage=0;
+  Map<String,int> _usageCounts={};
+  bool _usageLoading=false,_usageComplete=false;
+  bool _usageRefreshPending=false;
   static const _pageSize=10;
   String? message;
   String storageReason='not_configured';
   static const categories={'studentId':'Student','teacherId':'Teacher','otherStaffId':'Other Staff'};
   @override void initState(){super.initState();refresh();}
-  Future<void> refresh() async {
-    if(busy)return;
-    setState(()=>busy=true);
+  Future<void> _loadUsage() async {
+    if(!mounted)return;
+    if(_usageLoading){_usageRefreshPending=true;return;}
+    setState((){_usageLoading=true;_usageComplete=false;_usageCounts={};});
+    final counts=<String,int>{};
+    int unverified=0;
+    String? cursor;
+    try{
+      do{
+        final page=await ManagedDeveloperService.call('id-library/selection-usage',{
+          if(cursor!=null)'cursor':cursor,
+        });
+        if(!mounted)return;
+        final raw=page['counts'],unknown=page['unverified'],checked=page['verified'];
+        if(raw is! Map||unknown is! int||unknown<0||checked is! int||checked<0)
+          throw StateError('Invalid usage count response');
+        for(final e in raw.entries){
+          final key=e.key,value=e.value;
+          if(key is! String||!RegExp(r'^(studentId|teacherId|otherStaffId):gid-[a-f0-9]{32}$').hasMatch(key)||
+              value is! int||value<0||value>checked)
+            throw StateError('Invalid usage count');
+          counts[key]=(counts[key]??0)+value;
+        }
+        unverified+=unknown;
+        final next=page['nextCursor'];
+        if(next!=null&&(next is! String||next.isEmpty||next.length>200||next.contains('/')||
+            (cursor!=null&&next.compareTo(cursor)<=0)))throw StateError('Invalid usage cursor');
+        cursor=next as String?;
+        setState(()=>_usageCounts=Map.of(counts));
+      }while(cursor!=null);
+      if(mounted)setState(()=>_usageComplete=unverified==0);
+    }catch(_){
+      // Failed/unverified reads never become a fabricated exact zero.
+    }finally{
+      if(mounted){
+        setState(()=>_usageLoading=false);
+        if(_usageRefreshPending){
+          _usageRefreshPending=false;
+          unawaited(_loadUsage());
+        }
+      }
+    }
+  }
+  Widget _usageLabel(Map<String,dynamic> row){
+    final count=_usageCounts['${row['kind']}:${row['id']}']??0;
+    final label=_usageComplete?'Use: $count':count>0?'Use: ≥$count':'Use: —';
+    return Tooltip(
+      message:_usageLoading?'Checking saved school selections…':_usageComplete
+        ?'Verified school selections at last refresh'
+        :'Some school selections could not be verified. This is not an exact total.',
+      child:Text(label,style:Theme.of(context).textTheme.labelSmall),
+    );
+  }
+  Future<void> refresh({bool background=false}) async {
+    if(!mounted||(!background&&busy))return;
+    if(!background)setState(()=>busy=true);
+    final request=_refreshTail.then((_)=>_readLibrary());
+    _refreshTail=request;
+    try{await request;}
+    finally{if(mounted&&!background)setState(()=>busy=false);}
+  }
+  Future<void> _readLibrary() async {
+    if(!mounted)return;
     try {
       final result=await ManagedDeveloperService.call('id-library/list',{});
       if(!mounted)return;
@@ -38,8 +103,8 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         _previews.removeWhere((k,v)=>!keys.contains(k));
         storageReady=result['storageReady']==true;storageReason=result['storageReason']?.toString()??'unverified';analysisReady=result['analysisConfigured']==true;
         imageAnalysisReady=result['imageAnalysisConfigured']==true;rasterReady=result['reviewRasterizerConfigured']==true;message=null;});
+      if(rows.any((row)=>row['state']=='published'))unawaited(_loadUsage());
     }catch(e){if(mounted)setState((){storageReady=false;message='Library unavailable: $e';});}
-    finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> checkRuntime() async {
     if(busy)return;
@@ -59,7 +124,7 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> upload([Map<String,dynamic>? previous]) async {
-    if(busy||uploadingName!=null||!storageReady)return;
+    if(busy||uploadingName!=null||!storageReady||(previous!=null&&cardBusy(previous['id'].toString())))return;
     final category=previous?['kind']?.toString()??kind;
     final picked=await openFile(acceptedTypeGroups:[const XTypeGroup(label:'PDF',extensions:['pdf'],mimeTypes:['application/pdf'])]);
     if(picked==null||!mounted)return;
@@ -83,8 +148,9 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
     )));
     final title=name.text.trim();name.dispose();
     if(confirmed!=true||!mounted)return;
-    if(uploadingName!=null)return;
-    setState((){uploadingName=title;uploadingKind=category;message=null;});
+    if(uploadingName!=null||(previous!=null&&cardBusy(previous['id'].toString())))return;
+    setState((){uploadingName=title;uploadingKind=category;uploadingId=previous?['id']?.toString();message=null;});
+    Map<String,dynamic>? uploadedDraft;
     try {
       final bytes=await picked.readAsBytes();
       if(bytes.length>8*1024*1024)throw StateError('PDF exceeds size limit');
@@ -119,14 +185,15 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
       setState((){rows=[draft,...rows.where((r)=>r['id']!=draft['id'])];if(kind==destination)_galleryPage=0;});
       // Upload is already durably saved. Clear only upload progress before
       // opening the interactive mapping popup; cancellation keeps the draft.
-      setState((){uploadingName=null;uploadingKind=null;});
-      if(mounted&&draft['mappingState']=='review_required')await trackMapping(draft);
+      uploadedDraft=draft;
+      await refresh(background:true);
     }catch(e){if(mounted)setState(()=>message='Upload failed: $e');return;}
-    finally{if(mounted)setState((){uploadingName=null;uploadingKind=null;});}
+    finally{if(mounted)setState((){uploadingName=null;uploadingKind=null;uploadingId=null;});}
+    if(mounted&&uploadedDraft!=null&&uploadedDraft['mappingState']=='review_required')await trackMapping(uploadedDraft);
   }
   Future<void> review(Map<String,dynamic> row) async {
     final id=row['id'].toString();
-    if(busy||reviewing.contains(id)||deleting.contains(id)||!storageReady||row['state']!='draft')return;
+    if(busy||cardBusy(id)||!storageReady||row['state']!='draft')return;
     setState(()=>reviewing.add(id));
     try{
       final result=await ManagedDeveloperService.call('id-library/analyze',{'id':row['id']});
@@ -209,42 +276,46 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
       if(approve!=true||!mounted)return;
       await ManagedDeveloperService.call('id-library/publish',{'id':row['id'],'sourceSha256':result['sourceSha256'],
         'reviewConfirmed':true,'mappingRevision':result['mappingRevision']??0,'package':reviewedPackage});
+      await refresh(background:true);
     }catch(e){if(mounted)setState(()=>message='Mapping / publication failed: $e');return;}
     finally{if(mounted)setState(()=>reviewing.remove(id));}
-    await refresh();
   }
   Future<void> makeCurrent(Map<String,dynamic> row) async {
-    if(busy)return;
+    final id=row['id'].toString();
+    if(busy||cardBusy(id))return;
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:const Text('Make this verified revision current?'),
       content:const Text('The previous design becomes the current library revision. Existing school selections are not silently changed.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm'))]));
-    if(ok!=true||!mounted)return;
-    setState(()=>busy=true);
-    try{await ManagedDeveloperService.call('id-library/make-current',{'id':row['id']});}
-    catch(e){if(mounted)setState(()=>message='Version change failed: $e');return;}
-    finally{if(mounted)setState(()=>busy=false);}
-    await refresh();
+    if(ok!=true||!mounted||cardBusy(id))return;
+    setState(()=>reviewing.add(id));
+    try{
+      await ManagedDeveloperService.call('id-library/make-current',{'id':row['id']});
+      await refresh(background:true);
+    }catch(e){if(mounted)setState(()=>message='Version change failed: $e');}
+    finally{if(mounted)setState(()=>reviewing.remove(id));}
   }
   Future<void> change(Map<String,dynamic> row) async {
-    if(busy)return;
+    final id=row['id'].toString();
+    if(busy||cardBusy(id))return;
     final restore=row['state']=='archived';
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:Text(restore?'Restore as draft?':'Archive template?'),
       content:const Text('Source and version history are retained. No school ID records are deleted.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(restore?'Restore':'Archive'))]));
-    if(ok!=true||!mounted)return;
-    setState(()=>busy=true);
-    try{await ManagedDeveloperService.call('id-library/${restore?'restore':'archive'}',{'id':row['id']});}
-    catch(e){if(mounted)setState(()=>message='Operation failed: $e');return;}
-    finally{if(mounted)setState(()=>busy=false);}
-    await refresh();
+    if(ok!=true||!mounted||cardBusy(id))return;
+    setState(()=>reviewing.add(id));
+    try{
+      await ManagedDeveloperService.call('id-library/${restore?'restore':'archive'}',{'id':row['id']});
+      await refresh(background:true);
+    }catch(e){if(mounted)setState(()=>message='Operation failed: $e');}
+    finally{if(mounted)setState(()=>reviewing.remove(id));}
   }
   Future<void> deleteDraft(Map<String,dynamic> row) async {
     final id=row['id'].toString();
-    if(busy||reviewing.contains(id)||deleting.contains(id))return;
+    if(busy||cardBusy(id))return;
     final published=row['state']=='published'||row['mappingState']=='verified';
     bool unused=false;
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
@@ -253,15 +324,14 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         if(published)CheckboxListTile(value:unused,onChanged:(v)=>update(()=>unused=v==true),title:const Text('I verified no school has selected this template, including older/offline devices.'))]),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
         FilledButton(onPressed:published&&!unused?null:()=>Navigator.pop(ctx,true),child:const Text('Delete template'))])));
-    if(ok!=true||!mounted||deleting.contains(id))return;
+    if(ok!=true||!mounted||cardBusy(id))return;
     setState(()=>deleting.add(id));
     try{
       await ManagedDeveloperService.call('id-library/delete',{'id':id,'confirmed':true,'revokePublished':published,'confirmUnused':unused});
       if(mounted)setState((){rows=rows.where((r)=>r['id']!=id).toList();_previews.removeWhere((k,v)=>k.startsWith('$id:'));});
+      await refresh(background:true);
     }catch(e){if(mounted)setState(()=>message='Delete failed: $e');return;}
     finally{if(mounted)setState(()=>deleting.remove(id));}
-    // Refresh current-family flags without invalidating other thumbnails.
-    if(mounted)await refresh();
   }
 
   Future<Map<String,dynamic>> _preview(Map<String,dynamic> row){
@@ -272,7 +342,10 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         final raw=await ManagedDeveloperService.call('id-library/preview',{'id':row['id']});
         final rasters=Map<String,dynamic>.from(raw['rasters'] as Map);
         final images=<String,Uint8List>{for(final e in rasters.entries)e.key:base64Decode(e.value as String)};
-        return <String,dynamic>{'mode':raw['mode'],'images':images,'manifest':raw['manifest'],'rasters':rasters};
+        final demo=raw['mode']=='verified'
+          ? await DeveloperGlobalIdPreview.generate({'manifest':raw['manifest'],'backgrounds':rasters},row['kind'].toString())
+          : null;
+        return <String,dynamic>{'mode':raw['mode'],'images':images,'demo':demo};
       });
       _previewTail=request.then<void>((_) {},onError:(Object _,StackTrace __){
         // A temporary failure must not poison subsequent opens of this draft.
@@ -282,13 +355,14 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
     });
   }
   Widget _previewImage(Map<String,dynamic> data,{bool large=false}){
-    final bytes=(data['images'] as Map<String,Uint8List>)['front'];
+    final bytes=data['mode']=='verified'?data['demo'] as Uint8List?
+      :(data['images'] as Map<String,Uint8List>)['front'];
     if(bytes==null)return const Center(child:Icon(Icons.badge_outlined,size:42));
     return Image.memory(bytes,fit:BoxFit.contain,cacheWidth:large?null:480,
       errorBuilder:(_,__,___)=>const Center(child:Text('Preview unavailable')));
   }
   Future<void> showPreview(Map<String,dynamic> row)async{
-    if(busy)return;
+    if(busy||cardBusy(row['id'].toString()))return;
     var request = _preview(row);
     await showDialog<void>(context:context,builder:(ctx)=>StatefulBuilder(
       builder:(ctx, update)=>AlertDialog(
@@ -303,24 +377,27 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         if(!snapshot.hasData)return const SizedBox(height:160,child:Center(child:CircularProgressIndicator()));
         final data=snapshot.data!,images=data['images'] as Map<String,Uint8List>;
         return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-          Text(data['mode']=='private_reference'?'Private original PDF • not published':'Verified clean artwork'),
+          Text(data['mode']=='verified'?'Fictional final print preview':'Private original PDF • not published'),
           const SizedBox(height:12),_previewImage(data,large:true),
-          if(images['back']!=null)...[const SizedBox(height:12),const Text('Back'),Image.memory(images['back']!,fit:BoxFit.contain)],
-          if(data['mode']=='verified')FutureBuilder<Uint8List>(
-            future:DeveloperGlobalIdPreview.generate({'manifest':data['manifest'],'backgrounds':data['rasters']},row['kind'].toString()),
-            builder:(_,rendered)=>rendered.hasData?Column(children:[const Text('Fictional final print preview'),Image.memory(rendered.data!,fit:BoxFit.contain)]):
-              rendered.hasError?const Text('Final print preview unavailable'):const LinearProgressIndicator()),
+          if(data['mode']!='verified'&&images['back']!=null)...[
+            const SizedBox(height:12),const Text('Back'),Image.memory(images['back']!,fit:BoxFit.contain)],
         ]));
       })),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))])));
   }
   Future<void> trackMapping(Map<String,dynamic> row,{bool editPublished=false})async{
-    if(busy||reviewing.contains(row['id'].toString())||deleting.contains(row['id'].toString()))return;
+    final id=row['id'].toString();
+    if(busy||cardBusy(id)||(!editPublished&&row['state']=='published'))return;
+    setState(()=>reviewing.add(id));
+    String? action;
+    try {
     // Serialize with thumbnail work to avoid simultaneous PDF processes.
     final request=_previewTail.then((_)=>ManagedDeveloperService.call('id-library/preview',{'id':row['id'],'trackMapping':true,if(editPublished)'editPublished':true}));
     _previewTail=request.then<void>((_) {},onError:(Object _,StackTrace __){});
-    final action=await showDialog<String>(context:context,barrierDismissible:false,builder:(_)=>DeveloperGlobalIdMappingTracker(
-      name:row['name'].toString(),kind:row['kind'].toString(),data:request,save:editPublished||row['state']=='draft'?(payload)=>ManagedDeveloperService.call('id-library/save-mapping',{'id':row['id'],...payload,if(editPublished)'editPublished':true}):null,
+    final data=await request;
+    if(!mounted)return;
+    action=await showDialog<String>(context:context,barrierDismissible:false,builder:(_)=>DeveloperGlobalIdMappingTracker(
+      name:row['name'].toString(),kind:row['kind'].toString(),data:Future.value(data),save:editPublished||row['state']=='draft'?(payload)=>ManagedDeveloperService.call('id-library/save-mapping',{'id':row['id'],...payload,if(editPublished)'editPublished':true}):null,
       templateId: row['id'].toString(),
       publishClean: editPublished||row['state']=='draft' ? (package, sha, revision) async {
         await ManagedDeveloperService.call('id-library/publish', {
@@ -331,13 +408,14 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         });
       } : null,
       publish:row['state']=='draft'?()=>review(row):null));
-    if(!mounted)return;
-    if(action=='publish')await review(row);
-    else if(action=='draft'||action=='published')await refresh();
+    if(action=='draft'||action=='published')await refresh(background:true);
+    }catch(e){if(mounted)setState(()=>message='Mapping unavailable: $e');}
+    finally{if(mounted)setState(()=>reviewing.remove(id));}
+    if(mounted&&action=='publish')await review(row);
   }
   Widget _gallery(BuildContext context){
     final visible=rows.where((r)=>r['kind']==kind).toList();
-    final pending=uploadingName!=null&&uploadingKind==kind;
+    final pending=uploadingName!=null&&uploadingKind==kind&&uploadingId==null;
     if(visible.isEmpty&&!pending)return const Padding(padding:EdgeInsets.symmetric(vertical:24),child:Center(child:Text('No templates in this category. Upload PDF to add a design.')));
     final pageCount=visible.isEmpty?1:(visible.length+_pageSize-1)~/_pageSize;
     final page=_galleryPage.clamp(0,pageCount-1).toInt();
@@ -363,7 +441,8 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
     final colors=Theme.of(context).colorScheme;
     final published=row['state']=='published',draft=row['state']=='draft';
     final deletable=['draft','archived','published'].contains(row['state'])&&row['schoolSelectionObserved']!=true;
-    final removing=deleting.contains(row['id'].toString()),processing=reviewing.contains(row['id'].toString());
+    final id=row['id'].toString();
+    final processing=cardBusy(id);
     return Card(margin:EdgeInsets.zero,clipBehavior:Clip.antiAlias,shape:RoundedRectangleBorder(
       borderRadius:BorderRadius.circular(14),side:BorderSide(color:colors.outlineVariant)),
       child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -379,11 +458,11 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
             decoration:BoxDecoration(color:colors.surface,borderRadius:BorderRadius.circular(8)),
             child:Text(published?'Published':draft?'Draft':'Archived',style:Theme.of(context).textTheme.labelSmall))),
           Positioned(top:1,right:2,child:Material(color:colors.surface,shape:const CircleBorder(),
-            child:PopupMenuButton<String>(enabled:!busy&&!removing&&!processing,tooltip:'Template actions',
+            child:PopupMenuButton<String>(enabled:!busy&&!processing,tooltip:'Template actions',
               onSelected:(v){if(v=='review'){trackMapping(row);}else if(v=='revision'){upload(row);}else if(v=='edit-mapping'){trackMapping(row,editPublished:true);}else if(v=='current'){makeCurrent(row);}else if(v=='track'){trackMapping(row);}else if(v=='delete'){deleteDraft(row);}else{change(row);}},
               itemBuilder:(_)=>[
                 if(draft)const PopupMenuItem(value:'review',child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(Icons.publish),title:Text('Publish'))),
-                const PopupMenuItem(value:'track',child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(Icons.track_changes),title:Text('Track Mapping Data'))),
+                if(!published)const PopupMenuItem(value:'track',child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(Icons.track_changes),title:Text('Track Mapping Data'))),
                 if(deletable)const PopupMenuItem(value:'delete',child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(Icons.delete_outline),title:Text('Delete'))),
                 if(row['schoolSelectionObserved']==true)const PopupMenuItem(enabled:false,child:ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:Icon(Icons.lock_outline),title:Text('Protected • school selection'))),
                 if(published)const PopupMenuItem(value:'edit-mapping',child:Text('Edit Mapping')),
@@ -394,12 +473,18 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         ])),
         SizedBox(height:54,child:Padding(padding:const EdgeInsets.fromLTRB(12,10,12,4),child:Text(row['name'].toString(),
           maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleSmall))),
-        Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text('v'+row['version'].toString()+' • '+(row['isCurrent']==true?'Current • ':'')+'FREE',
-          style:Theme.of(context).textTheme.labelSmall)),
+        Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[
+          Expanded(child:Text('v'+row['version'].toString()+' • '+(row['isCurrent']==true?'Current • ':'')+'FREE',
+            style:Theme.of(context).textTheme.labelSmall,overflow:TextOverflow.ellipsis)),
+          if(published)...[const SizedBox(width:4),_usageLabel(row)],
+        ])),
         const SizedBox(height:8),
         const Divider(height:1),
-        if(removing||processing)const LinearProgressIndicator(),
-        TextButton.icon(onPressed:busy||removing||processing?null:()=>showPreview(row),icon:const Icon(Icons.visibility_outlined,size:18),label:const Text('Preview')),
+        if(processing)...[
+          const LinearProgressIndicator(),
+          Padding(padding:const EdgeInsets.all(6),child:Text(uploadingId==id?'Uploading revision…':deleting.contains(id)?'Deleting…':'Working on this template…',textAlign:TextAlign.center)),
+        ],
+        TextButton.icon(onPressed:busy||processing?null:()=>showPreview(row),icon:const Icon(Icons.visibility_outlined,size:18),label:const Text('Preview')),
       ]));
   }
   @override Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(

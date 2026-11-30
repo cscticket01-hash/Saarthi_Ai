@@ -18,6 +18,7 @@ import 'windows_connect/central_school_cloud.dart';
 import 'windows_connect/atomic_person_portrait_delivery.dart';
 import 'windows_connect/managed_school_session.dart';
 import 'id_card_catalog.dart';
+import 'developer_global_id_preview.dart';
 import 'green_blue_student_uid.dart';
 import 'id_card_school_branding.dart';
 import 'teacher_reference_native_preview.dart';
@@ -60,13 +61,16 @@ class WindowsDocumentTemplates {
   static bool personKind(String kind) =>
       const {'studentId', 'teacherId', 'otherStaffId'}.contains(kind);
   static bool supportsPlain(String kind) => financialKind(kind) || personKind(kind);
-  // Presentation-only filtering: never renumber existing renderer indices,
-  // modify saved school selections, or remove historical template assets.
-  static List<int> visibleCatalogIndices(String kind,List<String> names)=>[
-    if(kind=='otherStaffId'||kind=='payslip') -1,
+  // Only verified website designs may be newly selected for person cards.
+  // Retain old renderer indices/assets for already-issued cards and saved selections.
+  static List<int> visibleCatalogIndices(String kind,List<String> names,
+      {List<String> manifestIds=const [],int legacyCount=0})=>[
+    if(kind=='payslip') -1,
     for(var i=0;i<names.length;i++)
-      if(!(kind=='payslip'&&i==0)&&
-         !((kind=='teacherId'||kind=='otherStaffId')&&names[i]==manifestName)) i,
+      if(personKind(kind)
+          ? i>=legacyCount && i-legacyCount<manifestIds.length &&
+            IdCardCatalog.isGlobalId(manifestIds[i-legacyCount])
+          : !(kind=='payslip'&&i==0)) i,
   ];
   static bool plainPrintSelection(String kind, Object? value) =>
       supportsPlain(kind) && (value == null || value == plainSelection);
@@ -1386,13 +1390,14 @@ class _SchoolDocumentTemplatesScreenState
         : List<String>.from(windowsReferenceDocumentNames[kind]??const <String>[]);
 
   int _chosen() {
-    if (WindowsDocumentTemplates.plainPrintSelection(_kind,_selected[_kind])) return -1;
-    if (_kind == 'studentId') {
-      final selection = WindowsDocumentTemplates.studentCardSelection(_selected[_kind]);
-      final id = selection.split(':')[1];
-      final position=_choices(_kind).indexWhere((entry) => entry.id == id);
-      return position<0?-2:position;
+    if (WindowsDocumentTemplates.personKind(_kind)) {
+      final value=_selected[_kind];
+      if(value is! String||!value.startsWith('manifest:')||
+          !IdCardCatalog.isGlobalId(value.substring(9)))return -2;
+      final position=_choices(_kind).indexWhere((entry)=>entry.id==value.substring(9));
+      return position<0?-2:_legacyCount(_kind)+position;
     }
+    if (WindowsDocumentTemplates.plainPrintSelection(_kind,_selected[_kind])) return -1;
     final value = WindowsDocumentTemplates.financialSelection(_kind, _selected[_kind]);
     if (value == WindowsDocumentTemplates.plainSelection) return -1;
     if(value is String && value.startsWith('imported:')){
@@ -1425,6 +1430,11 @@ class _SchoolDocumentTemplatesScreenState
   Map<String, dynamic> _selected = {};
   bool _loading = true;
   final _thumbnails=WindowsTemplateThumbnailQueue();
+  // The catalog reuses entries with the same verified package hash. A new
+  // revision receives its own queue/future; other cards retain their preview.
+  final _globalPreviewQueues=<IdCardCatalogEntry,WindowsTemplateThumbnailQueue>{};
+  String? _selectingGlobalId;
+  String? _globalPreviewScope;
   String? _thumbnailCatalogSignature;
   StreamSubscription? _templateChanges;
   bool _deletingTemplate=false;
@@ -1433,7 +1443,8 @@ class _SchoolDocumentTemplatesScreenState
   Timer? _featureTimer;
   bool _refreshingFeature=false;
   String _featureSchoolLabel='';
-  List<int> get _visibleIndices=>WindowsDocumentTemplates.visibleCatalogIndices(_kind,_names[_kind]!);
+  List<int> get _visibleIndices=>WindowsDocumentTemplates.visibleCatalogIndices(_kind,_names[_kind]!,
+      manifestIds:_choices(_kind).map((entry)=>entry.id).toList(),legacyCount:_legacyCount(_kind));
   Future<void> _refreshFeature() async {
     if(_refreshingFeature)return;
     _refreshingFeature=true;
@@ -1477,6 +1488,34 @@ class _SchoolDocumentTemplatesScreenState
       db.activeProfileIdentity['schoolSyncId']==school);
   }
 
+  Future<Uint8List?> _globalPreview(IdCardCatalogEntry entry,String kind) {
+    final db=FirebaseFirestore.instance,profile=db.activeProfileId;
+    final school=db.activeProfileIdentity['schoolSyncId'];
+    final queue=_globalPreviewQueues.putIfAbsent(entry,()=>WindowsTemplateThumbnailQueue());
+    return queue.request('demo',(current)async{
+      if(!current())return null;
+      await IdCardCatalog.requireGlobalAccess(entry.id);
+      final manifest=await entry.manifest();
+      final backgrounds=await entry.backgrounds();
+      if(!current())return null;
+      return DeveloperGlobalIdPreview.generateFromManifest(manifest,backgrounds,kind);
+    },current:()=>mounted&&db.activeProfileId==profile&&
+      db.activeProfileIdentity['schoolSyncId']==school&&_catalog.contains(entry));
+  }
+
+  Widget _globalThumbnail(IdCardCatalogEntry entry,String kind) =>
+    FutureBuilder<Uint8List?>(
+      key:ObjectKey(entry),future:_globalPreview(entry,kind),
+      builder:(_,snapshot){
+        if(snapshot.connectionState!=ConnectionState.done)
+          return const SizedBox(width:24,height:24,child:CircularProgressIndicator(strokeWidth:2));
+        final bytes=snapshot.data;
+        return bytes==null
+          ? const Text('Preview unavailable. Use Preview to retry.')
+          : Image.memory(bytes,fit:BoxFit.contain,cacheWidth:480,
+              errorBuilder:(_,__,___)=>const Text('Preview unavailable.'));
+      });
+
   @override
   void initState() {
     super.initState();
@@ -1494,7 +1533,12 @@ class _SchoolDocumentTemplatesScreenState
   }
 
   @override
-  void dispose(){_thumbnails.clear();_featureTimer?.cancel();_templateChanges?.cancel();super.dispose();}
+  void dispose(){
+    _thumbnails.clear();
+    for(final queue in _globalPreviewQueues.values)queue.clear();
+    _globalPreviewQueues.clear();
+    _featureTimer?.cancel();_templateChanges?.cancel();super.dispose();
+  }
 
   Future<void> _deleteUploaded(int index) async {
     final kind=_kind;
@@ -1551,6 +1595,12 @@ class _SchoolDocumentTemplatesScreenState
             _thumbnailCatalogSignature=signature;
             _thumbnails.clear();
           }
+          final scope=jsonEncode([origin,FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']]);
+          _globalPreviewQueues.removeWhere((entry,queue){
+            if(scope==_globalPreviewScope&&entries.contains(entry))return false;
+            queue.clear();return true;
+          });
+          _globalPreviewScope=scope;
           _catalog = entries;
           _selected = v;
           _catalogError = null;
@@ -1626,9 +1676,10 @@ class _SchoolDocumentTemplatesScreenState
     try {
       final origin = FirebaseFirestore.instance.activeProfileId;
       final settings = await WindowsDocumentTemplates.selections();
-      final value = WindowsDocumentTemplates.plainPrintSelection('studentId',settings['studentId'])
-        ? 'manifest:school-id-v1' : WindowsDocumentTemplates.studentCardSelection(settings['studentId']);
-      final id = value.split(':')[1];
+      final value=settings['studentId'];
+      if(value is! String||!value.startsWith('manifest:')||!IdCardCatalog.isGlobalId(value.substring(9)))
+        throw StateError('Select a published website Student ID template first.');
+      final id = value.substring(9);
       final entry = await IdCardCatalog.find(id);
       if (mounted && FirebaseFirestore.instance.activeProfileId == origin)
         await WindowsIdCardDesignerEntry.openBulk(
@@ -1675,6 +1726,37 @@ class _SchoolDocumentTemplatesScreenState
     final kind=_kind;
     final title=index<0?'Plain White preview':_names[kind]![index];
     final entry = _manifestEntry(kind, index);
+    if(entry!=null&&IdCardCatalog.isGlobalId(entry.id)){
+      final db=FirebaseFirestore.instance,profile=db.activeProfileId;
+      final school=db.activeProfileIdentity['schoolSyncId'];
+      bool current()=>mounted&&db.activeProfileId==profile&&
+        db.activeProfileIdentity['schoolSyncId']==school&&_catalog.contains(entry);
+      try{
+        var bytes=await _globalPreview(entry,kind);
+        if(!current())return;
+        if(bytes==null){
+          setState(()=>_globalPreviewQueues[entry]?.clear());
+          bytes=await _globalPreview(entry,kind);
+        }
+        if(!current())return;
+        if(bytes==null)throw StateError('Demo preview unavailable.');
+        final demo=bytes;
+        await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+          title:Text(title),
+          content:SizedBox(width:620,child:SingleChildScrollView(child:Column(
+            mainAxisSize:MainAxisSize.min,children:[
+              const Text('Fictional final print preview'),
+              const SizedBox(height:12),
+              Image.memory(demo,fit:BoxFit.contain),
+            ]))),
+          actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))],
+        ));
+      }catch(error){
+        if(current())ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content:Text('Template preview unavailable. Retry Preview.')));
+      }
+      return;
+    }
     if (entry != null || (WindowsDocumentTemplates.personKind(kind) && index == -1)) {
       try {
         final db = FirebaseFirestore.instance;
@@ -1719,6 +1801,8 @@ class _SchoolDocumentTemplatesScreenState
 
   Future<void> _select(int index) async {
     final kind = _kind, count = _legacyCount(_kind);
+    if(WindowsDocumentTemplates.personKind(kind)&&!_visibleIndices.contains(index))
+      throw StateError('Select a published website ID template.');
     final db=FirebaseFirestore.instance;
     final origin=db.activeProfileId;
     final boundSchool=db.activeProfileIdentity['schoolSyncId'];
@@ -1831,7 +1915,9 @@ class _SchoolDocumentTemplatesScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!_loading && _chosen()==-2) const Text('Selected template unavailable. Retry or explicitly choose another design.'),
+          if (!_loading && _chosen()==-2) Text(WindowsDocumentTemplates.personKind(_kind)
+              ? 'Choose a published website ID template. Existing issued cards are retained.'
+              : 'Selected template unavailable. Retry or explicitly choose another design.'),
           if(!_loading&&_chosen()!=-2&&!_visibleIndices.contains(_chosen()))
             const Text('Current saved layout is retained. Choose a displayed design to change it.',style:TextStyle(fontSize:12)),
           if (_catalogError != null) ...[Text(_catalogError!),
@@ -1872,7 +1958,7 @@ class _SchoolDocumentTemplatesScreenState
               Align(
                 alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
-                  onPressed: _loading || _openingDesigner ? null : _openBulk,
+                  onPressed: _loading || _openingDesigner || _chosen()<0 ? null : _openBulk,
                   icon: const Icon(Icons.print),
                   label: const Text('Class bulk ID Cards'),
                 ),
@@ -1933,7 +2019,9 @@ class _SchoolDocumentTemplatesScreenState
                 style:TextStyle(fontSize:12)),
             ),
           ],
-          if (_loading) const LinearProgressIndicator(),
+          if (_loading && !WindowsDocumentTemplates.personKind(_kind)) const LinearProgressIndicator(),
+          if(!_loading&&WindowsDocumentTemplates.personKind(_kind)&&_visibleIndices.isEmpty)
+            const Text('No published website ID templates for this category are available.'),
           Expanded(
             child: GridView.builder(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -1995,7 +2083,7 @@ class _SchoolDocumentTemplatesScreenState
                               child: entry?.frontAsset != null
                                   ? Image.asset(entry!.frontAsset!, fit: BoxFit.contain)
                                   : entry != null && IdCardCatalog.isGlobalId(entry.id)
-                                  ? const Column(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.badge_outlined,size:54),Text('Global • Free • Use Preview')])
+                                  ? _globalThumbnail(entry,_kind)
                                   : entry != null
                                   ? const Icon(Icons.badge_outlined, size: 54)
                                   : FutureBuilder<Uint8List?>(
@@ -2052,18 +2140,23 @@ class _SchoolDocumentTemplatesScreenState
                                   (_uploadedTemplate(i)!=null&&!_feature.canUse)
                                   ? null
                                   : () async {
-                                      setState(() => _selectingTemplate = true);
+                                      setState(() {
+                                        _selectingTemplate=true;
+                                        _selectingGlobalId=entry!=null&&IdCardCatalog.isGlobalId(entry.id)?entry.id:null;
+                                      });
                                       try { await _select(i); }
                                       catch (_) {
                                         if (mounted) ScaffoldMessenger.of(context).showSnackBar(
                                           const SnackBar(content: Text('Template selection failed. Existing selection retained. Retry.')));
                                       } finally {
-                                        if (mounted) setState(() => _selectingTemplate = false);
+                                        if (mounted) setState(() {
+                                          _selectingTemplate=false;_selectingGlobalId=null;
+                                        });
                                       }
                                     },
-                              child: Text(
-                                active ? 'Selected' : 'Use for school',
-                              ),
+                              child: entry!=null&&_selectingGlobalId==entry.id
+                                ? const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2))
+                                : Text(active ? 'Selected' : 'Use for school'),
                             ),
                           ],
                         ),

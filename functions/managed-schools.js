@@ -598,6 +598,21 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
  }
  if(action?.startsWith('developer/managed/')){
   const admin=await developer(req),id=b.schoolId;
+  if(action==='developer/managed/id-library/selection-usage'){
+   return require('./global-id-card-library').readSelectionUsagePage({
+    db,cursor:b.cursor??null,readSelection:async schoolId=>{
+     const record={action:'managed_records',operation:'read',collection:'school_settings',
+      id:'document_templates',syncProtocol:2,liveProtocol:1};
+     const member={schoolId};
+     if(liveSync.enabled(schoolId)){
+      const state=await liveMigration.state(schoolId,'school_settings');
+      if(state==='active')return liveGateway.records(schoolId,record,body=>signedRequest(member,body));
+      if(state==='rolling_back'||state==='preparing')fail(503,'School selection authority is changing');
+     }
+     return signedRequest(member,record);
+    }
+   });
+  }
   if(action.startsWith('developer/managed/id-library/'))return globalIdCards.developerAction(action.substring('developer/managed/id-library/'.length),b,admin);
   if(action?.startsWith('developer/managed/security/otp/'))return developerPasswordOtp(action,b,admin,req);
   if(action==='developer/managed/repair-knowledge/status')return {success:true,...await repairKnowledge.status()};
