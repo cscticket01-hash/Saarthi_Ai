@@ -961,8 +961,10 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           for(final row in visible)ListTile(dense:true,title:Text(label(row['key'])),onTap:manual?()=>hit(rect(row).center):null,
             subtitle:Text('X '+n(row,'x').toStringAsFixed(1)+' • Y '+n(row,'y').toStringAsFixed(1)+' • W '+n(row,'width').toStringAsFixed(1)+' • H '+n(row,'height').toStringAsFixed(1))),
         ]),
-        if(clean && demoPreview != null) ...[
-          Image.memory(demoPreview!, fit: BoxFit.contain),
+        // Published edits already have the live editable card above. Keep the
+        // rendered demo for validation, but do not display a second card here.
+        if(clean && !data.editingPublished && demoPreview != null) ...[
+          Image.memory(demoPreview!, key:const ValueKey('mapping-final-demo-preview'), fit: BoxFit.contain),
         ],
         if(!clean&&error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
         if(clean&&failed!=null&&errorGuide==null)
