@@ -6,7 +6,7 @@ const {createCloudflareSync}=require('../cloudflare-sync');
 const A='vs-'+'a'.repeat(32),B='vs-'+'b'.repeat(32),key='attendance-payload-test-key-00000001';
 function fixture(role='student'){
  const operationId=createHash('sha256').update(JSON.stringify([A,role,'stable-generation-different-from-document','2026-11-02','entry'])).digest('hex');
- const request={action:'mobile_mark_attendance',projectId:A,role,personId:'Class_1_Roll_12',mode:'entry',sessionToken:'private-session-not-retained',linkToken:'private-link-not-retained',latitude:24,longitude:92,accuracy:3,clientCapturedAt:Date.parse('2026-11-02T04:30:00Z')};
+ const request={action:'mobile_mark_attendance',projectId:A,role,personId:'stable-generation-different-from-document',documentId:'Class_1_Roll_12',mode:'entry',sessionToken:'private-session-not-retained',linkToken:'private-link-not-retained',latitude:24,longitude:92,accuracy:3,clientCapturedAt:Date.parse('2026-11-02T04:30:00Z')};
  const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',createHash('sha256').update(key).digest(),iv),encrypted=Buffer.concat([cipher.update(JSON.stringify(request)),cipher.final(),cipher.getAuthTag()]);
  const row={operationId,schoolId:A,day:'2026-11-02',mode:'entry',state:'processing',payloadTransport:'cloudflare-v1',payload:{iv:iv.toString('base64'),body:encrypted.toString('base64')}};
  const edge=createCloudflareSync({url:'https://worker.invalid',key,schools:[A]});
@@ -45,6 +45,6 @@ test('Office Staff and Other Staff use the same metadata-only exact-owner receip
   const f=fixture(role),values=attendancePayloadFinishValues({...f,values:{state:'completed',completedAt:1234,attempts:1,nextAttemptAt:Number.MAX_SAFE_INTEGER}});
   assert.equal(values.attendanceOwnerReceipt.role,role);
   const purged={...f.row,...values,payload:undefined};
-  assert.equal(attendanceReceiptOwns({...f,row:purged,permit:{role,documentId:f.request.personId}}),true);
+  assert.equal(attendanceReceiptOwns({...f,row:purged,permit:{role,personId:f.request.personId,documentId:f.request.documentId}}),true);
  }
 });
