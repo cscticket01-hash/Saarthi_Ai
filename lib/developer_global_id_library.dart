@@ -12,6 +12,7 @@ import 'developer_global_id_mapping_tracker.dart';
 /// PR #461: verified published templates and shared demo previews.
 /// PR #462: school branding, cached preview and verified usage diagnostics.
 /// PR #463: optional personal email mapping.
+/// PR #464: per-field text case and single published editing canvas.
 class DeveloperGlobalIdLibrary extends StatefulWidget {
   const DeveloperGlobalIdLibrary({super.key});
   @override State<DeveloperGlobalIdLibrary> createState()=>_DeveloperGlobalIdLibraryState();
