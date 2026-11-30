@@ -368,4 +368,16 @@ void main() {
       ]);
     expect(months[0],closeTo(66.6667,0.01));
   });
+
+  test('only admin-approved half-day records contribute half attendance credit', () {
+    final approved=windowsMonthlyAttendance(records:[
+      {'date':'2026-01-01','role':'student','personId':'s1','checkIn':1,'shortScanInterval':true,'halfDayVerified':true,'halfDayDecision':'approved'},
+      {'date':'2026-01-01','role':'student','personId':'s2','checkIn':1},
+    ],calendar:[],role:'student',people:2,startYear:2026,rolloverMonth:1,today:DateTime(2026,1,1));
+    final rejected=windowsMonthlyAttendance(records:[
+      {'date':'2026-01-01','role':'student','personId':'s1','checkIn':1,'shortScanInterval':true,'halfDayVerified':true,'halfDayDecision':'rejected'},
+      {'date':'2026-01-01','role':'student','personId':'s2','checkIn':1},
+    ],calendar:[],role:'student',people:2,startYear:2026,rolloverMonth:1,today:DateTime(2026,1,1));
+    expect(approved[0],75);expect(rejected[0],100);
+  });
 }
