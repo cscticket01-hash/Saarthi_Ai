@@ -104,9 +104,12 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     bool current() => mounted && _sameProfile && generation == _loadGeneration;
     try {
       final db = FirebaseFirestore.instance;
-      final query = db.collection('attendance_records').where('role', isEqualTo: role);
-      final records = await (period == 'day'
-          ? query.where('date', isEqualTo: schoolDateKey(day)) : query).get();
+      final first = period == 'year' ? DateTime(day.year)
+          : period == 'month' ? DateTime(day.year,day.month) : day;
+      final next = period == 'year' ? DateTime(day.year+1)
+          : period == 'month' ? DateTime(day.year,day.month+1)
+          : DateTime(day.year,day.month,day.day+1);
+      final records = await db.readAttendanceRange(role,schoolDateKey(first),schoolDateKey(next));
       if (!current()) return;
       final calendar = await FirebaseFirestore.instance
           .collection('school_calendar')
@@ -164,9 +167,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           _leaveReady = leaveReady;
           _roster = roster;
           _rosterReady = todayView;
-          _records = records.docs
-              .map((d) => {'id': d.id, ...d.data()})
-              .where(
+          _records = records.where(
                 (d) => attendanceReportIncludes(d['date'], day, period, now) &&
                     d['role'] == role && d['_syncDeleted'] != true,
               )
