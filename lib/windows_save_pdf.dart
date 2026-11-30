@@ -7,9 +7,11 @@ class WindowsSavePdf {
   static Future<String?> save(Uint8List bytes, String filename, {
     Future<String?> Function(String)? choosePath,
     bool csv = false,
+    bool Function()? isCurrent,
   }) async {
     final path = await (choosePath ?? ((name) => _choosePath(name, csv: csv)))(filename);
     if (path == null) return null;
+    if (isCurrent != null && !isCurrent()) throw StateError('School changed. Export cancelled.');
     await File(path).writeAsBytes(bytes, flush: true);
     return path;
   }
