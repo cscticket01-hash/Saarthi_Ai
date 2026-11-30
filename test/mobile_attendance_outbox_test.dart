@@ -148,6 +148,19 @@ void main() {
     expect(restored.attendanceLockFor('entry'), contains('Locked'));
     expect(restored.attendanceLockFor('exit'), contains('Locked'));
   });
+  test('offline exit waits for the original local entry confirmation', () async {
+    const owner = 'attendance-order', day = '2026-10-19';
+    final entry = await store.save(owner, day, 'entry', 1000, gps);
+    final exit = await store.save(owner, day, 'exit', 2000, gps);
+    expect((await store.claim(owner, 3000, 'entry-upload'))?['id'], entry);
+    await store.finish(owner, entry, 'entry-upload', {'state': 'accepted', 'nextAt': 5000});
+    expect(await store.hasDue(owner, 4000), false);
+    expect(await store.claim(owner, 4000, 'early-exit'), isNull);
+    expect((await store.claim(owner, 5000, 'entry-receipt'))?['id'], entry);
+    await store.finish(owner, entry, 'entry-receipt', {'state': 'completed', 'completedAt': 5001});
+    expect((await store.claim(owner, 5002, 'exit-upload'))?['id'], exit);
+  });
+
   test('concurrent daily captures commit once without replacing original payload', () async {
     final results = await Future.wait([1000, 2000].map((at) async {
       try { await store.save('owner', '2026-10-19', 'entry', at, gps, oncePerDay: true); return true; }
