@@ -166,6 +166,14 @@ void main() {
     expect(attendanceWindowAllows(null, DateTime.now()), true);
     expect(attendanceDay(DateTime.parse('2026-10-19T18:30:00Z')), '2026-10-20');
   });
+  test('check-out is independent of entry time but honors the school toggle', () {
+    final afternoon = DateTime.parse('2026-10-19T09:00:00Z');
+    const enabled = {'enabled': true, 'startMinute': 480, 'endMinute': 600, 'checkoutEnabled': true};
+    expect(attendanceModeAllows(enabled, afternoon, 'entry'), false);
+    expect(attendanceModeAllows(enabled, afternoon, 'exit'), true);
+    expect(attendanceModeAllows({...enabled, 'checkoutEnabled': false}, afternoon, 'exit'), false);
+    expect(attendanceModeAllows(enabled, afternoon, 'unknown'), false);
+  });
   test('student requires schedule-capable school response and remote recorded state only locks its own day', () async {
     final day = attendanceDay(DateTime.now());
     final session = SchoolSession(attendanceStore: store, client: MockClient((_) async =>
