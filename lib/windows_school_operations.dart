@@ -253,7 +253,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     setState(() => _scheduleSaving = true);
     try {
       final db = FirebaseFirestore.instance;
-      final ref = db.collection('school_settings').doc('attendance_schedule');
+      final role = _role;
+      final roleLabel = role == 'teacher' ? 'Teacher' : 'Student';
+      final setting = role == 'teacher' ? 'teacher_attendance_schedule' : 'attendance_schedule';
+      final ref = db.collection('school_settings').doc(setting);
       final doc = await ref.get();
       if (!mounted || !sameSchool()) return;
       final data = doc.data() ?? {};
@@ -270,18 +273,18 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         StatefulBuilder(builder: (ctx, update) {
           WindowsAppearance.watch(ctx);
           return AlertDialog(
-            title: const Text('Student attendance schedule'),
+            title: Text('$roleLabel attendance schedule'),
             content: SizedBox(width: 380, child: Column(
               mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Only this school • Every day • India time (IST). Teachers can mark their own attendance once daily.'),
+                Text('Only this school • $roleLabel mobile app • Every day • India time (IST).'),
                 SwitchListTile(contentPadding: EdgeInsets.zero,
-                  title: const Text('Limit student attendance time'), value: enabled,
+                  title: Text('Limit $roleLabel attendance time'), value: enabled,
                   onChanged: (v) => update(() => enabled = v)),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Student check-out'),
-                  subtitle: Text(checkoutEnabled ? 'Check-in and check-out' : 'Check-in only in student app'),
+                  title: Text('$roleLabel check-out'),
+                  subtitle: Text(checkoutEnabled ? 'Check-in and check-out' : 'Check-in only in mobile app'),
                   value: checkoutEnabled,
                   onChanged: (v) => update(() => checkoutEnabled = v),
                 ),
@@ -309,7 +312,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           );
         }));
       if (save != true || !mounted || !sameSchool()) return;
-      if (!await _authorizeAttendanceSetting('school_settings/attendance_schedule')) return;
+      if (!await _authorizeAttendanceSetting('school_settings/$setting')) return;
       final batch = db.batch();
       batch.requireUnchanged(ref, doc.data());
       batch.set(ref, {
@@ -324,7 +327,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       await batch.commit();
       if (!mounted || !sameSchool()) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Schedule saved locally. Syncing to this school’s student app…')));
+        content: Text('Schedule saved locally. School sync pending…')));
       await WindowsConnectionCenter.refreshProfileAndSync();
     } catch (e) {
       if (mounted && sameSchool()) ScaffoldMessenger.of(context).showSnackBar(
