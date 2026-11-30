@@ -86,3 +86,17 @@ test('teacher schedule is independent from student schedule and retains checkout
  assert.equal(f.mobile({...request,clientCapturedAt:at}).success,true);
  assert.equal(f.mobile({...request,mode:'exit'}).success,false);
 });
+
+
+test('classification uses recorded entry policy and does not infer short day without exit',()=>{
+ const f=fixture();
+ f.write('school_settings','attendance_schedule',{enabled:true,startMinute:480,endMinute:600,checkoutEnabled:true,lateMinute:510,minimumFullDayMinutes:240});
+ const entry=f.mobile({...f.request,operationId:'c'.repeat(64),clientCapturedAt:Date.parse('2026-10-19T03:00:00Z')});
+ assert.equal(entry.success,true,JSON.stringify(entry));
+ assert.equal(entry.record.lateArrival,true);assert.equal(entry.record.shortScanInterval,undefined);
+ f.write('school_settings','attendance_schedule',{enabled:false,checkoutEnabled:true,minimumFullDayMinutes:60});
+ const exit=f.mobile({...f.request,mode:'exit',operationId:'d'.repeat(64),clientCapturedAt:Date.parse('2026-10-19T05:30:00Z')});
+ assert.equal(exit.success,true,JSON.stringify(exit));
+ assert.equal(exit.record.classificationPolicy.minimumFullDayMinutes,240);
+ assert.equal(exit.record.shortScanInterval,true);
+});
