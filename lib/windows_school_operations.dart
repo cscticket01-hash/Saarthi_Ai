@@ -1297,9 +1297,11 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                     ? '${schoolDateKey(attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(_syncStatus!['lastCloudAckMillis'] as int)))} ${_time(_syncStatus!['lastCloudAckMillis'])} IST'
                     : 'Not available for this school/device scope'}'),
                   Text('Cloudflare-owned Drive pending: ${_syncStatus!['scopeVerified']==true?_syncStatus!['cloudflareOwnedPendingDrive']??'Unavailable':'Unavailable'}'),
-                  if(_syncStatus!.containsKey('enabled'))
+                  if(_syncStatus!['enabled']==true)
                     Text(cloudTransferMessage(_syncStatus!)??'Cloudflare background queues clear; latest device ACK shown above.'),
-                  if(!(_syncStatus!.containsKey('enabled')))
+                  if(_syncStatus!['enabled']==false)
+                    const Text('Cloudflare live status is disabled for this school connection.'),
+                  if(!_syncStatus!.containsKey('enabled'))
                     const Text('Cloudflare server queue status is unavailable; local verified receipts remain separate.'),
                   for(final message in driveSaveMessages(_syncStatus!).take(3))
                     Text(message),
