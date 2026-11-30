@@ -1,4 +1,6 @@
 import 'windows_support_history.dart';
+import 'cloud_transfer_status.dart';
+import 'windows_sync_engine.dart';
 import 'attendance_schedule.dart';
 import 'windows_attendance_report.dart';
 import 'windows_staff_payroll.dart' show StaffPayroll;
@@ -65,6 +67,9 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   bool _studentLeaveReady = false;
   bool _absenceSaving = false, _correctionSaving = false;
   List<Map<String,dynamic>> _studentLeaveRequests = [];
+  Map<String,dynamic>? _syncStatus;
+  bool _syncStatusLoading = false;
+  String? _syncStatusError;
   List<Map<String, dynamic>> _roster = [];
   bool _rosterReady = false;
   bool _leaveReady = false;
@@ -267,6 +272,35 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           ]))),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))],
     ));
+  }
+
+  Future<void> _refreshSyncStatus() async {
+    if(_syncStatusLoading||!_sameProfile)return;
+    final profile=_profileId;
+    final school=FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']?.toString()??'';
+    setState(()=>_syncStatusLoading=true);
+    try{
+      final engine=WindowsSyncEngine.instance;
+      final transfer=await engine.refreshTransferStatus();
+      await engine.refreshDetails();
+      if(!mounted||!_sameProfile||FirebaseFirestore.instance.activeProfileId!=profile)return;
+      final scoped=school.isNotEmpty&&engine.activeProfileId==profile&&engine.activeSchoolSyncId==school;
+      final local=scoped?Map<String,dynamic>.from(engine.details.value):<String,dynamic>{};
+      setState((){
+        _syncStatus={
+          if(transfer!=null)...transfer,
+          'scopeVerified':scoped,'statusSchoolId':school,'statusProfileId':profile,
+          'lastCloudAckMillis':local['lastCloudAckMillis']??0,
+          'cloudflareOwnedPendingDrive':local['cloudflareOwnedPendingDrive'],
+          'driveSaveHistory':transfer?['driveSaveHistory']??const [],
+        };
+        _syncStatusError=null;
+      });
+    }catch(e){
+      if(mounted&&_sameProfile)setState(()=>_syncStatusError=e.toString().replaceFirst('Bad state: ',''));
+    }finally{
+      if(mounted)setState(()=>_syncStatusLoading=false);
+    }
   }
 
   Future<void> _reviewHalfDay(Map<String,dynamic> row,String decision) async {
@@ -1247,6 +1281,39 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               ))),
             const SizedBox(height: 12),
             const Text('Sync details: open the Sync Engine page for verified Cloudflare ACK and Google Drive delivery status.'),
+            Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
+              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Row(children:[
+                  const Expanded(child:Text('School sync status',style:TextStyle(fontWeight:FontWeight.bold))),
+                  TextButton.icon(onPressed:_syncStatusLoading?null:_refreshSyncStatus,
+                    icon:_syncStatusLoading?const SizedBox(width:14,height:14,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.refresh),
+                    label:const Text('Refresh')),
+                ]),
+                if(_syncStatus==null&&!_syncStatusLoading)
+                  const Text('Refresh to read the latest verified Cloudflare ACK and Google Drive delivery status.'),
+                if(_syncStatusError!=null)Text('Status refresh failed: $_syncStatusError'),
+                if(_syncStatus!=null)...[
+                  Text('Last verified Cloudflare ACK: ${_syncStatus!['scopeVerified']==true&&_syncStatus!['lastCloudAckMillis'] is int&&(_syncStatus!['lastCloudAckMillis'] as int)>0
+                    ? DateTime.fromMillisecondsSinceEpoch(_syncStatus!['lastCloudAckMillis'] as int).toLocal().toString().substring(0,16)
+                    : 'Not available for this school/device scope'}'),
+                  Text('Cloudflare-owned Drive pending: ${_syncStatus!['scopeVerified']==true?_syncStatus!['cloudflareOwnedPendingDrive']??'Unavailable':'Unavailable'}'),
+                  if(_syncStatus!.containsKey('enabled'))
+                    Text(cloudTransferMessage(_syncStatus!)??'Cloudflare server queue status returned.'),
+                  if(!(_syncStatus!.containsKey('enabled')))
+                    const Text('Cloudflare server queue status is unavailable; local verified receipts remain separate.'),
+                  for(final message in driveSaveMessages(_syncStatus!).take(3))
+                    Text(message),
+                  if(measuredDriveProgress(_syncStatus!) case final progress?)
+                    if(progress['state']=='uploading'&&progress['progress'] is num)...[
+                      Text('Google Drive upload: ${(progress['progress'] as num).toStringAsFixed(0)}%'),
+                      LinearProgressIndicator(value:((progress['progress'] as num).toDouble()/100).clamp(0,1)),
+                    ]else if(progress['state']=='verifying')
+                      const Text('Google Drive: verifying stored bytes and receipt…')
+                    else if(progress['state']=='completed')
+                      const Text('Google Drive: latest recorded delivery is complete; check history for its receipt.'),
+                ],
+              ],
+            ))),
             const Text('Mobile attendance • local school records • India time (IST)'),
             const Text('Missing records do not confirm absence.'),
             const SizedBox(height: 10),
