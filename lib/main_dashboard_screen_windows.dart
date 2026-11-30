@@ -278,6 +278,7 @@ const String _windowsFeesCollectionLock = 'fees_collection';
 const String _windowsSchoolExpensesLock = 'school_expenses';
 const String _windowsAttendanceLock = 'attendance';
 const String _windowsExamCenterLock = 'exam_center';
+const String _windowsDeviceManagementLock = 'device_management';
 
 class _WindowsSectionLockDefinition {
   const _WindowsSectionLockDefinition({
@@ -330,6 +331,13 @@ List<_WindowsSectionLockDefinition> get _windowsSectionLockDefinitions => [
     subtitle: 'Exams, marks, results aur report cards ko protect karein.',
     icon: Icons.assignment_turned_in_rounded,
     color: WindowsAppearance.foreground(Colors.orangeAccent),
+  ),
+  _WindowsSectionLockDefinition(
+    key: _windowsDeviceManagementLock,
+    title: 'Device Management',
+    subtitle: 'Authorized PCs aur device management ko protect karein.',
+    icon: Icons.desktop_windows_outlined,
+    color: WindowsAppearance.foreground(Color(0xFF69C2FF)),
   ),
 ];
 
@@ -466,6 +474,50 @@ class WindowsSectionLocks {
     if(password.length<8||password.length>128||password.trim()!=password)
       throw const FormatException(
         'New section password must contain 8–128 characters without surrounding spaces.');
+  }
+}
+
+/// Optional, per-PC section lock, reached only after the independent Admin
+/// Panel gate. Failure to read the lock must never reveal the directory.
+class WindowsDeviceManagementSectionGate extends StatefulWidget {
+  const WindowsDeviceManagementSectionGate({super.key,required this.child});
+  final Widget child;
+  @override State<WindowsDeviceManagementSectionGate> createState()=>_WindowsDeviceManagementSectionGateState();
+}
+class _WindowsDeviceManagementSectionGateState extends State<WindowsDeviceManagementSectionGate>{
+  bool _opened=false,_checking=true;
+  String? _error;
+  @override void initState(){
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)_check();});
+  }
+  Future<void> _check()async{
+    if(!mounted)return;
+    final db=FirebaseFirestore.instance,profile=db.activeProfileId;
+    final school=db.activeProfileIdentity['schoolSyncId'];
+    setState((){_checking=true;_opened=false;_error=null;});
+    try{
+      // Never allow the optional section password to replace Admin access.
+      if(!await WindowsAdminSecurity.hasPanelSession())throw StateError('Admin session expired. Reopen Admin Panel.');
+      if(!mounted)return;
+      final allowed=await _requireWindowsSectionPassword(context,_windowsDeviceManagementLock,'Device Management');
+      if(!mounted)return;
+      if(db.activeProfileId!=profile||db.activeProfileIdentity['schoolSyncId']!=school||
+          !await WindowsAdminSecurity.hasPanelSession())throw StateError('Admin or school session changed. Reopen Admin Panel.');
+      if(mounted)setState(()=>_opened=allowed);
+    }catch(_){
+      if(mounted)setState(()=>_error='Device Management access could not be verified. Reopen Admin Panel or retry.');
+    }finally{if(mounted)setState(()=>_checking=false);}
+  }
+  @override Widget build(BuildContext context){
+    if(_opened)return widget.child;
+    return Scaffold(appBar:AppBar(title:const Text('Device Management')),
+      body:Center(child:_checking?const CircularProgressIndicator():Column(
+        mainAxisSize:MainAxisSize.min,children:[
+          Text(_error??'Device Management is locked.'),
+          const SizedBox(height:12),
+          FilledButton(onPressed:_check,child:const Text('Unlock')),
+        ])));
   }
 }
 
@@ -880,11 +932,7 @@ class _WindowsLicenseSettingsPanelState
             ),
           ),
           ],
-          const SizedBox(height: 10),
-          Text(
-            'Keys are verified by the developer platform and bound to this school.',
-            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.orangeAccent), fontSize: 10.5),
-          ),
+ 
         ],
       ),
     );
@@ -9372,15 +9420,7 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
                                       fontWeight: FontWeight.w900,
                                     ),
                                   ),
-                                  SizedBox(height: 4),
-                                  Text(
-                                    'Details and images save on this PC immediately. Background sync sends them to this school’s connected Drive.',
-                                    style: TextStyle(fontFamily: 'Segoe UI', 
-                                      color: WindowsAppearance.foreground(Colors.white54),
-                                      fontSize: 11,
-                                      height: 1.4,
-                                    ),
-                                  ),
+ 
                                 ],
                               ),
                             ),
@@ -20171,9 +20211,8 @@ class _AdvancedStudentUidSettingsPanelState
               'STF-SCHOOL4-NAME4-000001  •  Office & Other Staff (shared counter)',
               style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white70), fontSize: 11),
             ),
-            Text(
+            if(_universalStatusLoading||_universalStatus!=null)Text(
               _universalStatusLoading ? 'Checking Cloudflare UID authority…'
-                : _universalStatus == null ? 'Cloudflare UID authority not verified. Existing TEST values remain unchanged.'
                 : _universalStatus!['state']=='test_ready'
                   ? 'Isolated UID TEST authority ready. Production activation remains gated.'
                   : _universalStatus!['state']=='recovery_required'
@@ -23091,12 +23130,7 @@ class _ExamCenterScreenState extends State<ExamCenterScreen> {
               if (_error != null) Padding(
                 padding:const EdgeInsets.only(bottom:8),
                 child:Text(_error!,style:const TextStyle(color:Colors.orangeAccent))),
-              Row(children:[
-                Expanded(child:Text(
-                  'Exam records save on this PC. Cloudflare sync runs automatically; PDF is created only on Download.',
-                  maxLines:1,overflow:TextOverflow.ellipsis,
-                  style:TextStyle(fontSize:11.5,
-                      color:WindowsAppearance.foreground(Colors.white70)))),
+              if(classes.isNotEmpty)Row(mainAxisAlignment:MainAxisAlignment.end,children:[
                 if(classes.isNotEmpty) ...[
                   const SizedBox(width:8),
                   DropdownButton<String>(

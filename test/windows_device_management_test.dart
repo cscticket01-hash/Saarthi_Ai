@@ -122,6 +122,9 @@ void main() {
     expect(find.text('This PC'),findsOneWidget);
     expect(find.text('Remove'),findsOneWidget);
     expect(find.text('Connectivity'),findsOneWidget);
+    expect(find.text('Network Radar'),findsNothing);
+    expect(tester.widget<Text>(find.text('Accounts PC')).style!.color,const Color(0xff9caac0));
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton,'Remove')).onPressed,isNotNull);
     expect(find.descendant(of: find.byKey(const ValueKey('device-directory-panel')), matching: find.text('Wi-Fi')),findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('device-directory-panel')), matching: find.text('LAN')),findsNothing,
       reason:'An offline PC must not show its stale LAN adapter');
@@ -277,7 +280,8 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('device-directory-panel')), matching: find.text('School Office PC')),findsOneWidget);
     expect(find.text('Recently active'),findsOneWidget);
     expect(tester.widget<TextButton>(find.widgetWithText(TextButton,'Remove')).onPressed,isNull);
-    expect(find.textContaining('Device enrollment is active'),findsOneWidget);
+    expect(find.textContaining('Device enrollment is active'),findsNothing);
+    expect(find.byTooltip('Removal unavailable until verified device-access setup is completed.'),findsOneWidget);
     expect(actions,['managed/device/list']);
     await close(tester);
   });

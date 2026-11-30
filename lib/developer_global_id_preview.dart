@@ -105,14 +105,16 @@ class DeveloperGlobalIdPreview {
   static Future<Uint8List> generateFromManifest(IdCardManifest m,
       Map<String,Uint8List> backgrounds,String kind,
       {bool validateQuality=false,bool allowTextTruncation=false,
-       Map<String,Uint8List>? previewImages,Map<String,dynamic>? previewData}) async {
+       Map<String,Uint8List>? previewImages,Map<String,dynamic>? previewData,
+       bool gallerySignatureAlignment=false}) async {
     if(validateQuality){
       if(!allowTextTruncation&&m.regions.any((r)=>r.kind=='text'&&r.overflow!='error'))throw const FormatException('All text fields must use full readable content, without ellipsis.');
       await IdCardEngine.render(m,qualityData(kind),images:demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true,
       demoStudentId:kind=='studentId'?studentId:null);
     }
     final pdf=await IdCardEngine.render(m,previewData??demoData(kind),images:previewImages??demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true,
-      demoStudentId:kind=='studentId'?studentId:null);
+      demoStudentId:kind=='studentId'?studentId:null,
+      gallerySignatureAlignment:gallerySignatureAlignment);
     Uint8List? result;
     await for(final page in Printing.raster(pdf,dpi:300).timeout(const Duration(seconds:45))){
       if(result!=null)throw const FormatException('Unexpected extra demo print page.');

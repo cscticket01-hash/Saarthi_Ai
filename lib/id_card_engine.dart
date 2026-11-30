@@ -248,6 +248,7 @@ class IdCardEngine {
     pw.Font? font,
     int printMediaStage = 0,
     String? demoStudentId,
+    bool gallerySignatureAlignment = false,
   }) async {
     if (template.id == IdCardIdentity.greenBlueId && printMediaStage == 2 &&
         (backgrounds['front'] == null ||
@@ -313,13 +314,14 @@ class IdCardEngine {
       IdCardIdentity.isGlobalId(template.id)&&template.regions.any((r)=>r.kind=='text'&&r.bold)
         ? pw.Font.ttf(await rootBundle.load('assets/id_card_bold.ttf')):null,
       printMediaStage,
+      gallerySignatureAlignment,
     );
   }
 
   static Future<pw.Font> loadFont() async =>
       pw.Font.ttf(await rootBundle.load('assets/id_card_regular.ttf'));
 
-  static Future<Uint8List> render(IdCardManifest template, Map<String,dynamic> data, {Map<String,Uint8List> images=const {},String qr='',Map<String,Uint8List> backgrounds=const {},bool frontOnly=false,bool printOnly=false,String? demoStudentId}) => _render(template,data,images:images,qr:qr,backgrounds:backgrounds,frontOnly:frontOnly,printOnly:printOnly,demoStudentId:demoStudentId);
+  static Future<Uint8List> render(IdCardManifest template, Map<String,dynamic> data, {Map<String,Uint8List> images=const {},String qr='',Map<String,Uint8List> backgrounds=const {},bool frontOnly=false,bool printOnly=false,String? demoStudentId,bool gallerySignatureAlignment=false}) => _render(template,data,images:images,qr:qr,backgrounds:backgrounds,frontOnly:frontOnly,printOnly:printOnly,demoStudentId:demoStudentId,gallerySignatureAlignment:gallerySignatureAlignment);
 
   /// Explicit user-local download only; never enters the 85 KiB cloud outbox.
   static Future<Uint8List> renderLocalDownload(IdCardManifest template, Map<String,dynamic> data, {
@@ -338,6 +340,7 @@ class IdCardEngine {
     bool frontOnly = false,
     bool printOnly = false,
     String? demoStudentId,
+    bool gallerySignatureAlignment = false,
   }) async {
     // Embed school-owned source backgrounds at their actual CR80 print size.
     // This is bitmap-only optimization; the original image assets, vector
@@ -362,6 +365,7 @@ class IdCardEngine {
       font: useCompactVectorFont ? pw.Font.helvetica() : null,
       printMediaStage: fullResolution ? 2 : compactBitmapAssets ? 1 : 0,
       demoStudentId: demoStudentId,
+      gallerySignatureAlignment: gallerySignatureAlignment,
     );
     final pdf = pw.Document(theme: pw.ThemeData.withFont(base: prepared.font));
     final width = template.printWidth * PdfPageFormat.mm;
@@ -433,6 +437,7 @@ class PreparedIdCard {
     this.font,
     this.boldFont,
     this.printMediaStage,
+    this.gallerySignatureAlignment,
   );
   final IdCardManifest template;
   final Map<String, dynamic> data;
@@ -445,6 +450,7 @@ class PreparedIdCard {
   final pw.Font font;
   final pw.Font? boldFont;
   final int printMediaStage;
+  final bool gallerySignatureAlignment;
   pw.Widget _regionGeometry(IdCardRegion r, pw.Widget child) {
     if (r.shape == 'oval') return pw.ClipOval(child: child);
     if (r.rotation == -90) {
@@ -493,6 +499,7 @@ class PreparedIdCard {
                                 printDpi: printMediaStage == 2 ? 600 : printMediaStage == 0 ? 300 : 280,
                                 jpegQuality: printMediaStage == 0 ? 88 : 84,
                                 lossless: printMediaStage == 2,
+                                matchNativeContain: gallerySignatureAlignment&&r.key=='signature',
                               )
                       : r.kind == 'qr'
                       ? qr.isEmpty

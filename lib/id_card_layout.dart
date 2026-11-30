@@ -299,6 +299,28 @@ class IdCardLayout {
       frame.convert(numChannels: 3), quality: jpegQuality));
   }
 
+  /// Preview-only transparent backing matches Flutter Image.memory's
+  /// BoxFit.contain + Alignment(focusX*2-1, focusY*2-1). Full slot aspect
+  /// prevents the PDF widget from centering a shorter signature differently.
+  static Uint8List gallerySignatureImage(Uint8List bytes,{
+    required double aspect,required double focusX,required double focusY,
+  }){
+    final normalized=prepareImage(bytes,aspect:aspect,focusX:focusX,focusY:focusY);
+    final source=img.decodePng(normalized);
+    if(source==null)throw const FormatException('Invalid signature artwork.');
+    final width=(aspect>=1?1200:1200*aspect).round().clamp(1,1200).toInt();
+    final height=(aspect>=1?1200/aspect:1200).round().clamp(1,1200).toInt();
+    final scale=math.min(width/source.width,height/source.height);
+    final w=(source.width*scale).round().clamp(1,width).toInt();
+    final h=(source.height*scale).round().clamp(1,height).toInt();
+    final fitted=img.copyResize(source,width:w,height:h,interpolation:img.Interpolation.linear);
+    final canvas=img.Image(width:width,height:height,numChannels:4);
+    img.fill(canvas,color:img.ColorRgba8(0,0,0,0));
+    img.compositeImage(canvas,fitted,dstX:((width-w)*focusX).round(),
+      dstY:((height-h)*focusY).round());
+    return Uint8List.fromList(img.encodePng(canvas));
+  }
+
   static pw.Widget image(
     Uint8List bytes, {
     bool cover = false,
@@ -308,6 +330,7 @@ class IdCardLayout {
     int jpegQuality = 88,
     Map<String, pw.MemoryImage>? imageCache,
     bool lossless = false,
+    bool matchNativeContain = false,
   }) =>
       pw.LayoutBuilder(
         builder: (_, bounds) {
@@ -326,7 +349,11 @@ class IdCardLayout {
           final printPixels = (math.max(bounds.maxWidth, bounds.maxHeight) *
                   2.1 * printDpi / 300).ceil()
               .clamp(printDpi < 300 ? 72 : 96, 480).toInt();
-          final prepared = lossless
+          final nativeSignature=matchNativeContain&&!cover;
+          final prepared = nativeSignature
+            ? gallerySignatureImage(bytes,aspect:bounds.maxWidth/bounds.maxHeight,
+                focusX:focusX,focusY:focusY)
+            : lossless
             ? prepareImage(bytes, aspect: bounds.maxWidth / bounds.maxHeight,
                 cover: cover, focusX: focusX, focusY: focusY)
             : preparePdfImage(
@@ -346,7 +373,10 @@ class IdCardLayout {
               : imageCache.putIfAbsent(sha256.convert(prepared).toString(),
                   () => pw.MemoryImage(prepared));
           return pw.ClipRect(
-            child: pw.Image(provider, fit: pw.BoxFit.contain),
+            child: nativeSignature
+              ? pw.SizedBox(width:bounds.maxWidth,height:bounds.maxHeight,
+                  child:pw.Image(provider,fit:pw.BoxFit.fill))
+              : pw.Image(provider, fit: pw.BoxFit.contain),
           );
         },
       );

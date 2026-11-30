@@ -249,8 +249,9 @@ class WindowsAdminSecurity {
 /// A real independent gate AFTER the Windows App Lock. No local bypass in
 /// managed schools, and no admin credential is written to Windows storage.
 class WindowsAdminSecurityGate extends StatefulWidget {
-  const WindowsAdminSecurityGate({super.key, required this.child});
+  const WindowsAdminSecurityGate({super.key, required this.child,this.requireConfigured=false});
   final Widget child;
+  final bool requireConfigured;
   @override
   State<WindowsAdminSecurityGate> createState() => _WindowsAdminSecurityGateState();
 }
@@ -259,6 +260,7 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
   final _schoolPassword = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
+  final _passwordFocus=FocusNode();
   bool _loading = true, _busy = false, _configured = false;
   bool _opened = false, _legacy = false, _recover = false;
   String? _error;
@@ -286,7 +288,7 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
           return;
         }
         final configured=await WindowsAdminSecurity.configured();
-        if(mounted)setState(() { _legacy=true;_configured=configured;_opened=!configured;_loading=false; });
+        if(mounted)setState(() { _legacy=true;_configured=configured;_opened=!configured&&!widget.requireConfigured;_loading=false; });
         return;
       }
       if(await WindowsAdminSecurity.hasPanelSession()) {
@@ -337,7 +339,12 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
       _schoolPassword.clear();
       if(mounted) setState(() { _configured=true; _recover=false; _opened=true; _busy=false; });
     } catch (e) {
-      if(mounted) setState(() { _busy=false; _error=e.toString(); });
+      if(mounted){
+        setState(() { _busy=false; _error=e.toString(); });
+        WidgetsBinding.instance.addPostFrameCallback((_){
+          if(mounted&&!_opened&&!_busy)_passwordFocus.requestFocus();
+        });
+      }
     }
   }
 
@@ -347,6 +354,7 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
     _schoolPassword.dispose();
     _password.dispose();
     _confirm.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -389,7 +397,8 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
                         prefixIcon:Icon(Icons.verified_user_outlined))),
                     const SizedBox(height:12),
                   ],
-                  TextField(controller:_password,obscureText:true,enabled:!_busy,
+                  TextField(controller:_password,focusNode:_passwordFocus,
+                    autofocus:!_recover,obscureText:true,enabled:!_busy,
                     onSubmitted:(_) => _submit(),
                     decoration:InputDecoration(
                       labelText:_configured && !_recover ? 'Admin Password' : 'New Admin Password',

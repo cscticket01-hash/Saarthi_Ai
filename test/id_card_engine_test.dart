@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/id_card_manifest.dart';
 import '../lib/id_card_engine.dart';
+import '../lib/id_card_layout.dart';
 import '../lib/id_card_catalog.dart';
 import '../lib/id_card_identity.dart';
 import '../lib/developer_global_id_preview.dart';
@@ -18,6 +19,21 @@ import 'package:image/image.dart' as img;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('Windows gallery signature fits and aligns within the mapped slot without changing source',(){
+    final source=img.Image(width:40,height:40,numChannels:4);
+    img.fill(source,color:img.ColorRgba8(20,30,90,255));
+    final bytes=img.encodePng(source);
+    final right=img.decodePng(IdCardLayout.gallerySignatureImage(bytes,
+      aspect:3,focusX:1,focusY:.5))!;
+    final left=img.decodePng(IdCardLayout.gallerySignatureImage(bytes,
+      aspect:3,focusX:0,focusY:.5))!;
+    expect(right.width/right.height,3);
+    expect(right.getPixel(10,200).a,0);
+    expect(right.getPixel(1190,200).a,255);
+    expect(left.getPixel(10,200).a,255);
+    expect(left.getPixel(1190,200).a,0);
+    expect(img.decodePng(bytes)!.width,40);
+  });
   Map<String, dynamic> manifest() => Map<String, dynamic>.from(
     jsonDecode(File('assets/school_id_manifest_v1.json').readAsStringSync()),
   );
