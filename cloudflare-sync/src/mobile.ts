@@ -8,7 +8,7 @@ export async function mobileRequest(request:Request,env:Env):Promise<unknown>{
  demand(await crypto.subtle.verify('HMAC',key,new Uint8Array(sig.match(/../g)!.map(x=>parseInt(x,16))),new TextEncoder().encode(value)),'Refresh attendance approval',409);
  const p=JSON.parse(atob(value.replace(/-/g,'+').replace(/_/g,'/'))) as Policy;
  const b=body.request;
- demand(p.schoolId===body.schoolId&&p.expiresAt>Date.now()&&p.sessionHash===await digest(String(b.sessionToken||''))&&p.role===b.role&&p.personId===b.personId&&p.documentId===b.documentId&&p.qrHash===await digest(p.role+'/'+b.documentId+'/'+b.linkToken),'Refresh attendance approval',409);
+ demand(p.schoolId===body.schoolId&&p.expiresAt>Date.now()&&p.sessionHash===await digest(String(b.sessionToken||''))&&p.role===b.role&&p.personId===b.personId&&p.documentId===(b.documentId||b.personId)&&p.qrHash===await digest(p.role+'/'+(b.documentId||b.personId)+'/'+b.linkToken),'Refresh attendance approval',409);
  const school=p.schoolId,action=String(b.action||'');
  if(action==='mobile_notice'||action==='mobile_notice_list'){
   const snapshot=await env.LANES.getByName(school+'/notices').command(school,'notices',{command:'snapshot'}) as {initialized:boolean;records:Record<string,Record<string,unknown>>;revision:string};
