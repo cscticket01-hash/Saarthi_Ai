@@ -116,7 +116,7 @@ void main() {
     try {
       final root = fixture('retained.jpg');
       final a = root['profiles']['A']['collections'] as Map;
-      final b = root['profiles']['B']['collections'] as Map;
+      final b = (root['profiles']['B']['collections'] as Map).cast<String,dynamic>();
       Map<String,dynamic> row(String date,String role,String school) =>
         {'date':date,'role':role,'schoolId':school,'checkIn':1};
       a['attendance_records'] = {
