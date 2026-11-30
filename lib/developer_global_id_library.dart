@@ -28,6 +28,7 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
   Map<String,int> _usageCounts={};
   bool _usageLoading=false,_usageComplete=false;
   bool _usageRefreshPending=false;
+  String _usageDetail='';
   static const _pageSize=10;
   String? message;
   String storageReason='not_configured';
@@ -36,9 +37,10 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
   Future<void> _loadUsage() async {
     if(!mounted)return;
     if(_usageLoading){_usageRefreshPending=true;return;}
-    setState((){_usageLoading=true;_usageComplete=false;_usageCounts={};});
+    setState((){_usageLoading=true;_usageComplete=false;_usageCounts={};_usageDetail='';});
     final counts=<String,int>{};
-    int unverified=0;
+    int unverified=0,verified=0;
+    final reasons=<String>{};
     String? cursor;
     try{
       do{
@@ -56,16 +58,22 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
             throw StateError('Invalid usage count');
           counts[key]=(counts[key]??0)+value;
         }
-        unverified+=unknown;
+        unverified+=unknown;verified+=checked;
+        final details=page['reasons'];
+        if(details is Map)reasons.addAll(details.keys.whereType<String>());
         final next=page['nextCursor'];
         if(next!=null&&(next is! String||next.isEmpty||next.length>200||next.contains('/')||
             (cursor!=null&&next.compareTo(cursor)<=0)))throw StateError('Invalid usage cursor');
         cursor=next as String?;
         setState(()=>_usageCounts=Map.of(counts));
       }while(cursor!=null);
-      if(mounted)setState(()=>_usageComplete=unverified==0);
+      if(mounted)setState((){
+        _usageComplete=unverified==0;
+        _usageDetail='$verified schools verified; $unverified unavailable'
+          +(reasons.isEmpty?'':' (${reasons.join(', ')})');
+      });
     }catch(_){
-      // Failed/unverified reads never become a fabricated exact zero.
+      if(mounted)setState(()=>_usageDetail='Count request failed. Refresh library to retry.');
     }finally{
       if(mounted){
         setState(()=>_usageLoading=false);
@@ -82,7 +90,7 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
     return Tooltip(
       message:_usageLoading?'Checking saved school selections…':_usageComplete
         ?'Verified school selections at last refresh'
-        :'Some school selections could not be verified. This is not an exact total.',
+        :(_usageDetail.isEmpty?'Some school selections could not be verified.':_usageDetail),
       child:Text(label,style:Theme.of(context).textTheme.labelSmall),
     );
   }

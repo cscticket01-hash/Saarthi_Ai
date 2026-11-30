@@ -83,10 +83,16 @@ class IdCardCatalogEntry {
 class IdCardCatalog {
   static Future<List<IdCardCatalogEntry>>? _loaded;
   static bool isGlobalId(String id)=>IdCardIdentity.isGlobalId(id);
-  static Future<List<IdCardCatalogEntry>> load() async {
+  static Future<List<IdCardCatalogEntry>> load({bool preferCached=false}) async {
     final builtIn=await (_loaded ??= _load());
-    final remote=await _GlobalIdCatalog.read();
+    final remote=await _GlobalIdCatalog.read(preferCached:preferCached);
     return [...builtIn,...remote];
+  }
+  // Gallery-only raster cache; never changes export authorization.
+  static Future<Uint8List> galleryPreview(IdCardCatalogEntry entry,String brandingKey,
+      Future<Uint8List> Function() render,{required bool Function() current}) async {
+    if(entry is! _GlobalIdCatalogEntry) return render();
+    return entry.galleryPreview(brandingKey,render,current:current);
   }
   /// Recheck authorization immediately before explicit global export.
   /// No offline premium unlock is provided by this initial implementation.
@@ -148,7 +154,7 @@ class _GlobalIdCatalog {
       return GlobalIdCardOfflinePolicy.valid(value,school:school,uid:uid,nowMs:DateTime.now().millisecondsSinceEpoch)?value:null;
     }catch(_){return null;}
   }
-  static Future<List<_GlobalIdCatalogEntry>> read() async {
+  static Future<List<_GlobalIdCatalogEntry>> read({bool preferCached=false}) async {
     if(kIsWeb||defaultTargetPlatform!=TargetPlatform.windows)return [];
     final db=FirebaseFirestore.instance;
     final origin=db.activeProfileId;
@@ -163,6 +169,23 @@ class _GlobalIdCatalog {
     if(_scope!=scope){_scope=scope;_checked=null;_expiresAt=0;_entries=[];_inFlight=null;}
     final previous=_checked,now=DateTime.now();
     if(previous!=null&&!now.isBefore(previous)&&now.difference(previous)<const Duration(seconds:60)&&now.millisecondsSinceEpoch<_expiresAt)return current()?_entries:[];
+    if(preferCached){
+      final cached=await offline(scope,school,uid);
+      if(!current()||_scope!=scope)return [];
+      if(cached!=null){
+        final entries=<_GlobalIdCatalogEntry>[];
+        for(final value in cached['templates'] as List){
+          final row=Map<String,dynamic>.from(value as Map);
+          if(!GlobalIdCardOfflinePolicy.freeRow(row))continue;
+          final entry=_GlobalIdCatalogEntry(row,origin,school,uid,endpoint,scope);
+          final old=_entries.where((e)=>e.id==entry.id&&e.packageHash==entry.packageHash&&e.name==entry.name);
+          entries.add(old.isEmpty?entry:old.first);
+        }
+        entries.sort((a,b)=>a.name.compareTo(b.name));
+        _entries=entries;_expiresAt=cached['expiresAt'] as int;
+        return entries;
+      }
+    }
     final existing=_inFlight;
     if(existing!=null){final value=await existing;return current()&&_scope==scope?value:[];}
     final future=()async{
@@ -253,6 +276,43 @@ class _GlobalIdCatalogEntry extends IdCardCatalogEntry {
     await folder.create(recursive:true);
     _guard();
     return File('${folder.path}${Platform.pathSeparator}$id-$version-$packageHash.json');
+  }
+  Future<Uint8List> galleryPreview(String brandingKey,Future<Uint8List> Function() render,
+      {required bool Function() current}) async {
+    await _accountGuard();
+    final lease=await _GlobalIdCatalog.offline(scope,school,uid);
+    if(lease==null||!GlobalIdCardOfflinePolicy.contains(lease,id:id,version:version,hash:packageHash)){
+      await authorize();
+    }
+    _guard();
+    if(!current())throw StateError('Preview scope changed');
+    File? file;
+    try{
+      final package=await _cacheFile();
+      final key=sha256.convert(utf8.encode('preview-v2:'+brandingKey)).toString();
+      file=File('${package.path}.$key.png');
+      if(await file.exists()&&await file.length()<=8*1024*1024){
+        final bytes=await file.readAsBytes();
+        SchoolImageInput.validate(bytes);
+        _guard();
+        if(current())return bytes;
+      }
+    }catch(_){/* Invalid cache is never a successful preview. */}
+    if(!current())throw StateError('Preview scope changed');
+    final bytes=await render();
+    _guard();
+    if(!current())throw StateError('Preview scope changed');
+    if(file!=null&&bytes.length<=8*1024*1024){
+      File? tmp;
+      try{
+        tmp=File('${file.path}.tmp');
+        await tmp.writeAsBytes(bytes,flush:true);
+        _guard();
+        if(current())await tmp.rename(file.path);
+      }catch(_){/* Preview remains usable if local cache is unavailable. */}
+      finally{try{if(tmp!=null&&await tmp.exists())await tmp.delete();}catch(_){}}
+    }
+    return bytes;
   }
   ({IdCardManifest manifest,Map<String,Uint8List> backgrounds}) _decodePackage(Uint8List bytes){
     if(bytes.length>8*1024*1024||sha256.convert(bytes).toString()!=packageHash)throw const FormatException('Global package checksum mismatch');

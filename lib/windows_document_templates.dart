@@ -1435,6 +1435,10 @@ class _SchoolDocumentTemplatesScreenState
   final _globalPreviewQueues=<IdCardCatalogEntry,WindowsTemplateThumbnailQueue>{};
   String? _selectingGlobalId;
   String? _globalPreviewScope;
+  Map<String,dynamic> _galleryBranding={};
+  String _galleryBrandingKey='';
+  StreamSubscription? _brandingChanges;
+  bool _catalogRefreshing=false;
   String? _thumbnailCatalogSignature;
   StreamSubscription? _templateChanges;
   bool _deletingTemplate=false;
@@ -1492,15 +1496,35 @@ class _SchoolDocumentTemplatesScreenState
     final db=FirebaseFirestore.instance,profile=db.activeProfileId;
     final school=db.activeProfileIdentity['schoolSyncId'];
     final queue=_globalPreviewQueues.putIfAbsent(entry,()=>WindowsTemplateThumbnailQueue());
-    return queue.request('demo',(current)async{
+    final branding=Map<String,dynamic>.of(_galleryBranding),brandingKey=_galleryBrandingKey;
+    return queue.request(brandingKey,(current)async{
       if(!current())return null;
-      await IdCardCatalog.requireGlobalAccess(entry.id);
-      final manifest=await entry.manifest();
-      final backgrounds=await entry.backgrounds();
+      // Load the school's own assets only. Absent assets are not replaced
+      // by the website's fictional branding. Use existing private image cache.
+      final sources={for(final e in {'logo':'logo','seal':'seal','signature':'principalSignature'}.entries)
+        e.key:idCardBrandingSource(branding,e.value)};
+      final assets=await Future.wait(sources.values.map(WindowsDocumentTemplates._image));
+      final images=DeveloperGlobalIdPreview.demoImages()..remove('logo')..remove('seal')..remove('signature');
+      var i=0,complete=true;
+      for(final e in sources.entries){
+        final bytes=assets[i++];
+        if(bytes!=null&&bytes.isNotEmpty){images[e.key]=bytes;}
+        else if(e.value!=null){complete=false;}
+      }
+      final data=DeveloperGlobalIdPreview.demoData(kind);
+      final name=(branding['schoolName']??branding['name']??'').toString().trim();
+      data['schoolName']=name;
       if(!current())return null;
-      return DeveloperGlobalIdPreview.generateFromManifest(manifest,backgrounds,kind);
+      Future<Uint8List> render() async {
+        final manifest=await entry.manifest();
+        final backgrounds=await entry.backgrounds();
+        return DeveloperGlobalIdPreview.generateFromManifest(manifest,backgrounds,kind,
+          previewImages:images,previewData:data);
+      }
+      // Never persist a blank caused by a temporary failed branding download.
+      return complete?IdCardCatalog.galleryPreview(entry,brandingKey,render,current:current):render();
     },current:()=>mounted&&db.activeProfileId==profile&&
-      db.activeProfileIdentity['schoolSyncId']==school&&_catalog.contains(entry));
+      db.activeProfileIdentity['schoolSyncId']==school&&_catalog.contains(entry)&&_galleryBrandingKey==brandingKey);
   }
 
   Widget _globalThumbnail(IdCardCatalogEntry entry,String kind) =>
@@ -1519,16 +1543,22 @@ class _SchoolDocumentTemplatesScreenState
   @override
   void initState() {
     super.initState();
-    _initializeCatalog();
+    unawaited(_initializeCatalog(preferCached:true).then((_) {
+      if(mounted)unawaited(_initializeCatalog());
+    }));
     unawaited(_refreshFeature());
-    _featureTimer=Timer.periodic(const Duration(seconds:15),(_){
+    _featureTimer=Timer.periodic(const Duration(seconds:60),(_){
       if(WindowsDocumentTemplates.financialKind(_kind))unawaited(_refreshFeature());
       else if(mounted&&!_loading&&!_openingDesigner)unawaited(_initializeCatalog());
     });
     final db=FirebaseFirestore.instance,origin=db.activeProfileId;
     _templateChanges=db.collection('school_settings').doc('document_templates')
       .snapshots().listen((_){
-        if(mounted && db.activeProfileId==origin) unawaited(_initializeCatalog());
+        if(mounted && db.activeProfileId==origin) unawaited(_initializeCatalog(preferCached:true));
+      });
+    _brandingChanges=db.collection('school_config').doc('school_profile_cache')
+      .snapshots().listen((_){
+        if(mounted&&db.activeProfileId==origin)unawaited(_initializeCatalog(preferCached:true));
       });
   }
 
@@ -1537,7 +1567,7 @@ class _SchoolDocumentTemplatesScreenState
     _thumbnails.clear();
     for(final queue in _globalPreviewQueues.values)queue.clear();
     _globalPreviewQueues.clear();
-    _featureTimer?.cancel();_templateChanges?.cancel();super.dispose();
+    _featureTimer?.cancel();_templateChanges?.cancel();_brandingChanges?.cancel();super.dispose();
   }
 
   Future<void> _deleteUploaded(int index) async {
@@ -1573,12 +1603,23 @@ class _SchoolDocumentTemplatesScreenState
   }
 
   int _catalogLoadGeneration=0;
-  Future<void> _initializeCatalog() async {
+  Future<void> _initializeCatalog({bool preferCached=false}) async {
+    if(_catalogRefreshing)return;
+    _catalogRefreshing=true;
     final generation=++_catalogLoadGeneration;
     final origin=FirebaseFirestore.instance.activeProfileId;
     try {
-      final entries = await IdCardCatalog.load(),
+      final db=FirebaseFirestore.instance,school=db.activeProfileIdentity['schoolSyncId'];
+      final entries = await IdCardCatalog.load(preferCached:preferCached),
           v = await WindowsDocumentTemplates.selections();
+      final branding=(await db.collection('school_config').doc('school_profile_cache').get()).data()??{};
+      if(branding['schoolId']!=null&&branding['schoolId']!=school)throw StateError('Foreign school branding');
+      final brandingKey=syncPayloadHash({
+        'name':branding['schoolName']??branding['name']??'',
+        for(final prefix in ['logo','seal','principalSignature'])
+          for(final field in ['Url','FileId','Base64','MimeType','SourceHash'])
+            prefix+field:branding[prefix+field],
+      });
       // Identical sync notifications must not restart every thumbnail.
       // Include the school/profile, actual catalog, and all template data,
       // except bookkeeping-only timestamps and sync revisions.
@@ -1586,10 +1627,14 @@ class _SchoolDocumentTemplatesScreenState
         'profile':origin,
         'school':FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'],
         'entries':entries.map((e)=>e.id).toList(),
+        'branding':brandingKey,
         'settings':{for(final e in v.entries)if(e.key!='updatedAt')e.key:e.value},
       });
       if (mounted && generation==_catalogLoadGeneration &&
-          FirebaseFirestore.instance.activeProfileId==origin)
+          FirebaseFirestore.instance.activeProfileId==origin&&db.activeProfileIdentity['schoolSyncId']==school) {
+        final unchanged=!_loading&&signature==_thumbnailCatalogSignature&&
+          entries.length==_catalog.length&&entries.every(_catalog.contains)&&_catalogError==null;
+        if(unchanged)return;
         setState(() {
           if(signature!=_thumbnailCatalogSignature){
             _thumbnailCatalogSignature=signature;
@@ -1597,10 +1642,11 @@ class _SchoolDocumentTemplatesScreenState
           }
           final scope=jsonEncode([origin,FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']]);
           _globalPreviewQueues.removeWhere((entry,queue){
-            if(scope==_globalPreviewScope&&entries.contains(entry))return false;
+            if(scope==_globalPreviewScope&&entries.contains(entry)&&brandingKey==_galleryBrandingKey)return false;
             queue.clear();return true;
           });
           _globalPreviewScope=scope;
+          _galleryBranding=branding;_galleryBrandingKey=brandingKey;
           _catalog = entries;
           _selected = v;
           _catalogError = null;
@@ -1622,13 +1668,14 @@ class _SchoolDocumentTemplatesScreenState
           }
           _loading = false;
         });
+      }
     } catch (e) {
       if (mounted && generation==_catalogLoadGeneration && FirebaseFirestore.instance.activeProfileId==origin)
         setState(() {
           _loading = false;
           _catalogError = 'Invalid template catalog: $e';
         });
-    }
+    }finally{_catalogRefreshing=false;}
   }
 
   Map<String, dynamic> get _sample => {

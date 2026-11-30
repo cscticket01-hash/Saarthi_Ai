@@ -42,15 +42,27 @@ class DeveloperGlobalIdPreview {
         result[role]=Uint8List.fromList(img.encodePng(decoded));
         continue;
       }
-      final canvas=img.Image(width:160,height:160,numChannels:4);
-      img.fill(canvas,color:img.ColorRgba8(238,242,247,255));
-      final ink=img.ColorRgba8(55,93,134,255);
+      // Transparent fictional branding: no opaque white patch over artwork.
+      final canvas=img.Image(width:role=='seal'?192:240,height:role=='seal'?192:96,numChannels:4);
+      img.fill(canvas,color:img.ColorRgba8(0,0,0,0));
+      final ink=img.ColorRgba8(30,69,126,255);
       if(role=='seal'){
-        img.fillCircle(canvas,x:80,y:80,radius:58,color:ink);
-        img.fillCircle(canvas,x:80,y:80,radius:40,color:img.ColorRgba8(238,242,247,255));
+        img.drawCircle(canvas,x:96,y:96,radius:87,color:ink);
+        img.drawCircle(canvas,x:96,y:96,radius:83,color:ink);
+        img.drawCircle(canvas,x:96,y:96,radius:62,color:ink);
+        img.drawString(canvas,'DEMO',font:img.arial24,x:58,y:62,color:ink);
+        img.drawString(canvas,'SCHOOL',font:img.arial24,x:45,y:92,color:ink);
+        img.drawString(canvas,'SAMPLE',font:img.arial14,x:70,y:122,color:ink);
       }else{
-        // A clearly artificial bar, not an imitation of a person's signature.
-        img.fillRect(canvas,x1:18,y1:73,x2:142,y2:86,color:ink);
+        // Original fictional pen strokes, not a real person's signature.
+        const points=[(8,72),(23,38),(39,14),(43,27),(20,67),(54,44),(72,35),
+          (68,61),(86,43),(100,36),(96,61),(114,52),(129,28),(136,31),
+          (129,65),(146,49),(163,36),(165,60),(184,48),(217,28)];
+        for(var i=1;i<points.length;i++){
+          img.drawLine(canvas,x1:points[i-1].$1,y1:points[i-1].$2,
+            x2:points[i].$1,y2:points[i].$2,color:ink,thickness:3);
+        }
+        img.drawLine(canvas,x1:22,y1:80,x2:221,y2:69,color:ink,thickness:2);
       }
       result[role]=Uint8List.fromList(img.encodePng(canvas));
     }
@@ -92,13 +104,14 @@ class DeveloperGlobalIdPreview {
   /// final print preview. Never changes the manifest or actual school data.
   static Future<Uint8List> generateFromManifest(IdCardManifest m,
       Map<String,Uint8List> backgrounds,String kind,
-      {bool validateQuality=false,bool allowTextTruncation=false}) async {
+      {bool validateQuality=false,bool allowTextTruncation=false,
+       Map<String,Uint8List>? previewImages,Map<String,dynamic>? previewData}) async {
     if(validateQuality){
       if(!allowTextTruncation&&m.regions.any((r)=>r.kind=='text'&&r.overflow!='error'))throw const FormatException('All text fields must use full readable content, without ellipsis.');
       await IdCardEngine.render(m,qualityData(kind),images:demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true,
       demoStudentId:kind=='studentId'?studentId:null);
     }
-    final pdf=await IdCardEngine.render(m,demoData(kind),images:demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true,
+    final pdf=await IdCardEngine.render(m,previewData??demoData(kind),images:previewImages??demoImages(),qr:qr,backgrounds:backgrounds,printOnly:true,
       demoStudentId:kind=='studentId'?studentId:null);
     Uint8List? result;
     await for(final page in Printing.raster(pdf,dpi:300).timeout(const Duration(seconds:45))){

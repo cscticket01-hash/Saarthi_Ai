@@ -160,6 +160,12 @@ void main() {
     }
     expect(images['photo'],isNot(equals(images['logo'])));
     expect(DeveloperGlobalIdPreview.demoImages()['photo'],orderedEquals(images['photo']!));
+    for(final role in ['seal','signature']){
+      final decoded=img.decodePng(images[role]!)!;
+      expect(decoded.numChannels,4);
+      expect(decoded.getPixel(0,0).a,0);
+      expect(decoded.any((pixel)=>pixel.a>0),isTrue);
+    }
     final raw=manifest();
     final m=IdCardManifest.fromJson({...raw,'id':'gid-00000000000000000000000000000001'});
     final pdf=await IdCardEngine.render(m,data,images:images,qr:DeveloperGlobalIdPreview.qr);
