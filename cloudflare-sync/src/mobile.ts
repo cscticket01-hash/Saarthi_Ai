@@ -39,7 +39,8 @@ export async function mobileRequest(request:Request,env:Env):Promise<unknown>{
  const captured=b.clientCapturedAt??Date.now();demand(Number.isSafeInteger(captured)&&Number(captured)>0&&Number(captured)<=Date.now()+120000&&new Date(Number(captured)+19800000).toISOString().slice(0,10)===p.day,'Attendance capture date needs school review',409);
  const at=new Date(Number(captured)+19800000),minute=at.getUTCHours()*60+at.getUTCMinutes(),w=p.schedule;
  const scheduleApplies=p.role==='student'||p.scheduleRole===p.role;
- if(scheduleApplies&&b.mode==='exit'&&w?.checkoutEnabled===false)demand(false,'Student check-out is disabled by this school');
+ const roleLabel=p.role==='student'?'Student':p.role==='teacher'?'Teacher':p.role==='office_staff'?'Office Staff':'Other Staff';
+ if(scheduleApplies&&b.mode==='exit'&&w?.checkoutEnabled===false)demand(false,roleLabel+' check-out is disabled by this school');
  if(scheduleApplies&&b.mode!=='exit'&&w&&w.enabled!==false)demand(w.enabled===true&&Number.isInteger(w.startMinute)&&Number.isInteger(w.endMinute)&&w.startMinute>=0&&w.endMinute<=1440&&w.startMinute<w.endMinute&&minute>=w.startMinute&&minute<w.endMinute,'Student attendance is outside the school schedule');
  const lat=Number(b.latitude),lng=Number(b.longitude),accuracy=Number(b.accuracy),radius=Number(p.radiusMeters);
  demand(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180&&Number.isFinite(accuracy)&&accuracy>=0&&accuracy<=radius&&radius>=25&&radius<=200&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude),'Accurate school location required');
