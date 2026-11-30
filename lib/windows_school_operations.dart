@@ -248,7 +248,6 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
 
   Future<void> _markVerifiedAbsent(Map<String,dynamic> row) async {
     if (_absenceSaving || !_sameProfile || !_todayView || row['_localUnrecorded']!=true) return;
-    setState(()=>_absenceSaving=true);
     final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
     if(personId.isEmpty||date.isEmpty||date.compareTo(attendanceDay(DateTime.now()))>0)
       throw StateError('Select a past or current school day and verify the person identity.');
@@ -268,6 +267,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       if(minute<(policy!['endMinute'] as int))
         throw StateError('Attendance window is still open. Verify absence after it closes.');
     }
+    setState(()=>_absenceSaving=true);
     final reasonController=TextEditingController();
     try{
       final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
