@@ -1,5 +1,5 @@
 import {boundedBody,demand,digest,signature} from './protocol';
-type Policy={schoolId:string;sessionHash:string;expiresAt:number;role:string;personId:string;documentId:string;qrHash:string;day:string;open:boolean;latitude:number;longitude:number;radiusMeters:number;scheduleRole?:string;schedule?:{enabled:boolean;startMinute:number;endMinute:number;checkoutEnabled?:boolean}};
+type Policy={schoolId:string;sessionHash:string;expiresAt:number;role:string;personId:string;documentId:string;qrHash:string;day:string;open:boolean;verifiedAbsent?:boolean;latitude:number;longitude:number;radiusMeters:number;scheduleRole?:string;schedule?:{enabled:boolean;startMinute:number;endMinute:number;checkoutEnabled?:boolean}};
 export async function mobileRequest(request:Request,env:Env):Promise<unknown>{
  const raw=await boundedBody(request,20000),body=JSON.parse(raw) as {grant:string;schoolId:string;request:Record<string,unknown>};
  demand(typeof body.grant==='string'&&body.grant.length<12000,'Refresh attendance approval',409);
