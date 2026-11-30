@@ -111,7 +111,8 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
  function verifyAttendance(schoolId,request){
   const p=verifyAttendanceIdentity(schoolId,request);
   if(p.open!==true)fail(400,'School is closed today. Attendance is disabled for everyone','ATTENDANCE_SCHOOL_CLOSED');
-  if(p.role==='student'&&p.schedule!=null){
+  if(p.role==='student'&&request.mode==='exit'&&p.schedule?.checkoutEnabled===false)fail(400,'Student check-out is disabled by this school','ATTENDANCE_CHECKOUT_DISABLED');
+  if(p.role==='student'&&request.mode!=='exit'&&p.schedule!=null){
    const w=p.schedule,at=request.clientCapturedAt??now(),minute=new Date(at+19800000).getUTCHours()*60+new Date(at+19800000).getUTCMinutes();
    if(w.enabled!==false&&(w.enabled!==true||!Number.isInteger(w.startMinute)||!Number.isInteger(w.endMinute)||w.startMinute<0||w.endMinute>1440||w.startMinute>=w.endMinute||minute<w.startMinute||minute>=w.endMinute))fail(400,'Student attendance is outside the school schedule','ATTENDANCE_SCHEDULE_CLOSED');
   }
@@ -1102,7 +1103,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   const verifiedCard=b.request.action==='mobile_login'?await cardReader.verifyLogin({schoolId:b.schoolId,role:b.request.role,personId:b.request.personId,linkToken:b.request.linkToken,deviceId:b.request.deviceId,cardIssueId:b.request.cardIssueId},result):cardContext;
   await registerDevice(b.schoolId,b.request,result);
   if(result.attendancePolicy) result.attendancePermit=attendancePermit(b.schoolId,b.request.sessionToken||result.sessionToken,result.attendancePolicy,e.expiresAt);
-  if(result.attendancePolicy) result.attendanceStatus={version:result.attendancePolicy.scheduleVersion===1?1:0,day:result.attendancePolicy.day,recorded:result.attendancePolicy.recorded===true,schedule:result.attendancePolicy.schedule??null};
+  if(result.attendancePolicy) result.attendanceStatus={version:result.attendancePolicy.scheduleVersion===1?1:0,day:result.attendancePolicy.day,recorded:result.attendancePolicy.recorded===true,checkedOut:result.attendancePolicy.checkedOut===true,open:result.attendancePolicy.open===true,schedule:result.attendancePolicy.schedule??null};
   if(!cardReaderEnforced&&edgeEnabled(b.schoolId)&&result.attendancePermit){const permit=JSON.parse(Buffer.from(result.attendancePermit.split('.')[0],'base64url').toString('utf8'));result.cloudflareLane=cloudflareSync.grant(permit);}
   delete result.attendancePolicy;
   if(result.success===true&&b.request.appearanceProtocol===1&&['mobile_login','mobile_dashboard'].includes(b.request.action)){
