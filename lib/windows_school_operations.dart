@@ -435,7 +435,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     _time(r['exitCapturedAt'] ?? r['checkOut']), _rowStatus(r),
   ];
 
-  Future<void> _export(bool csv) async {
+  Future<void> _export(bool csv, {bool xlsx = false}) async {
     if (_loading || _error != null || _exporting || !_sameProfile) return;
     final selected = _visibleRecords;
     if (selected.isEmpty) return;
@@ -447,7 +447,13 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'] == identity;
     setState(() => _exporting = true);
     try {
-      if (csv) {
+      if (xlsx) {
+        final bytes = attendanceXlsx([_reportHeaders, ...rows]);
+        final saved = await WindowsSavePdf.save(bytes,
+          'attendance-${role.toLowerCase()}-$period.xlsx', xlsx: true, isCurrent: current);
+        if (saved != null && current()) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Attendance Excel workbook saved.')));
+      } else if (csv) {
         final text = [_reportHeaders, ...rows].map((r) => r.map(attendanceCsvCell).join(',')).join('\r\n');
         final saved = await WindowsSavePdf.save(Uint8List.fromList([0xef, 0xbb, 0xbf, ...utf8.encode(text)]),
           'attendance-${role.toLowerCase()}-$period.csv', csv: true, isCurrent: current);
@@ -771,8 +777,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 selected: {_period}, onSelectionChanged: (v) => _changePeriod(v.first)),
               OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(false),
                 icon: const Icon(Icons.print), label: const Text('A4 preview / PDF')),
+              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(false, xlsx: true),
+                icon: const Icon(Icons.table_chart), label: const Text('Excel XLSX')),
               OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(true),
-                icon: const Icon(Icons.download), label: const Text('Excel CSV')),
+                icon: const Icon(Icons.download), label: const Text('CSV')),
               if (_personFilter.isNotEmpty) TextButton.icon(onPressed: () => setState(() { _personFilter = ''; _pageIndex = 0; }),
                 icon: const Icon(Icons.close), label: const Text('Clear person history filter')),
             ]),
