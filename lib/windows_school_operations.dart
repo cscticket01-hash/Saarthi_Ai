@@ -509,7 +509,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         'studentClass':row['studentClass']??'','section':row['section']??'',
         'rollNo':row['rollNo']??'','employeeId':row['employeeId']??'',
         'designation':row['designation']??'','date':date,
-        'status':'verified_absent','verifiedAbsent':true,'absenceReason':reason,
+        'status':'verified_absent','verifiedAbsent':true,'lateArrival':false,'shortScanInterval':false,'halfDayVerified':false,'halfDayDecision':null,'absenceReason':reason,
         'verifiedBy':email,'verifiedAt':FieldValue.serverTimestamp(),
         'source':'WINDOWS_ADMIN_VERIFIED_ABSENT','auditHistory':history,
         'updatedAt':FieldValue.serverTimestamp(),
