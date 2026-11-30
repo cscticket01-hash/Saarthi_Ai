@@ -7710,6 +7710,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
         _analyticsGet('fee_ledger'),
         _analyticsGet('attendance_records'),
         _analyticsGet('school_calendar'),
+        _analyticsGet('school_settings'),
       ]);
 
       final rawStudents = snapshots[0]?.docs
@@ -7849,11 +7850,15 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
 
       final attendanceRecords = snapshots[4]?.docs.map((d) => d.data()).toList() ?? <Map<String, dynamic>>[];
       final calendar = snapshots[5]?.docs.map((d) => {'date': d.id, ...d.data()}).toList() ?? <Map<String, dynamic>>[];
+      final approvedStudentLeaves = snapshots[6]?.docs.map((d)=>d.data())
+          .where((row)=>row['requestType']=='student_leave'&&row['status']=='approved')
+          .toList() ?? <Map<String,dynamic>>[];
       final monthlyAttendance = windowsMonthlyAttendance(records: attendanceRecords, calendar: calendar,
         role: 'student', people: students.length, startYear: _selectedYear,
-        rolloverMonth: _academicYearRolloverMonth, today: _now());
+        rolloverMonth: _academicYearRolloverMonth, today: _now(),
+        approvedLeave: approvedStudentLeaves);
 
-      final studentMonths = attendanceRecords.any((row) => row['role'] == 'student')
+      final studentMonths = attendanceRecords.any((row) => row['role'] == 'student') || approvedStudentLeaves.isNotEmpty
           ? monthlyAttendance : _analyticsAttendanceTrend(students, studentAttendance,
               const ['attendanceHistory', 'monthlyAttendance', 'attendanceByMonth']);
       final teacherMonths = attendanceRecords.any((row) => row['role'] == 'teacher')
