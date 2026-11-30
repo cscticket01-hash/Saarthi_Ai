@@ -267,12 +267,12 @@ function VS_mobileAction(b){
     if(at<=0||at>submitted+120000||Utilities.formatDate(new Date(at),'Asia/Kolkata','yyyy-MM-dd')!==day)throw new Error('Attendance capture date needs school review');
     if(schedule&&schedule.enabled!==false){
      const d=new Date(at+19800000),minute=d.getUTCHours()*60+d.getUTCMinutes();
-     if(schedule.enabled!==true||!Number.isInteger(schedule.startMinute)||!Number.isInteger(schedule.endMinute)||schedule.startMinute<0||schedule.endMinute>1440||schedule.startMinute>=schedule.endMinute||minute<schedule.startMinute||minute>=schedule.endMinute)throw new Error((session.role==='teacher'?'Teacher':'Student')+' attendance is outside the school schedule');
+     if(schedule.enabled!==true||!Number.isInteger(schedule.startMinute)||!Number.isInteger(schedule.endMinute)||schedule.startMinute<0||schedule.endMinute>1440||schedule.startMinute>=schedule.endMinute||minute<schedule.startMinute||minute>=schedule.endMinute)throw new Error((session.role==='student'?'Student':session.role==='teacher'?'Teacher':session.role==='office_staff'?'Office Staff':'Other Staff')+' attendance is outside the school schedule');
     }
    }
    if(mode==='exit'){
     const settings=VS_roleAttendanceSchedule(session.role);
-    if(settings&&settings.checkoutEnabled===false)throw new Error((session.role==='teacher'?'Teacher':'Student')+' check-out is disabled by this school');
+    if(settings&&settings.checkoutEnabled===false)throw new Error((session.role==='student'?'Student':session.role==='teacher'?'Teacher':session.role==='office_staff'?'Office Staff':'Other Staff')+' check-out is disabled by this school');
    }
    if(mode==='exit'&&!current.checkIn)throw new Error('Check in before checking out');
    if(mode==='exit'&&current.checkOut)throw new Error('Today’s check-out is already recorded');
