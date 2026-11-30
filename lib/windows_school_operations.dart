@@ -60,7 +60,9 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   String _period = 'day', _classFilter = '', _sectionFilter = '', _statusFilter = '', _personFilter = '';
   int _pageIndex = 0;
   static const _pageSize = 50;
-  bool _exporting = false;
+  bool _exporting = false, _studentLeaveSaving = false;
+  bool _studentLeaveReady = false;
+  List<Map<String,dynamic>> _studentLeaveRequests = [];
   List<Map<String, dynamic>> _roster = [];
   bool _rosterReady = false;
   bool _leaveReady = false;
@@ -124,6 +126,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       if (!current()) return;
       final roster = <Map<String, dynamic>>[];
       var leaveReady = false;
+      var studentLeaveReady = false;
+      final studentLeaveRequests = <Map<String,dynamic>>[];
       final todayView = period == 'day' && schoolDateKey(day) == attendanceDay(now);
       if (todayView && (role == 'student' || role == 'teacher')) {
         final directory = await db.collection(role == 'student' ? 'students_directory' : 'teachers_directory').get();
@@ -161,6 +165,30 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           });
         }
       }
+      if (role == 'student') {
+        final leaveDocs = await db.collection('school_settings')
+            .where('requestType', isEqualTo: 'student_leave').get();
+        if (!current()) return;
+        for (final d in leaveDocs.docs) {
+          final row = d.data();
+          if (row['_syncDeleted'] == true || row['requestType'] != 'student_leave') continue;
+          final request = {...row, 'id':d.id};
+          studentLeaveRequests.add(request);
+          if (todayView && row['personId'] is String &&
+              row['startDate'] is String && row['endDate'] is String &&
+              row['startDate'].toString().compareTo(schoolDateKey(day)) <= 0 &&
+              row['endDate'].toString().compareTo(schoolDateKey(day)) >= 0) {
+            final person = roster.where((p) => attendanceReportIdentity(p) == row['personId']).toList();
+            if (person.length == 1) {
+              if (row['status'] == 'approved') person.single['_approvedLeave'] = 'approved';
+              else if (row['status'] == 'pending') person.single['_leaveReview'] = true;
+            }
+          }
+        }
+        studentLeaveRequests.sort((a,b) =>
+          _timestampMillis(b['submittedAt']).compareTo(_timestampMillis(a['submittedAt'])));
+        studentLeaveReady = true;
+      }
       if (todayView && role == 'teacher') {
         final month = schoolDateKey(day).substring(0,7);
         // Reuse the approved payroll decision history; never infer unpaid leave from missing scans.
@@ -184,6 +212,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       if (current())
         setState(() {
           _leaveReady = leaveReady;
+          _studentLeaveReady = studentLeaveReady;
+          _studentLeaveRequests = studentLeaveRequests;
           _roster = roster;
           _rosterReady = todayView;
           _records = records.where(
@@ -212,6 +242,65 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     await WindowsAdminSecurity.consumeApproval(token: token,
         scope: 'protected-settings', target: target);
     return mounted && _sameProfile;
+  }
+
+  Future<void> _reviewStudentLeave(Map<String,dynamic> request,String decision) async {
+    if (_studentLeaveSaving || !_sameProfile || !['approved','rejected'].contains(decision)) return;
+    final profile=_profileId,id=request['id']?.toString() ?? '';
+    if (id.isEmpty || !id.startsWith('student_leave_')) return;
+    setState(()=>_studentLeaveSaving=true);
+    final note=TextEditingController();
+    try {
+      final ref=FirebaseFirestore.instance.collection('school_settings').doc(id);
+      final before=(await ref.get()).data();
+      if (!mounted || !_sameProfile || FirebaseFirestore.instance.activeProfileId!=profile) return;
+      if (before==null || before['requestType']!='student_leave' ||
+          before['personId']!=request['personId'] || before['status']!='pending')
+        throw StateError('Leave request changed. Refresh and review again.');
+      final saved=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(decision=='approved'?'Approve student leave':'Reject student leave'),
+        content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text('${before['studentName'] ?? 'Student'} • ${before['startDate']} to ${before['endDate']}'),
+          TextField(controller:note,maxLength:250,minLines:2,maxLines:3,
+            decoration:InputDecoration(labelText:decision=='rejected'?'Reason (required)':'Review note (optional)')),
+        ]),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(decision=='approved'?'Approve':'Reject')),
+        ],
+      ));
+      if (saved!=true || !mounted || !_sameProfile) return;
+      final reason=note.text.trim();
+      if(decision=='rejected'&&reason.length<3)throw StateError('Enter a rejection reason.');
+      if(reason.length>250)throw StateError('Review note is too long.');
+      if(!await _authorizeAttendanceSetting('school_settings/$id'))return;
+      if(!_sameProfile || FirebaseFirestore.instance.activeProfileId!=profile) return;
+      final history=(before['auditHistory'] as List? ?? []).whereType<Map>()
+          .map((v)=>Map<String,dynamic>.from(v)).toList();
+      if(history.length>=100)history.removeAt(0);
+      history.add({'action':decision,'previousStatus':'pending','status':decision,
+        'by':FirebaseAuth.instance.currentUser?.email ?? 'Admin',
+        'at':FieldValue.serverTimestamp(),'reason':reason});
+      final batch=FirebaseFirestore.instance.batch();
+      batch.requireUnchanged(ref,before);
+      batch.set(ref,{
+        'status':decision,'reviewReason':reason,
+        'reviewedBy':FirebaseAuth.instance.currentUser?.email ?? 'Admin',
+        'reviewedAt':FieldValue.serverTimestamp(),'updatedAt':FieldValue.serverTimestamp(),
+        'auditHistory':history,
+      },const SetOptions(merge:true));
+      await batch.commit();
+      if(!mounted || !_sameProfile)return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Student leave request $decision. School sync pending.')));
+      await _load();
+      await WindowsConnectionCenter.refreshProfileAndSync();
+    } catch(e) {
+      if(mounted && _sameProfile)ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text('Leave review failed: ${e.toString().replaceFirst('Bad state: ', '')}')));
+    } finally {
+      note.dispose();
+      if(mounted)setState(()=>_studentLeaveSaving=false);
+    }
   }
 
   Future<void> _editWeeklyHolidays() async {
@@ -425,6 +514,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     if (r['_leaveReview'] == true) return 'Leave review';
     if (r['_approvedLeave'] != null) {
       if (r['_localUnrecorded'] != true || !_schoolOpen) return 'Leave / attendance review';
+      if (r['_approvedLeave'] == 'approved') return 'Approved leave';
       return r['_approvedLeave'] == 'paid' ? 'Approved paid leave' : 'Approved unpaid leave';
     }
     if (r['_localUnrecorded'] == true) return _schoolOpen ? 'Not marked locally' : 'School closed';
