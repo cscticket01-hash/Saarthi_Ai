@@ -1308,12 +1308,12 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         if(key.startsWith('$_monthKey-')&&key.compareTo(todayKey)<=0)approvedLeaveDays.add(key);
       }
     }
-    workingDays.removeAll(approvedLeaveDays);
     final recordedDays = _attendance
         .where((r) => r['checkIn'] is num && (r['checkIn'] as num) > 0 &&
           r['date'] is String && (r['date'] as String).startsWith('$_monthKey-') &&
           (r['date'] as String).compareTo(todayKey) <= 0)
         .map((r) => r['date'] as String).toSet();
+    workingDays.removeAll(approvedLeaveDays.difference(recordedDays));
     final working = workingDays.length, present = recordedDays.length;
     final onWorkingDays = recordedDays.intersection(workingDays).length;
     final halfDayDays = _attendance.where((r)=>r['halfDayVerified']==true&&r['halfDayDecision']=='approved'&&r['date'] is String&&(r['date'] as String).startsWith('$_monthKey-')).map((r)=>r['date'] as String).toSet();
