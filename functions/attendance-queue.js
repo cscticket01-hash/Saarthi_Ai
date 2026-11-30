@@ -23,7 +23,7 @@ function createAttendanceQueue({store,deliver,now=Date.now,batchSize=100,minBatc
  const schoolCooldowns=new Map();let lastSchool=null;
  const metrics={accepted:0,duplicates:0,completed:0,retried:0,rejected:0,batchSize:currentBatchSize,lastBatchMillis:0,lastBatchFailures:0,concurrency:currentConcurrency,lastPhaseTiming:null};
  async function enqueue({schoolId,role,personId,day,mode,payload}){
-  if(!/^vs-[a-f0-9]{32}$/.test(schoolId)||!['student','teacher'].includes(role)||!['entry','exit'].includes(mode)||!/^\d{4}-\d{2}-\d{2}$/.test(day)||typeof personId!=='string'||!personId||personId.length>200)throw new Error('Invalid attendance operation');
+  if(!/^vs-[a-f0-9]{32}$/.test(schoolId)||!['student','teacher','office_staff','other_staff'].includes(role)||!['entry','exit'].includes(mode)||!/^\d{4}-\d{2}-\d{2}$/.test(day)||typeof personId!=='string'||!personId||personId.length>200)throw new Error('Invalid attendance operation');
   const operationId=digest(JSON.stringify([schoolId,role,personId,day,mode]));
   const row={operationId,schoolId,day,mode,payload,state:'pending',attempts:0,createdAt:now(),nextAttemptAt:now()};
   const created=await store.create(operationId,row);
