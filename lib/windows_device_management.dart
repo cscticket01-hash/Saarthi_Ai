@@ -1,3 +1,4 @@
+// Windows release of PR #466; server-side revoke rollout remains deferred.
 import 'windows_appearance.dart';
 import 'windows_admin_security.dart';
 import 'dart:async';
