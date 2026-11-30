@@ -32,6 +32,14 @@ function VS_own(col,session){const records=VS_query(col,'personId',session.perso
 function VS_safePerson(p){const allowed=['id','name','class','rollNo','dob','dateOfBirth','parentName','fatherName','parentContact','photoUrl','studentUid','teacherId','designation','subject','idCardUrl','mobileStableId'];const out={};allowed.forEach(k=>{if(p[k]!==undefined)out[k]=p[k];});return out;}
 function VS_distance(a,b,c,d){const rad=x=>x*Math.PI/180;const h=Math.sin(rad(c-a)/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(rad(d-b)/2)**2;return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));}
 function VS_roleAttendanceSchedule(role){return VS_get('school_settings',role==='teacher'?'teacher_attendance_schedule':'attendance_schedule');}
+// Thresholds are opt-in. Store the policy used when the school confirms
+// the entry, never recompute old records from a new policy.
+function VS_attendanceClassificationConfig(config){
+ const out={};if(!config)return out;
+ if(Number.isInteger(config.lateMinute)&&config.lateMinute>=0&&config.lateMinute<1440)out.lateMinute=config.lateMinute;
+ if(Number.isInteger(config.minimumFullDayMinutes)&&config.minimumFullDayMinutes>0&&config.minimumFullDayMinutes<1440)out.minimumFullDayMinutes=config.minimumFullDayMinutes;
+ return out;
+}
 function VS_attendancePolicy(session){
  const loc=VS_get('school_settings','school_location')||{},day=VS_day();
  const config=VS_roleAttendanceSchedule(session.role);
@@ -39,7 +47,7 @@ function VS_attendancePolicy(session){
  return {role:session.role,personId:session.personId,documentId:session.person.id,
   qrHash:VS_hash(session.role+'/'+session.person.id+'/'+session.doc.linkToken),day:day,
   open:VS_isOpen(day),latitude:loc.latitude,longitude:loc.longitude,radiusMeters:loc.radiusMeters||200,
-  scheduleVersion:1,scheduleRole:session.role,schedule:config?{enabled:config.enabled,startMinute:config.startMinute,endMinute:config.endMinute,checkoutEnabled:config.checkoutEnabled!==false}:null,
+  scheduleVersion:1,scheduleRole:session.role,schedule:config?{enabled:config.enabled,startMinute:config.startMinute,endMinute:config.endMinute,checkoutEnabled:config.checkoutEnabled!==false,...VS_attendanceClassificationConfig(config)}:null,
   recorded:!!(record&&(record.checkIn||record.checkOut)),checkedOut:!!(record&&record.checkOut)};
 }
 function VS_mobileAction(b){
@@ -219,7 +227,25 @@ function VS_mobileAction(b){
     doc[mode==='entry'?'entryCapturedAt':'exitCapturedAt']=b.clientCapturedAt;
     doc.captureTimeSource='DEVICE_REPORTED';
    }
-   doc[mode==='entry'?'checkIn':'checkOut']=b.submittedAt||Date.now();if(b.operationId)doc[operationField]=b.operationId;VS_set('attendance_records',id,doc);
+   doc[mode==='entry'?'checkIn':'checkOut']=b.submittedAt||Date.now();
+   if(mode==='entry'){
+    const applied=VS_attendanceClassificationConfig(VS_roleAttendanceSchedule(session.role));
+    doc.classificationPolicy=applied;
+    if(Number.isInteger(applied.lateMinute)&&Number.isSafeInteger(doc.entryCapturedAt)&&
+      Utilities.formatDate(new Date(doc.entryCapturedAt),'Asia/Kolkata','yyyy-MM-dd')===day){
+      const d=new Date(doc.entryCapturedAt+19800000),minute=d.getUTCHours()*60+d.getUTCMinutes();
+      doc.lateArrival=minute>=applied.lateMinute;
+    }
+   }else{
+    const applied=doc.classificationPolicy||{},start=doc.entryCapturedAt,end=doc.exitCapturedAt;
+    if(Number.isInteger(applied.minimumFullDayMinutes)&&Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&
+      end>=start&&end-start<86400000&&
+      Utilities.formatDate(new Date(start),'Asia/Kolkata','yyyy-MM-dd')===day&&
+      Utilities.formatDate(new Date(end),'Asia/Kolkata','yyyy-MM-dd')===day){
+      doc.shortScanInterval=(end-start)<applied.minimumFullDayMinutes*60000;
+    }
+   }
+   if(b.operationId)doc[operationField]=b.operationId;VS_set('attendance_records',id,doc);
    return {message:mode==='entry'?'Check-in recorded':'Check-out recorded',record:doc};
   }
  }
