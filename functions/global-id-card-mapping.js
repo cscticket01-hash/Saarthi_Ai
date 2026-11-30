@@ -27,7 +27,10 @@ function sanitizeMapping(slots,pages){
   result.oval=result.kind==='image'&&s.oval===true;
   result.sampleOval=s.sampleOval===true;
   result.bold=result.kind==='text'&&s.bold===true;
+  if(s.textCase!==undefined&&(!['original','upper','lower'].includes(s.textCase)||
+      (s.textCase!=='original'&&(result.kind!=='text'||['confirmedUniversalStudentUid','employeeId'].includes(s.key)))))bad();
   if(result.kind==='text'){
+   if(s.textCase&&s.textCase!=='original')result.textCase=s.textCase;
    if(s.fontFamily!=null){
     if(!idCardFontIds.has(s.fontFamily))bad();
     result.fontFamily=s.fontFamily;

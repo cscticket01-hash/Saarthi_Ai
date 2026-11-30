@@ -46,6 +46,8 @@ function validatePackage(input,id,{allowTextTruncation=false}={}){
    if(r.fontFamily!==undefined&&!idCardFontIds.has(r.fontFamily))bad('Invalid font family');
    for(const flag of ['italic','underline'])if(r[flag]!==undefined&&typeof r[flag]!=='boolean')bad('Invalid text style');
   if(r.bold!==undefined&&typeof r.bold!=='boolean')bad('Invalid font weight');
+  if(r.textCase!==undefined&&(!['original','upper','lower'].includes(r.textCase)||
+    (r.textCase!=='original'&&(r.kind!=='text'||['confirmedUniversalStudentUid','employeeId'].includes(r.key)))))bad('Invalid text case');
   if(!labels.has(r.label??'')||!finite(fontSize,6,72)||!finite(minFontSize,6,fontSize)||!finite(padding,0,Math.min(r.width,r.height)/2)||padding*2>=Math.min(r.width,r.height)||
    !Number.isInteger(maxLines)||maxLines<1||maxLines>12||(!wrap&&maxLines!==1)||
    ![0,-90].includes(rotation)||(rotation!==0&&r.kind!=='text')||!['rect','oval'].includes(shape)||(shape==='oval'&&r.kind!=='image')||
@@ -64,6 +66,7 @@ function validatePackage(input,id,{allowTextTruncation=false}={}){
    ...(r.kind==='text'&&r.fontFamily&&r.fontFamily!=='sans'?{fontFamily:r.fontFamily}:{}),
    ...(r.kind==='text'&&r.italic===true?{italic:true}:{}),
    ...(r.kind==='text'&&r.underline===true?{underline:true}:{}),
+   ...(r.kind==='text'&&r.textCase&&r.textCase!=='original'?{textCase:r.textCase}:{}),
    ...(allowOverlapWith.length?{allowOverlapWith}:{}),
    label:r.label??'',fontSize,minFontSize,padding,wrap,maxLines,rotation,fit,shape,align:r.align??'left',
    ...(r.kind==='text'&&allowTextTruncation&&r.overflow==='ellipsis'?{textFitWarningAccepted:true}:{}),

@@ -203,3 +203,20 @@ test('personal email mapping is optional, distinct from school email and persist
  assert.equal(clean.manifest.regions.filter(r=>r.key==='email').length,2);
  assert.equal(clean.manifest.regions.filter(r=>r.key==='schoolEmail').length,1);
 });
+
+
+test('case modes validate without changing identities or nontext regions',()=>{
+ const {sanitizeMapping}=require('../global-id-card-mapping');
+ const {validatePackage}=require('../global-id-card-package');
+ const id='gid-case-test',pages=[{side:'front',canvasWidth:300,canvasHeight:300}];
+ for(const mode of ['original','upper','lower']){
+  const p=pkg(id);p.manifest.regions[0].textCase=mode;
+  assert.equal(sanitizeMapping(p.manifest.regions,pages)[0].textCase??'original',mode);
+  assert.equal(validatePackage(p,id).clean.manifest.regions[0].textCase??'original',mode);
+ }
+ for(const [key,mode] of [['name','invalid'],['confirmedUniversalStudentUid','lower'],['employeeId','upper'],['qr','upper']]){
+  const p=pkg(id),r=p.manifest.regions[key==='qr'?1:0];r.key=key;r.textCase=mode;
+  assert.throws(()=>sanitizeMapping(p.manifest.regions,pages));
+  assert.throws(()=>validatePackage(p,id));
+ }
+});
