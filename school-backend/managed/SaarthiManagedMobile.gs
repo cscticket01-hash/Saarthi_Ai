@@ -103,7 +103,7 @@ function VS_attendancePolicy(session){
   qrHash:VS_hash(session.role+'/'+session.person.id+'/'+session.doc.linkToken),day:day,
   open:VS_isOpen(day),latitude:loc.latitude,longitude:loc.longitude,radiusMeters:loc.radiusMeters||200,
   scheduleVersion:1,scheduleRole:session.role,schedule:config?{enabled:config.enabled,startMinute:config.startMinute,endMinute:config.endMinute,checkoutEnabled:config.checkoutEnabled!==false,...VS_attendanceClassificationConfig(config)}:null,
-  recorded:!!(record&&(record.checkIn||record.checkOut)),checkedOut:!!(record&&record.checkOut)};
+  recorded:!!(record&&(record.checkIn||record.checkOut||record.verifiedAbsent===true)),verifiedAbsent:!!(record&&record.verifiedAbsent===true),checkedOut:!!(record&&record.checkOut)};
 }
 function VS_mobileAction(b){
  const action=b.action;
@@ -286,6 +286,7 @@ function VS_mobileAction(b){
   const id=VS_hash(session.role+'/'+session.personId+'/'+day);
   {
    const current=VS_get('attendance_records',id)||{};const mode=b.mode==='exit'?'exit':'entry';
+   if(current.verifiedAbsent===true)throw new Error('Attendance has been verified absent by the school. Contact the administrator for correction.');
    const operationField=mode==='entry'?'entryOperationId':'exitOperationId';
    if(b.operationId&&current[operationField]===b.operationId)return {message:'Attendance already recorded',record:current};
    if(mode==='entry'&&(current.checkIn||current.checkOut))throw new Error('Today’s attendance is already recorded');
