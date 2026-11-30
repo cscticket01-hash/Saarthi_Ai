@@ -107,7 +107,7 @@ class FirebaseFirestore {
 
   /// Read-only attendance report, scoped by active school and a date interval.
   Future<List<Map<String,dynamic>>> readAttendanceRange(String role, String from, String toExclusive) async {
-    if (!['student','teacher'].contains(role) || from.compareTo(toExclusive) >= 0 ||
+    if (!['student','teacher','office_staff','other_staff'].contains(role) || from.compareTo(toExclusive) >= 0 ||
         !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(from) ||
         !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(toExclusive)) {
       throw ArgumentError('Invalid attendance report range.');
