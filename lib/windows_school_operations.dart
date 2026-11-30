@@ -1,7 +1,6 @@
 import 'windows_support_history.dart';
 import 'attendance_schedule.dart';
 import 'windows_attendance_report.dart';
-import 'windows_sync_engine.dart' show WindowsSyncEngine;
 import 'windows_staff_payroll.dart' show StaffPayroll;
 import 'windows_save_pdf.dart';
 import 'windows_receipt_print_dialog.dart';
@@ -832,25 +831,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               ],
             ]),
             const SizedBox(height: 12),
-            ValueListenableBuilder<Map<String,dynamic>>(
-              valueListenable: WindowsSyncEngine.instance.details,
-              builder: (_, details, __) {
-                final engine = WindowsSyncEngine.instance;
-                final school = FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'];
-                final scoped = _sameProfile && school is String && school.isNotEmpty &&
-                    engine.activeProfileId == _profileId && engine.activeSchoolSyncId == school &&
-                    details['attendanceMonitorSchoolId'] == school &&
-                    details['attendanceMonitorProfileId'] == _profileId;
-                final ack = scoped ? details['lastCloudAckMillis'] : null;
-                final pending = scoped ? details['cloudflareOwnedPendingDrive'] : null;
-                String ackText = 'Unavailable';
-                if (ack is int && ack > 0) {
-                  final d = attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(ack));
-                  ackText = '${schoolDateKey(d)} ${_time(ack)} IST';
-                }
-                return Text('School-wide sync • Last verified cloud ACK: $ackText • Drive pending: ${pending is int ? pending : 'Unavailable'}');
-              },
-            ),
+            const Text('Sync details: open the Sync Engine page for verified Cloudflare ACK and Google Drive delivery status.'),
             const Text('Mobile attendance • local school records • India time (IST)'),
             const Text('Missing records do not confirm absence.'),
             const SizedBox(height: 10),
