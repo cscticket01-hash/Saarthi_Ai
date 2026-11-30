@@ -259,7 +259,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     'schoolName':'School Name','logo':'Logo','photo':'Photo',
     'confirmedUniversalStudentUid':'Student ID','qr':'QR','name':'Name',
     'parentName':'Father / Guardian','dob':'D.O.B','class':'Class',
-    'rollNo':'Roll','contact':'Contact No.','address':'Address',
+    'rollNo':'Roll','contact':'Contact No.','email':'Email ID','address':'Address','schoolEmail':'School Email',
     'signature':'Principal Signature','seal':'School Seal',
     'employeeId':'Employee ID','designation':'Designation','subject':'Subject',
     'section':'Section','schoolAddress':'School Address','schoolContactNo':'School Contact',
@@ -829,7 +829,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   Widget controls(){
     final row=selection;
     final remembered=rememberedSizes[sizeKey(row??{'key':field})];
-    final roles=['', '__static',...checklist,...GlobalIdCardReview.textFields,...GlobalIdCardReview.imageFields,'qr'].toSet().toList();
+    final roles=['', '__static',...checklist,'email',...GlobalIdCardReview.textFields,...GlobalIdCardReview.imageFields,'qr'].toSet().toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
         SizedBox(width:220,child:DropdownButtonFormField<String>(value:roles.contains(field)?field:'logo',isExpanded:true,

@@ -1,7 +1,7 @@
 'use strict';
 const {idCardFontIds}=require('./global-id-card-fonts');
 // Persist geometry and formatting only; no sample strings, credentials or artwork.
-const fields=new Set(['','__static','schoolName','schoolAddress','schoolLocation','schoolEmail','schoolContactNo','name','parentName','dob','class','section','rollNo','designation','subject','contact','address','pinCode','district','state','country','session','employeeId','bloodGroup','emergencyContact','academicSession','confirmedUniversalStudentUid','logo','photo','signature','seal','qr']);
+const fields=new Set(['','__static','schoolName','schoolAddress','schoolLocation','schoolEmail','schoolContactNo','name','parentName','dob','class','section','rollNo','designation','subject','contact','email','address','pinCode','district','state','country','session','employeeId','bloodGroup','emergencyContact','academicSession','confirmedUniversalStudentUid','logo','photo','signature','seal','qr']);
 const images=new Set(['logo','photo','signature','seal']);
 const bad=()=>{throw Object.assign(Error('Invalid mapping geometry or formatting'),{status:400,publicMessage:true});};
 function sanitizeMapping(slots,pages){

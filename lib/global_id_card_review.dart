@@ -9,7 +9,7 @@ import 'id_card_manifest.dart';
 /// source bytes and cannot recover original artwork hidden by opaque samples.
 class GlobalIdCardReview {
   static const imageFields={'photo','logo','signature','seal'};
-  static const textFields={'schoolName','schoolAddress','schoolLocation','schoolEmail','schoolContactNo','name','parentName','dob','class','section','rollNo','designation','subject','contact','address','pinCode','district','state','country','session','employeeId','bloodGroup','emergencyContact','academicSession','confirmedUniversalStudentUid'};
+  static const textFields={'schoolName','schoolAddress','schoolLocation','schoolEmail','schoolContactNo','name','parentName','dob','class','section','rollNo','designation','subject','contact','email','address','pinCode','district','state','country','session','employeeId','bloodGroup','emergencyContact','academicSession','confirmedUniversalStudentUid'};
   static List<Map<String,dynamic>> cleanTemplateSlots(List<Map<String,dynamic>> pages) {
     final result = <Map<String,dynamic>>[];
     for (final page in pages) {
@@ -67,7 +67,7 @@ class GlobalIdCardReview {
       case 'confirmedUniversalStudentUid':return 88;
       case 'name':case 'parentName':return 55;
       case 'contact':case 'dob':return 38;
-      case 'address':return 75;
+      case 'address':case 'email':return 75;
       default:return 6;
     }
   }

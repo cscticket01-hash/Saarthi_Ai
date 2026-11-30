@@ -177,6 +177,7 @@ class IdCardEngine {
       return {...data,'name':first(['name','studentName','teacherName']),
         'schoolName':first(['schoolName','nameOfSchool']),
         'schoolLocation':first(['schoolLocation','schoolAddress']),
+        'email':first(['email']),
         'parentName':first(['parentName','fatherName','guardianName']),
         'dob':first(['dateOfBirth','dob']),'class':_romanClass(first(['studentClass','class'])),
         'rollNo':first(['rollNo','roll']),'contact':first(['parentContact','contact','contactNo','phone']),

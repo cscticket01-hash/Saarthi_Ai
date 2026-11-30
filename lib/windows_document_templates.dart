@@ -203,6 +203,8 @@ class WindowsDocumentTemplates {
     return (
       template: manifest,
       data: <String,dynamic>{...profile,...cardData,'schoolName':schoolName,
+        if(IdCardCatalog.isGlobalId(manifest.id))'email':data['email']??'',
+        if(IdCardCatalog.isGlobalId(manifest.id))'schoolEmail':profile['schoolEmail']??profile['email']??'',
         if(IdCardCatalog.isGlobalId(manifest.id))...{
           'streetAddress':data['streetAddress']??data['address']??'',
           'district':data['district']??'','state':data['state']??'', 'country':data['country']??'',
@@ -684,6 +686,7 @@ class WindowsDocumentTemplates {
     final student=SchoolLink.parse(qr).role=='student';
     final kind=student?'studentId':'teacherId';
     final effective={...profile,...personCardData(data,profile),
+      'email':data['email']??'',
       'schoolName':profile['schoolName']??profile['name']??'',
       'schoolAddress':profile['address']??'',
       'schoolEmail':profile['schoolEmail']??profile['email']??'',
@@ -1084,6 +1087,8 @@ class WindowsDocumentTemplates {
           ...profile,
           ...data,
           if (IdCardCatalog.isGlobalId(templateId)) ...{
+            'email':data['email']??'',
+            'schoolEmail':profile['schoolEmail']??profile['email']??'',
             'streetAddress': data['streetAddress'] ?? data['address'] ?? '',
             'district': data['district'] ?? '',
             'pinCode': data['pinCode'] ?? data['pin'] ?? data['pincode'] ?? '',

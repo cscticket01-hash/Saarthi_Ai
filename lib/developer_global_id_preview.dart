@@ -17,7 +17,7 @@ class DeveloperGlobalIdPreview {
     'schoolLocation':'Example Town','schoolEmail':'demo@example.invalid',
     'schoolContactNo':'0000000000','parentName':'Demo Guardian',
     'dob':'01/01/2010','class':'VIII','section':'A','rollNo':'012',
-    'contact':'0000000000','address':'Example Road, Sample Town',
+    'contact':'0000000000','email':'demo.staff@example.invalid','address':'Example Road, Sample Town',
     'pinCode':'000000','district':'Demo District','state':'Demo State',
     'country':'India','designation':kind=='teacherId'?'Teacher':'Office Staff',
     'subject':'Science','employeeId':'DEMO-001','session':'2026-27',
