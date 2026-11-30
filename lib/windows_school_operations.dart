@@ -92,10 +92,12 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           .where('date', isEqualTo: schoolDateKey(day))
           .where('role', isEqualTo: role)
           .get();
+      if (!current()) return;
       final calendar = await FirebaseFirestore.instance
           .collection('school_calendar')
           .doc(schoolDateKey(day))
           .get();
+      if (!current()) return;
       final config = await FirebaseFirestore.instance.collection('school_settings').doc('calendar').get();
       final closed = config.data()?['closedWeekdays'] ?? [0];
       if (closed is! List || closed.any((v) => v is! int || v < 0 || v > 6)) {
@@ -274,7 +276,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Calendar saved locally. School sync pending.')));
         await _load();
       }
-      await WindowsConnectionCenter.refreshProfileAndSync();
+      if (_sameProfile) await WindowsConnectionCenter.refreshProfileAndSync();
     }
     } catch (e) {
       if (mounted && _sameProfile) ScaffoldMessenger.of(context).showSnackBar(
@@ -338,6 +340,18 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             ),
           ),
         );
+        final ready = !_loading && _error == null;
+        Widget metric(String label, int count, IconData icon) => Card(
+          child: Padding(padding: const EdgeInsets.all(12), child: Row(
+            mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon), const SizedBox(width: 12),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label), Text(ready ? '$count' : '—',
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+              ]),
+            ],
+          )),
+        );
         final table = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -379,7 +393,13 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
             ),
             const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              metric('Recorded check-ins', _uniqueCount('checkIn'), Icons.login),
+              metric('Recorded check-outs', _uniqueCount('checkOut'), Icons.logout),
+            ]),
+            const SizedBox(height: 12),
             const Text('Mobile attendance • school records • India time (IST)'),
+            const Text('Missing records do not confirm absence.'),
             const SizedBox(height: 10),
             TextField(
               decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search name / class / ID'),
@@ -389,6 +409,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             if (_loading) const LinearProgressIndicator(),
             if (_error != null)
               Text(_error!, style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent))),
+            if (ready && _records.isNotEmpty && visibleRecords.isEmpty)
+              const Padding(padding: EdgeInsets.all(16), child: Text('No records match your search.')),
             if (!_loading && _error == null && _records.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 35),
