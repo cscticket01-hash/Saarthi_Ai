@@ -6,15 +6,19 @@ import 'india_address_fields.dart';
 import 'windows_document_templates.dart';
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import 'windows_local_firestore.dart';
 import 'windows_school_image_cache.dart';
 import 'windows_connect/school_drive_images.dart';
 import 'windows_connect/central_school_cloud.dart';
+import 'school_qr_link.dart';
 
 /// The existing payroll directory remains the single non-teacher staff source.
 class OtherStaffDirectory {
@@ -50,6 +54,49 @@ class OtherStaffDirectory {
         .whereType<Map>()
         .map((s) => Map<String, dynamic>.from(s))
         .toList();
+  }
+
+  static Future<String> attendanceQr(String profile, String staffId) async {
+    requireSchool(profile);
+    final db = FirebaseFirestore.instance;
+    final ref = db.collection('school_settings').doc('staff_payroll_directory');
+    final before = await ref.get();
+    requireSchool(profile);
+    final rows = (before.data()?['staff'] as List? ?? [])
+        .whereType<Map>().map((row) => Map<String,dynamic>.from(row)).toList();
+    final matches = rows.where((row) => row['id'] == staffId).toList();
+    if (matches.length != 1 || matches.single['active'] == false)
+      throw StateError('Only one active staff record can receive an attendance QR.');
+    final person = matches.single;
+    final stable = person['mobileStableId']?.toString() ?? '';
+    final generation = RegExp(r'^p-[a-f0-9]{32,64}$').hasMatch(stable)
+        ? stable : SchoolPersonIdentity.newGeneration();
+    var token = person['mobileLinkToken']?.toString() ?? '';
+    if (!RegExp(r'^[A-Za-z0-9_-]{32,128}$').hasMatch(token)) {
+      token = base64UrlEncode(List.generate(32, (_) => Random.secure().nextInt(256))).replaceAll('=', '');
+    }
+    if (generation != stable || token != person['mobileLinkToken'] || person['mobileIdentityVersion'] != 1) {
+      final index = rows.indexWhere((row) => row['id'] == staffId);
+      rows[index] = {...person, 'mobileStableId':generation, 'mobileLinkToken':token,
+        'mobileIdentityVersion':1, 'mobileLinkUpdatedAt':DateTime.now().millisecondsSinceEpoch};
+      requireSchool(profile);
+      final batch = db.batch();
+      batch.requireUnchanged(ref, before.data());
+      batch.set(ref, {'staff':rows}, const SetOptions(merge:true));
+      await batch.commit();
+    }
+    requireSchool(profile);
+    final school = db.activeProfileIdentity['schoolSyncId']?.toString() ?? '';
+    final connection = await CentralSchoolCloud.saved();
+    requireSchool(profile);
+    if (connection['managed'] != true || connection['schoolId'] != school ||
+        connection['endpoint'] is! String) {
+      throw StateError('Connect this school to its verified School Cloud before issuing a mobile attendance QR.');
+    }
+    final role = categoryFor(person) == 'Office staff' ? 'office_staff' : 'other_staff';
+    return SchoolLink.encodeCompact({'managed':true, 'schoolId':school,
+      'centralEndpoint':connection['endpoint'], 'type':role,
+      'personId':generation, 'linkToken':token});
   }
 
   static Future<void> save(String profile, Map<String, dynamic> person) {
@@ -268,6 +315,28 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
       if (mounted)
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _attendanceQr(Map<String,dynamic> person) async {
+    try {
+      OtherStaffDirectory.requireSchool(profile);
+      final qr = await OtherStaffDirectory.attendanceQr(profile, person['id'].toString());
+      if (!mounted) return;
+      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text('${OtherStaffDirectory.categoryFor(person)} • Mobile attendance'),
+        content:SizedBox(width:320,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          QrImageView(data:qr,size:230,backgroundColor:Colors.white,padding:const EdgeInsets.all(10)),
+          const SizedBox(height:12),
+          Text(person['name']?.toString() ?? '',style:const TextStyle(fontWeight:FontWeight.bold)),
+          Text('Employee ID: ${person['employeeId'] ?? person['id']}'),
+          const Text('Scan this QR in the Saarthi AI mobile app. Keep it private; it authorizes this staff account.'),
+        ])),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))],
+      ));
+    } catch(e) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text(e.toString().replaceFirst('Bad state: ',''))));
     }
   }
 
@@ -546,6 +615,11 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  IconButton(
+                                    tooltip: 'Mobile attendance QR',
+                                    onPressed: person['active'] == false ? null : () => _attendanceQr(person),
+                                    icon: const Icon(Icons.qr_code_2),
+                                  ),
                                   IconButton(
                                     tooltip: 'ID front + back',
                                     onPressed: () => _idCard(person),
