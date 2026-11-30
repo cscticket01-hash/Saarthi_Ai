@@ -93,7 +93,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   return {school:school.exists?{...school.data()}:null,entitlement:entitlement.exists?e:null,licence:licence?.exists?{...licence.data()}:null};
  });}
  function attendancePermit(schoolId,sessionToken,policy,expiresAt){
-  if(!policy||typeof policy!=='object'||!['student','teacher','office_staff','other_staff'].includes(policy.role)||typeof policy.personId!=='string'||typeof policy.qrHash!=='string')return undefined;
+  if(!policy||typeof policy!=='object'||!['student','teacher','office_staff','other_staff'].includes(policy.role)||typeof policy.personId!=='string'||typeof policy.documentId!=='string'||typeof policy.qrHash!=='string')return undefined;
   const value=Buffer.from(JSON.stringify({...policy,purpose:'attendance',schoolId,sessionHash:hash(sessionToken),
     expiresAt:Math.min(expiresAt,now()+900000,Date.parse(policy.day+'T00:00:00+05:30')+86400000)})).toString('base64url');
   return value+'.'+createHmac('sha256',encryptionKey).update(value).digest('hex');
