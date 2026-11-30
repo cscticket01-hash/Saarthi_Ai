@@ -330,7 +330,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
       _roll.clear();
       _dob.clear();
     });
-    if (link.role == 'teacher') await _login();
+    if (link.role != 'student') await _login();
   }
 
   Future<void> _login() async {
@@ -428,9 +428,13 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                 if (_link != null) ...[
                   const SizedBox(height: 20),
                   Text(
-                    _link!.role == 'student'
-                        ? 'Student login'
-                        : 'Teacher login',
+                    switch (_link!.role) {
+                      'student' => 'Student login',
+                      'teacher' => 'Teacher login',
+                      'office_staff' => 'Office Staff login',
+                      'other_staff' => 'Other Staff login',
+                      _ => 'School member login',
+                    },
                     style: const TextStyle(
                       fontSize: 21,
                       fontWeight: FontWeight.bold,
@@ -477,7 +481,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     const SizedBox(height: 14),
                   ] else
                     const Text(
-                      'Your teacher ID QR securely identifies your school account.',
+                      'Your school ID QR securely identifies your school account.',
                       style: TextStyle(color: Colors.white54),
                     ),
                   if (_error != null)
@@ -541,6 +545,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   Timer? _timer;
   Timer? _attendanceClock;
   bool get _teacher => _s.link?.role == 'teacher';
+  bool get _staff => _s.link?.role == 'office_staff' || _s.link?.role == 'other_staff';
   List<Map<String, dynamic>> _list(dynamic value) => value is List
       ? value.whereType<Map>().map((v) => Map<String, dynamic>.from(v)).toList()
       : [];
@@ -1168,7 +1173,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                   Text(
                     _teacher
                         ? 'Teacher ID: ${_s.person['teacherId']}'
-                        : 'Roll: ${_s.person['rollNo']}',
+                        : _staff
+                            ? 'Employee ID: ${_s.person['employeeId']}'
+                            : 'Roll: ${_s.person['rollNo']}',
                     style: const TextStyle(color: Colors.white54),
                   ),
                 ],
@@ -1725,7 +1732,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   Widget build(BuildContext context) {
     final pages = _teacher
         ? [_attendancePage, _salary, _calendar]
-        : [_home, _attendancePage, _documents, _fees, _calendar];
+        : _staff
+            ? [_home, _attendancePage, _calendar]
+            : [_home, _attendancePage, _documents, _fees, _calendar];
     return Scaffold(
       appBar: AppBar(
         title: const VidyaSaarthiBrand(),
