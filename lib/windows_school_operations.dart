@@ -858,9 +858,9 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     return '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2,'0')}m';
   }
 
-  static const _reportHeaders = ['Name','Class','Section','Roll / ID','Date','Check-in IST','Check-out IST','Status'];
+  static const _reportHeaders = ['Name','Class / Designation','Section','Roll / Employee ID','Date','Check-in IST','Check-out IST','Status'];
   List<String> _reportRow(Map<String, dynamic> r) => [
-    _value(r,'name'), _value(r,'studentClass'), _value(r,'section'),
+    _value(r,'name'), _value(r,'studentClass').isNotEmpty ? _value(r,'studentClass') : _value(r,'designation'), _value(r,'section'),
     _value(r,'displayId').isNotEmpty ? _value(r,'displayId') :
       (_role == 'student' && _value(r,'rollNo').isNotEmpty ? _value(r,'rollNo') : attendanceReportIdentity(r)),
     _value(r,'date'), _time(r['entryCapturedAt'] ?? r['checkIn']),
