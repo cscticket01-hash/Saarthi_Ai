@@ -417,6 +417,15 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     unawaited(_load());
   }
 
+  String _capturedDuration(Map<String,dynamic> row) {
+    // Do not report paid working hours from upload/ACK latency or a single scan.
+    final entry = _timestampMillis(row['entryCapturedAt']);
+    final exit = _timestampMillis(row['exitCapturedAt']);
+    if (entry <= 0 || exit < entry || exit-entry >= const Duration(days: 1).inMilliseconds) return '—';
+    final minutes = (exit-entry) ~/ 60000;
+    return '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2,'0')}m';
+  }
+
   static const _reportHeaders = ['Name','Class','Section','Roll / ID','Date','Check-in IST','Check-out IST','Status'];
   List<String> _reportRow(Map<String, dynamic> r) => [
     _value(r,'name'), _value(r,'studentClass'), _value(r,'section'),
@@ -608,6 +617,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     ),
     body: LayoutBuilder(
       builder: (ctx, c) {WindowsAppearance.watch(ctx);
+        final desktop = c.maxWidth >= 1100 && c.maxHeight >= 750;
         final visibleRecords = _visibleRecords;
         final allRows = _displayRows;
         final pages = visibleRecords.isEmpty ? 1 : (visibleRecords.length + _pageSize - 1) ~/ _pageSize;
@@ -678,6 +688,45 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             ],
           )),
         );
+        final recordsTable = SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columns: const [
+                  DataColumn(label: Text('Name')),
+                  DataColumn(label: Text('Class / ID')),
+                  DataColumn(label: Text('Check-in')),
+                  DataColumn(label: Text('Check-out')),
+                  DataColumn(label: Text('Date')),
+                  DataColumn(label: Text('Status')),
+                  DataColumn(label: Text('Scan interval')),
+                  DataColumn(label: Text('History')),
+                ],
+                rows: pageRows
+                    .map(
+                      (r) => DataRow(
+                        cells: [
+                          DataCell(Text(r['name']?.toString() ?? '')),
+                          DataCell(
+                            Text(
+                              _role == 'student'
+                                  ? [_value(r,'studentClass'), _value(r,'section'), _value(r,'rollNo')].where((v) => v.isNotEmpty).join(' • ')
+                                  : (_value(r,'displayId').isNotEmpty ? _value(r,'displayId') : attendanceReportIdentity(r)),
+                            ),
+                          ),
+                          DataCell(Text(_time(r['entryCapturedAt'] ?? r['checkIn']))),
+                          DataCell(Text(_time(r['exitCapturedAt'] ?? r['checkOut']))),
+                          DataCell(Text(r['date'].toString())),
+                          DataCell(Text(_rowStatus(r))),
+                          DataCell(Tooltip(message: 'Time between device-reported captures; not payroll working hours.', child: Text(_capturedDuration(r)))),
+                          DataCell(IconButton(tooltip: 'View person history',
+                            onPressed: attendanceReportIdentity(r).isEmpty ? null : () => _personHistory(r),
+                            icon: const Icon(Icons.history))),
+                        ],
+                      ),
+                    )
+                    .toList(),
+              ),
+            );
         final table = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -745,7 +794,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               ],
             ]),
             const SizedBox(height: 12),
-            const Text('Mobile attendance • school records • India time (IST)'),
+            const Text('Mobile attendance • local school records • India time (IST)'),
             const Text('Missing records do not confirm absence.'),
             const SizedBox(height: 10),
             TextField(
@@ -771,43 +820,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 padding: EdgeInsets.symmetric(vertical: 35),
                 child: Text('No attendance records for this period.'),
               ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                columns: const [
-                  DataColumn(label: Text('Name')),
-                  DataColumn(label: Text('Class / ID')),
-                  DataColumn(label: Text('Check-in')),
-                  DataColumn(label: Text('Check-out')),
-                  DataColumn(label: Text('Date')),
-                  DataColumn(label: Text('Status')),
-                  DataColumn(label: Text('History')),
-                ],
-                rows: pageRows
-                    .map(
-                      (r) => DataRow(
-                        cells: [
-                          DataCell(Text(r['name']?.toString() ?? '')),
-                          DataCell(
-                            Text(
-                              _role == 'student'
-                                  ? [_value(r,'studentClass'), _value(r,'section'), _value(r,'rollNo')].where((v) => v.isNotEmpty).join(' • ')
-                                  : (_value(r,'displayId').isNotEmpty ? _value(r,'displayId') : attendanceReportIdentity(r)),
-                            ),
-                          ),
-                          DataCell(Text(_time(r['entryCapturedAt'] ?? r['checkIn']))),
-                          DataCell(Text(_time(r['exitCapturedAt'] ?? r['checkOut']))),
-                          DataCell(Text(r['date'].toString())),
-                          DataCell(Text(_rowStatus(r))),
-                          DataCell(IconButton(tooltip: 'View person history',
-                            onPressed: attendanceReportIdentity(r).isEmpty ? null : () => _personHistory(r),
-                            icon: const Icon(Icons.history))),
-                        ],
-                      ),
-                    )
-                    .toList(),
-              ),
-            ),
+            if (desktop) Expanded(child: SingleChildScrollView(child: recordsTable))
+            else recordsTable,
             Row(mainAxisAlignment: MainAxisAlignment.end, children: [
               Text('${visibleRecords.length} rows • Page ${page + 1} of $pages'),
               IconButton(tooltip: 'Previous page', onPressed: page == 0 ? null : () => setState(() => _pageIndex = page - 1),
@@ -817,6 +831,15 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             ]),
           ],
         );
+        if (desktop) {
+          return Padding(padding: const EdgeInsets.all(20), child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 330, child: SingleChildScrollView(child: cal)),
+              const SizedBox(width: 20),
+              Expanded(child: table),
+            ],
+          ));
+        }
         return SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: c.maxWidth < 950
