@@ -24,6 +24,7 @@ import 'dart:async';
 import 'windows_developer_notifications.dart';
 
 import 'package:flutter/material.dart' hide Text, InputDecoration;
+import 'package:crypto/crypto.dart';
 
 import 'windows_local_firestore.dart';
 import 'windows_local_auth.dart';
@@ -62,11 +63,12 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   static const _pageSize = 50;
   bool _exporting = false, _studentLeaveSaving = false;
   bool _studentLeaveReady = false;
+  bool _absenceSaving = false, _correctionSaving = false;
   List<Map<String,dynamic>> _studentLeaveRequests = [];
   List<Map<String, dynamic>> _roster = [];
   bool _rosterReady = false;
   bool _leaveReady = false;
-  bool get _todayView => _period == 'day' && schoolDateKey(_day) == attendanceDay(DateTime.now());
+  bool get _todayView => _period == 'day';
   bool get _sameProfile => FirebaseFirestore.instance.activeProfileId == _profileId;
   bool get _schoolOpen => _calendar['isOpen'] is bool
       ? _calendar['isOpen'] as bool
@@ -128,7 +130,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       var leaveReady = false;
       var studentLeaveReady = false;
       final studentLeaveRequests = <Map<String,dynamic>>[];
-      final todayView = period == 'day' && schoolDateKey(day) == attendanceDay(now);
+      final todayView = period == 'day';
       if (todayView && (role == 'student' || role == 'teacher')) {
         final directory = await db.collection(role == 'student' ? 'students_directory' : 'teachers_directory').get();
         if (!current()) return;
@@ -242,6 +244,88 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     await WindowsAdminSecurity.consumeApproval(token: token,
         scope: 'protected-settings', target: target);
     return mounted && _sameProfile;
+  }
+
+  Future<void> _markVerifiedAbsent(Map<String,dynamic> row) async {
+    if (_absenceSaving || !_sameProfile || !_todayView || row['_localUnrecorded']!=true) return;
+    setState(()=>_absenceSaving=true);
+    final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
+    if(personId.isEmpty||date.isEmpty||date.compareTo(attendanceDay(DateTime.now()))>0)
+      throw StateError('Select a past or current school day and verify the person identity.');
+    if(row['_approvedLeave']!=null||row['_leaveReview']==true)
+      throw StateError('Resolve the student leave request before recording absence.');
+    if((role=='office_staff'||role=='other_staff')&&
+        !RegExp(r'^p-[a-f0-9]{32,64}$').hasMatch(personId))
+      throw StateError('Issue the staff mobile attendance QR before verifying absence.');
+    final day=DateTime.parse(date),today=attendanceDay(DateTime.now());
+    if(date==today){
+      final setting=role=='student'?'attendance_schedule':role=='teacher'?'teacher_attendance_schedule':
+          role=='office_staff'?'office_staff_attendance_schedule':'other_staff_attendance_schedule';
+      final policy=(await FirebaseFirestore.instance.collection('school_settings').doc(setting).get()).data();
+      if(policy?['enabled']!=true||policy?['endMinute'] is! int)
+        throw StateError('Today’s absence can only be verified after a configured attendance window closes.');
+      final india=attendanceIndiaTime(DateTime.now()),minute=india.hour*60+india.minute;
+      if(minute<(policy!['endMinute'] as int))
+        throw StateError('Attendance window is still open. Verify absence after it closes.');
+    }
+    final reasonController=TextEditingController();
+    try{
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Verify absence'),
+        content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text('${row['name'] ?? 'School member'} • $date'),
+          const Text('This is a manual, admin-verified decision. Missing scans alone never mark a person absent.'),
+          TextField(controller:reasonController,minLines:2,maxLines:4,maxLength:250,
+            decoration:const InputDecoration(labelText:'Verification reason (required)')),
+        ]),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm absent')),
+        ],
+      ));
+      if(confirmed!=true||!mounted||!_sameProfile)return;
+      final reason=reasonController.text.trim();
+      if(reason.length<3||reason.length>250)throw StateError('Enter a verification reason.');
+      final id=sha256.convert(utf8.encode('$role/$personId/$date')).toString();
+      final ref=FirebaseFirestore.instance.collection('attendance_records').doc(id);
+      final before=(await ref.get()).data();
+      if(before!=null&&(_timestampMillis(before['checkIn'])>0||_timestampMillis(before['checkOut'])>0))
+        throw StateError('Attendance is already recorded. Use correction history instead.');
+      if(before?['verifiedAbsent']==true)throw StateError('This absence is already verified.');
+      if(!await _authorizeAttendanceSetting('attendance_records/$id'))return;
+      if(!_sameProfile)return;
+      final email=FirebaseAuth.instance.currentUser?.email??'Admin';
+      final at=DateTime.now().millisecondsSinceEpoch;
+      final history=(before?['auditHistory'] as List? ?? []).whereType<Map>()
+          .map((v)=>Map<String,dynamic>.from(v)).toList();
+      history.add({'action':'verified_absent','previousStatus':before?['status']??'unmarked',
+        'status':'verified_absent','reason':reason,'by':email,'at':at});
+      final batch=FirebaseFirestore.instance.batch();
+      batch.requireUnchanged(ref,before);
+      batch.set(ref,{
+        'schoolId':FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'],
+        'role':role,'ownerRole':role,'personId':personId,
+        'documentId':row['documentId'],'name':row['name']??'',
+        'studentClass':row['studentClass']??'','section':row['section']??'',
+        'rollNo':row['rollNo']??'','employeeId':row['employeeId']??'',
+        'designation':row['designation']??'','date':date,
+        'status':'verified_absent','verifiedAbsent':true,'absenceReason':reason,
+        'verifiedBy':email,'verifiedAt':FieldValue.serverTimestamp(),
+        'source':'WINDOWS_ADMIN_VERIFIED_ABSENT','auditHistory':history,
+        'updatedAt':FieldValue.serverTimestamp(),
+      },const SetOptions(merge:true));
+      await batch.commit();
+      if(!mounted||!_sameProfile)return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Absence verified. School sync pending.')));
+      await _load();
+      await WindowsConnectionCenter.refreshProfileAndSync();
+    }catch(e){
+      if(mounted&&_sameProfile)ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text('Absence verification failed: ${e.toString().replaceFirst('Bad state: ', '')}')));
+    }finally{
+      reasonController.dispose();
+      if(mounted)setState(()=>_absenceSaving=false);
+    }
   }
 
   Future<void> _reviewStudentLeave(Map<String,dynamic> request,String decision) async {
@@ -510,6 +594,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   }
 
   String _rowStatus(Map<String, dynamic> r) {
+    if (r['verifiedAbsent'] == true) return 'Verified absent';
     if (r['_identityReview'] == true) return 'Identity review';
     if (r['_leaveReview'] == true) return 'Leave review';
     if (r['_approvedLeave'] != null) {
