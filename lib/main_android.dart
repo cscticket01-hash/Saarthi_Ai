@@ -1228,19 +1228,33 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     final today = attendanceIndiaTime(DateTime.now());
     final lockReason = _s.attendanceLockFor('entry');
     final exitLock = _s.attendanceLockFor('exit');
-    var working = 0;
-    for (
-      var d = DateTime(_month.year, _month.month);
-      d.month == _month.month && !d.isAfter(today);
-      d = d.add(const Duration(days: 1))
-    ) {
-      if (_open(d)) working++;
+    final monthCalendar = _s.attendanceCalendarForMonth(_monthKey);
+    final closed = monthCalendar?['closedWeekdays'];
+    final overrides = monthCalendar?['overrides'];
+    final calendarKnown = closed is List && overrides is Map;
+    final todayKey = _day(today);
+    final workingDays = <String>{};
+    if (closed is List && overrides is Map) {
+      for (var d = DateTime.utc(_month.year, _month.month);
+          d.month == _month.month && _day(d).compareTo(todayKey) <= 0;
+          d = d.add(const Duration(days: 1))) {
+        final key = _day(d);
+        final override = overrides[key];
+        if (override is bool ? override : !closed.contains(d.weekday % 7)) {
+          workingDays.add(key);
+        }
+      }
     }
-    final present = _attendance
-        .where((r) => r['checkIn'] != null)
-        .map((r) => r['date'])
-        .toSet()
-        .length;
+    final recordedDays = _attendance
+        .where((r) => r['checkIn'] is num && (r['checkIn'] as num) > 0 &&
+          r['date'] is String && (r['date'] as String).startsWith('$_monthKey-') &&
+          (r['date'] as String).compareTo(todayKey) <= 0)
+        .map((r) => r['date'] as String).toSet();
+    final working = workingDays.length, present = recordedDays.length;
+    final onWorkingDays = recordedDays.intersection(workingDays).length;
+    final policy = _s.dashboard['attendanceStatus'];
+    final schoolOpen = policy is Map && policy['day'] == todayKey && policy['open'] is bool
+        ? policy['open'] as bool : _open(today);
     String time(dynamic n) {
       if (n is! num) return '—';
       final d = attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(n.toInt()));
@@ -1252,7 +1266,11 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       children: [
         _heading('Attendance', 'Your school day at a glance'),
         if (_s.attendancePending > 0)
-          _card(Text('${_s.attendancePending} saved capture(s) awaiting school confirmation. Do not submit again.')),
+          _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${_s.attendancePending} saved capture(s) awaiting school confirmation. Do not submit again.'),
+            if (_s.attendanceAccepted > 0)
+              Text('${_s.attendanceAccepted} accepted by server; final confirmation pending.'),
+          ])),
         if (_s.attendanceFailure.isNotEmpty)
           _card(Text(_s.attendanceFailure)),
         if (_history.error != null)
@@ -1308,13 +1326,13 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const Text('Present days'),
+                  const Text('Recorded days'),
                 ],
               ),
               Column(
                 children: [
                   Text(
-                    '$working',
+                    calendarKnown ? '$working' : '—',
                     style: const TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.bold,
@@ -1326,28 +1344,32 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
               Column(
                 children: [
                   Text(
-                    !_history.ready || working == 0
+                    !_history.ready || !calendarKnown || working == 0
                         ? '—'
-                        : '${(present / working * 100).clamp(0, 100).toStringAsFixed(0)}%',
+                        : '${(onWorkingDays / working * 100).toStringAsFixed(0)}%',
                     style: const TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.bold,
                       color: Colors.tealAccent,
                     ),
                   ),
-                  const Text('Attendance'),
+                  const Text('Recorded %'),
                 ],
               ),
             ],
           ),
         ),
+        if (!calendarKnown)
+          _card(const Text('School calendar for this month is not confirmed. Percentage is unavailable.')),
+        const Text('Missing records do not confirm absence.', style: TextStyle(fontSize: 12)),
+        const SizedBox(height: 12),
         if (_s.attendanceScheduleLabel.isNotEmpty)
           _card(Row(children: [
             const Icon(Icons.schedule, color: Colors.tealAccent),
             const SizedBox(width: 12),
             Expanded(child: Text(_s.attendanceScheduleLabel)),
           ])),
-        if (!_open(today))
+        if (!schoolOpen)
           _card(const Text('School is closed today. Attendance is disabled.'))
         else ...[
           if (lockReason.isNotEmpty) _card(Text(lockReason)),
