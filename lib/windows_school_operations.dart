@@ -246,6 +246,112 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     return mounted && _sameProfile;
   }
 
+  Future<void> _showAttendanceAuditHistory(Map<String,dynamic> row) async {
+    final events=(row['auditHistory'] as List? ?? []).whereType<Map>()
+        .map((v)=>Map<String,dynamic>.from(v)).toList();
+    if(!mounted)return;
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text('Attendance audit • ${row['name'] ?? 'Person'}'),
+      content:SizedBox(width:520,child:events.isEmpty
+        ? const Text('No correction or verification events are recorded.')
+        : SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+            for(final event in events.reversed)
+              ListTile(dense:true,title:Text(event['action']?.toString() ?? 'Updated'),
+                subtitle:Text([
+                  if((event['by']??'').toString().isNotEmpty) 'By: ${event['by']}',
+                  if((event['reason']??'').toString().isNotEmpty) 'Reason: ${event['reason']}',
+                  if(event['previousStatus']!=null) 'Previous: ${event['previousStatus']}',
+                  if(event['status']!=null) 'Status: ${event['status']}',
+                ].join(' • ')),
+                trailing:Text(event['at'] is num ? _time(event['at']) : '—')),
+          ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))],
+    ));
+  }
+
+  Future<void> _correctAttendance(Map<String,dynamic> row) async {
+    if(_correctionSaving||!_sameProfile||row['_localUnrecorded']==true)return;
+    final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
+    if(personId.isEmpty||date.isEmpty) return;
+    final day=DateTime.tryParse(date);if(day==null) return;
+    final oldEntry=_timestampMillis(row['entryCapturedAt']??row['checkIn']);
+    final oldExit=_timestampMillis(row['exitCapturedAt']??row['checkOut']);
+    TimeOfDay? entry=oldEntry>0?TimeOfDay.fromDateTime(attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(oldEntry))):null;
+    TimeOfDay? exit=oldExit>0?TimeOfDay.fromDateTime(attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(oldExit))):null;
+    final reason=TextEditingController();
+    setState(()=>_correctionSaving=true);
+    try{
+      final saved=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+        title:const Text('Correct attendance record'),
+        content:SizedBox(width:420,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Text('${row['name'] ?? 'Person'} • $date • $role'),
+          ListTile(title:const Text('Check-in'),subtitle:Text(entry?.format(ctx)??'Not recorded'),
+            trailing:const Icon(Icons.access_time),onTap:()async{final v=await showTimePicker(context:ctx,initialTime:entry??const TimeOfDay(hour:9,minute:0));if(v!=null&&ctx.mounted)update(()=>entry=v);}),
+          ListTile(title:const Text('Check-out'),subtitle:Text(exit?.format(ctx)??'Not recorded'),
+            trailing:const Icon(Icons.access_time),onTap:()async{final v=await showTimePicker(context:ctx,initialTime:exit??const TimeOfDay(hour:15,minute:0));if(v!=null&&ctx.mounted)update(()=>exit=v);}),
+          TextField(controller:reason,minLines:2,maxLines:4,maxLength:250,
+            decoration:const InputDecoration(labelText:'Correction reason (required)')),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save correction')),
+        ],
+      )));
+      if(saved!=true||!mounted||!_sameProfile)return;
+      final note=reason.text.trim();
+      if(entry==null||note.length<3||note.length>250)throw StateError('Check-in and a reason are required.');
+      int millis(TimeOfDay t)=>DateTime.utc(day.year,day.month,day.day,t.hour,t.minute)
+          .subtract(const Duration(hours:5,minutes:30)).millisecondsSinceEpoch;
+      final entryMs=millis(entry!),exitMs=exit==null?0:millis(exit!);
+      if(exitMs>0&&(exitMs<entryMs||exitMs-entryMs>=const Duration(days:1).inMilliseconds))
+        throw StateError('Check-out must be after check-in on the same school day.');
+      final id=sha256.convert(utf8.encode('$role/$personId/$date')).toString();
+      final ref=FirebaseFirestore.instance.collection('attendance_records').doc(id);
+      final before=(await ref.get()).data();
+      if(before==null||before['schoolId']!=FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']||
+          before['personId']!=personId||before['role']!=role||before['date']!=date)
+        throw StateError('Attendance owner changed. Refresh and review again.');
+      if(!await _authorizeAttendanceSetting('attendance_records/$id'))return;
+      if(!_sameProfile)return;
+      final email=FirebaseAuth.instance.currentUser?.email??'Admin';
+      final history=(before['auditHistory'] as List? ?? []).whereType<Map>()
+          .map((v)=>Map<String,dynamic>.from(v)).toList();
+      if(history.length>=1000)throw StateError('Audit history limit reached; archive the record before another correction.');
+      history.add({'action':'corrected','previousStatus':before['status']??(before['verifiedAbsent']==true?'verified_absent':'present'),
+        'status':exitMs>0?'checked_out':'checked_in','by':email,'at':DateTime.now().millisecondsSinceEpoch,
+        'reason':note,'previous':{'entryCapturedAt':oldEntry,'exitCapturedAt':oldExit,'verifiedAbsent':before['verifiedAbsent']==true},
+        'corrected':{'entryCapturedAt':entryMs,'exitCapturedAt':exitMs}});
+      final policy=before['classificationPolicy'] is Map?Map<String,dynamic>.from(before['classificationPolicy'] as Map):<String,dynamic>{};
+      final localEntry=DateTime.fromMillisecondsSinceEpoch(entryMs+19800000,isUtc:true);
+      final minute=localEntry.hour*60+localEntry.minute;
+      final short=exitMs>0&&policy['minimumFullDayMinutes'] is int&&
+          exitMs-entryMs<(policy['minimumFullDayMinutes'] as int)*60000;
+      final late=policy['lateMinute'] is int&&minute>=(policy['lateMinute'] as int);
+      final batch=FirebaseFirestore.instance.batch();
+      batch.requireUnchanged(ref,before);
+      batch.set(ref,{
+        'entryCapturedAt':entryMs,'exitCapturedAt':exitMs>0?exitMs:null,
+        'checkIn':entryMs,'checkOut':exitMs>0?exitMs:null,
+        'verifiedAbsent':false,'status':exitMs>0?'checked_out':'checked_in',
+        'lateArrival':late,'shortScanInterval':short,
+        'lastCorrectionReason':note,'lastCorrectedBy':email,
+        'lastCorrectedAt':FieldValue.serverTimestamp(),'auditHistory':history,
+        'updatedAt':FieldValue.serverTimestamp(),
+      },const SetOptions(merge:true));
+      await batch.commit();
+      if(!mounted||!_sameProfile)return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Attendance corrected. Full audit history retained.')));
+      await _load();
+      await WindowsConnectionCenter.refreshProfileAndSync();
+    }catch(e){
+      if(mounted&&_sameProfile)ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text('Attendance correction failed: ${e.toString().replaceFirst('Bad state: ', '')}')));
+    }finally{
+      reason.dispose();
+      if(mounted)setState(()=>_correctionSaving=false);
+    }
+  }
+
   Future<void> _markVerifiedAbsent(Map<String,dynamic> row) async {
     if (_absenceSaving || !_sameProfile || !_todayView || row['_localUnrecorded']!=true) return;
     final reasonController=TextEditingController();
@@ -949,9 +1055,24 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                           DataCell(Text(r['date'].toString())),
                           DataCell(Text(_rowStatus(r))),
                           DataCell(Tooltip(message: 'Time between device-reported captures; not payroll working hours.', child: Text(_capturedDuration(r)))),
-                          DataCell(IconButton(tooltip: 'View person history',
-                            onPressed: attendanceReportIdentity(r).isEmpty ? null : () => _personHistory(r),
-                            icon: const Icon(Icons.history))),
+                          DataCell(PopupMenuButton<String>(
+                            tooltip:'Attendance actions',
+                            onSelected:(action){
+                              if(action=='person_history')_personHistory(r);
+                              if(action=='audit')_showAttendanceAuditHistory(r);
+                              if(action=='correct')_correctAttendance(r);
+                              if(action=='absent')_markVerifiedAbsent(r);
+                            },
+                            itemBuilder:(_)=>[
+                              const PopupMenuItem(value:'person_history',child:Text('Person history')),
+                              const PopupMenuItem(value:'audit',child:Text('Correction audit history')),
+                              if(r['_localUnrecorded']!=true)
+                                const PopupMenuItem(value:'correct',child:Text('Correct attendance')),
+                              if(r['_localUnrecorded']==true&&_rowStatus(r)=='Not marked locally')
+                                const PopupMenuItem(value:'absent',child:Text('Mark verified absent')),
+                            ],
+                            child:const Icon(Icons.more_horiz),
+                          )),
                         ],
                       ),
                     )
