@@ -1316,6 +1316,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         .map((r) => r['date'] as String).toSet();
     final working = workingDays.length, present = recordedDays.length;
     final onWorkingDays = recordedDays.intersection(workingDays).length;
+    final verifiedAbsentDays = _attendance.where((r)=>r['verifiedAbsent']==true&&r['date'] is String&&(r['date'] as String).startsWith('$_monthKey-')).map((r)=>r['date'] as String).toSet().length;
     final policy = _s.dashboard['attendanceStatus'];
     final schoolOpen = policy is Map && policy['day'] == todayKey && policy['open'] is bool
         ? policy['open'] as bool : _open(today);
@@ -1425,6 +1426,8 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         ),
         if (!calendarKnown)
           _card(const Text('School calendar for this month is not confirmed. Percentage is unavailable.')),
+        if (verifiedAbsentDays > 0)
+          _card(Text('Verified absent: $verifiedAbsentDays day(s). Contact the school administrator if this needs correction.')),
         const Text('Missing records do not confirm absence.', style: TextStyle(fontSize: 12)),
         const SizedBox(height: 12),
         if (_s.link?.role == 'student')
