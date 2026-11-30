@@ -1608,7 +1608,7 @@ function VS_layoutTargets(collection) {
 }
 function VS_layoutPartition(collection,data) {
   const role=String(data.role||data.ownerRole||data.personRole||data.staffType||data.staffCategory||data.type||'').toLowerCase().replace(/[ _-]/g,'');
-  if(collection==='teacher_attendance')return role==='teacher'?0:['staff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0?1:2;
+  if(collection==='teacher_attendance')return role==='teacher'?0:['staff','officestaff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0?1:2;
   if(collection==='teachers_directory')return ['teacher','teaching','teachingstaff'].indexOf(role)>=0?0:['staff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0?1:2;
   if(['attendance_records','attendance_logs'].indexOf(collection)>=0){
     if(role==='student'||data.studentId&&!data.teacherId)return 0;
