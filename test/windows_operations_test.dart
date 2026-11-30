@@ -26,6 +26,7 @@ import '../lib/windows_local_settings.dart';
 import '../lib/windows_local_session.dart';
 import '../lib/windows_sync_engine.dart';
 import '../lib/windows_school_operations.dart';
+import '../lib/windows_attendance_report.dart';
 import '../lib/promotion_session_policy.dart';
 
 void main() {
@@ -972,6 +973,24 @@ void main() {
       image.dispose();
     });
   });
+  test('Attendance register uses exact IST dates and unique person-days', () {
+    final now = DateTime.utc(2026,11,29,19); // 30 Nov in India.
+    final day = DateTime(2026,11,30);
+    expect(attendanceReportIncludes('2026-11-30',day,'day',now),true);
+    expect(attendanceReportIncludes('2026-12-01',day,'year',now),false);
+    expect(attendanceReportIncludes('2026-02-30',day,'year',now),false);
+    expect(attendanceReportIncludes('2026-10-01',day,'month',now),false);
+    final rows = <Map<String,dynamic>>[
+      {'personId':'p','date':'2026-11-29','checkIn':1},
+      {'personId':'p','date':'2026-11-29','checkIn':2},
+      {'personId':'p','date':'2026-11-30','checkIn':3},
+      {'personId':'q','date':'2026-11-30','checkIn':0},
+    ];
+    expect(attendanceReportCount(rows,'checkIn',(v)=>v is num && v>0),2);
+    expect(attendanceCsvCell('=1+1'), '"\'=1+1"');
+    expect(attendanceCsvCell('a"b'), '"a""b"');
+  });
+
   testWidgets('Attendance overview refreshes committed mobile records and configured school closure', (tester) async {
     tester.view.physicalSize = const Size(1500, 1000);
     tester.view.devicePixelRatio = 1;
