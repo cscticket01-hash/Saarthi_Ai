@@ -1,4 +1,5 @@
 import 'windows_support_history.dart';
+import 'attendance_schedule.dart';
 import 'windows_firebase_sync.dart';
 import 'dart:io' show Platform;
 import 'dart:typed_data';
@@ -37,41 +38,79 @@ class SchoolAttendanceOverview extends StatefulWidget {
 
 class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   late final String _profileId;
-  DateTime _day = DateTime.now();
+  DateTime _day = DateTime.parse(attendanceDay(DateTime.now()));
   String _role = 'student';
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _records = [];
   Map<String, dynamic> _calendar = {};
+  List<int> _closedWeekdays = [0];
+  final _attendanceSubscriptions = <StreamSubscription<void>>[];
+  Timer? _attendanceReload;
+  int _loadGeneration = 0;
+  bool _calendarSaving = false;
+  String _search = '';
+  bool get _sameProfile => FirebaseFirestore.instance.activeProfileId == _profileId;
+  bool get _schoolOpen => _calendar['isOpen'] is bool
+      ? _calendar['isOpen'] as bool
+      : !_closedWeekdays.contains(_day.weekday % 7);
   @override
   void initState() {
     super.initState();
-    _profileId = FirebaseFirestore.instance.activeProfileId;
+    final db = FirebaseFirestore.instance;
+    _profileId = db.activeProfileId;
+    for (final collection in ['attendance_records', 'school_calendar', 'school_settings']) {
+      _attendanceSubscriptions.add(db.watchCollectionChanges(collection).listen((_) {
+        if (!mounted || !_sameProfile) return;
+        _attendanceReload?.cancel();
+        _attendanceReload = Timer(const Duration(milliseconds: 60), () {
+          if (mounted && _sameProfile) unawaited(_load());
+        });
+      }));
+    }
     _load();
   }
 
+  @override
+  void dispose() {
+    _attendanceReload?.cancel();
+    for (final subscription in _attendanceSubscriptions) {
+      unawaited(subscription.cancel());
+    }
+    super.dispose();
+  }
+
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final origin = FirebaseFirestore.instance.activeProfileId;
+    if (!mounted || !_sameProfile) return;
+    final generation = ++_loadGeneration;
+    setState(() { _loading = true; _error = null; });
     final day = _day, role = _role;
-    bool current() => mounted && origin == FirebaseFirestore.instance.activeProfileId && day == _day && role == _role;
+    bool current() => mounted && _sameProfile && generation == _loadGeneration;
     try {
       final records = await FirebaseFirestore.instance
           .collection('attendance_records')
+          .where('date', isEqualTo: schoolDateKey(day))
+          .where('role', isEqualTo: role)
           .get();
       final calendar = await FirebaseFirestore.instance
           .collection('school_calendar')
           .doc(schoolDateKey(day))
           .get();
+      final config = await FirebaseFirestore.instance.collection('school_settings').doc('calendar').get();
+      final closed = config.data()?['closedWeekdays'] ?? [0];
+      if (closed is! List || closed.any((v) => v is! int || v < 0 || v > 6)) {
+        throw StateError('School calendar settings require review.');
+      }
       if (current())
         setState(() {
           _records = records.docs
               .map((d) => {'id': d.id, ...d.data()})
               .where(
-                (d) => d['date'] == schoolDateKey(day) && d['role'] == role,
+                (d) => d['date'] == schoolDateKey(day) && d['role'] == role && d['_syncDeleted'] != true,
               )
               .toList();
           _calendar = calendar.data() ?? {};
+          _closedWeekdays = List<int>.from(closed);
           _error = null;
         });
     } catch (e) {
@@ -158,26 +197,27 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     }
   }
 
+  int _timestampMillis(dynamic t) => t is Timestamp
+      ? t.millisecondsSinceEpoch
+      : t is num && t.isFinite ? t.toInt() : 0;
+  int _uniqueCount(String field) => _records.where((r) => _timestampMillis(r[field]) > 0)
+      .map((r) => (r['personId'] ?? r['documentId'] ?? r['id']).toString()).toSet().length;
   String _time(dynamic t) {
-    final n = t is Timestamp
-        ? t.millisecondsSinceEpoch
-        : t is num
-        ? t.toInt()
-        : 0;
-    if (n == 0) return '—';
-    final d = DateTime.fromMillisecondsSinceEpoch(n);
+    final n = _timestampMillis(t);
+    if (n <= 0) return '—';
+    final d = attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(n));
     return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
   Future<void> _calendarEdit() async {
     final origin = _profileId, day = _day;
-    if (FirebaseFirestore.instance.activeProfileId != origin) return;
-    bool open = _calendar['isOpen'] is bool
-        ? _calendar['isOpen']
-        : day.weekday != DateTime.sunday;
+    if (!_sameProfile || _loading || _error != null || _calendarSaving) return;
+    setState(() => _calendarSaving = true);
+    bool open = _schoolOpen;
     final reason = TextEditingController(
       text: _calendar['reason']?.toString() ?? '',
     );
+    try {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) { WindowsAppearance.watch(ctx); return  StatefulBuilder(
@@ -218,10 +258,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         ); },
       ); },
     );
-    if (FirebaseFirestore.instance.activeProfileId != origin) {
-      reason.dispose();
-      return;
-    }
+    if (!mounted || FirebaseFirestore.instance.activeProfileId != origin || day != _day) return;
     if (saved == true) {
       await FirebaseFirestore.instance
           .collection('school_calendar')
@@ -233,10 +270,19 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             'updatedAt': FieldValue.serverTimestamp(),
             'updatedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
           });
+      if (mounted && _sameProfile) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Calendar saved locally. School sync pending.')));
+        await _load();
+      }
       await WindowsConnectionCenter.refreshProfileAndSync();
-      if (mounted) _load();
     }
-    reason.dispose();
+    } catch (e) {
+      if (mounted && _sameProfile) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Calendar save/sync needs attention: $e')));
+    } finally {
+      reason.dispose();
+      if (mounted) setState(() => _calendarSaving = false);
+    }
   }
 
   @override
@@ -247,10 +293,14 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     return Scaffold(
     appBar: AppBar(
       title: const Text('Attendance & school calendar'),
-      actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
+      actions: [IconButton(tooltip: 'Refresh local attendance', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
     ),
     body: LayoutBuilder(
       builder: (ctx, c) {WindowsAppearance.watch(ctx);
+        final visibleRecords = _records.where((r) => _search.isEmpty ||
+          ['name','studentClass','rollNo','personId','documentId'].any((key) =>
+            (r[key]?.toString() ?? '').toLowerCase().contains(_search))).toList()
+          ..sort((a,b) => (a['name']?.toString() ?? '').toLowerCase().compareTo((b['name']?.toString() ?? '').toLowerCase()));
         final cal = Card(
           child: Padding(
             padding: const EdgeInsets.all(18),
@@ -267,23 +317,20 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   firstDate: DateTime(2020),
                   lastDate: DateTime(2100),
                   onDateChanged: (d) {
-                    setState(() => _day = d);
+                    setState(() { _day = d; _records = []; _calendar = {}; });
                     _load();
                   },
                 ),
                 Text(
-                  (_calendar['isOpen'] is bool
-                          ? _calendar['isOpen']
-                          : _day.weekday != DateTime.sunday)
-                      ? 'School open'
-                      : 'School closed',
+                  _loading ? 'Reading calendar…' : _error != null ? 'Calendar status unavailable' :
+                    _schoolOpen ? 'School open' : 'School closed',
                   style: const TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.bold),
                 ),
                 if ((_calendar['reason']?.toString() ?? '').isNotEmpty)
                   Text(_calendar['reason'].toString()),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
-                  onPressed: _calendarEdit,
+                  onPressed: _loading || _error != null || _calendarSaving ? null : _calendarEdit,
                   icon: const Icon(Icons.edit_calendar),
                   label: const Text('Set open / closed'),
                 ),
@@ -318,7 +365,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   ],
                   selected: {_role},
                   onSelectionChanged: (v) {
-                    setState(() => _role = v.first);
+                    setState(() { _role = v.first; _records = []; });
                     _load();
                   },
                 ),
@@ -327,14 +374,22 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             ),
             const SizedBox(height: 18),
             Text(
-              '${_records.length} check-ins • ${_records.where((r) => r['checkOut'] != null).length} check-outs',
+              _loading ? 'Loading attendance…' : _error != null ? 'Attendance read needs attention' :
+              '${_uniqueCount('checkIn')} recorded check-ins • ${_uniqueCount('checkOut')} recorded check-outs',
               style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
+            ),
+            const SizedBox(height: 12),
+            const Text('Mobile attendance • school records • India time (IST)'),
+            const SizedBox(height: 10),
+            TextField(
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search name / class / ID'),
+              onChanged: (v) => setState(() => _search = v.trim().toLowerCase()),
             ),
             const SizedBox(height: 16),
             if (_loading) const LinearProgressIndicator(),
             if (_error != null)
               Text(_error!, style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent))),
-            if (!_loading && _records.isEmpty)
+            if (!_loading && _error == null && _records.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 35),
                 child: Text('No attendance records for this date.'),
@@ -349,7 +404,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   DataColumn(label: Text('Check-out')),
                   DataColumn(label: Text('Date')),
                 ],
-                rows: _records
+                rows: visibleRecords
                     .map(
                       (r) => DataRow(
                         cells: [
@@ -361,8 +416,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                                   : r['personId']?.toString() ?? '',
                             ),
                           ),
-                          DataCell(Text(_time(r['checkIn']))),
-                          DataCell(Text(_time(r['checkOut']))),
+                          DataCell(Text(_time(r['entryCapturedAt'] ?? r['checkIn']))),
+                          DataCell(Text(_time(r['exitCapturedAt'] ?? r['checkOut']))),
                           DataCell(Text(r['date'].toString())),
                         ],
                       ),
