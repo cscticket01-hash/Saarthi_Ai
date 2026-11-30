@@ -1,5 +1,11 @@
 import 'windows_support_history.dart';
 import 'attendance_schedule.dart';
+import 'windows_attendance_report.dart';
+import 'windows_save_pdf.dart';
+import 'windows_receipt_print_dialog.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:flutter/services.dart' show rootBundle;
 import 'windows_firebase_sync.dart';
 import 'dart:io' show Platform;
 import 'dart:typed_data';
@@ -50,6 +56,13 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   int _loadGeneration = 0;
   bool _calendarSaving = false;
   String _search = '';
+  String _period = 'day', _classFilter = '', _sectionFilter = '', _statusFilter = '', _personFilter = '';
+  int _pageIndex = 0;
+  static const _pageSize = 50;
+  bool _exporting = false;
+  List<Map<String, dynamic>> _roster = [];
+  bool _rosterReady = false;
+  bool get _todayView => _period == 'day' && schoolDateKey(_day) == attendanceDay(DateTime.now());
   bool get _sameProfile => FirebaseFirestore.instance.activeProfileId == _profileId;
   bool get _schoolOpen => _calendar['isOpen'] is bool
       ? _calendar['isOpen'] as bool
@@ -59,7 +72,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     super.initState();
     final db = FirebaseFirestore.instance;
     _profileId = db.activeProfileId;
-    for (final collection in ['attendance_records', 'school_calendar', 'school_settings']) {
+    for (final collection in ['attendance_records', 'school_calendar', 'school_settings', 'students_directory', 'teachers_directory']) {
       _attendanceSubscriptions.add(db.watchCollectionChanges(collection).listen((_) {
         if (!mounted || !_sameProfile) return;
         _attendanceReload?.cancel();
@@ -84,14 +97,14 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     if (!mounted || !_sameProfile) return;
     final generation = ++_loadGeneration;
     setState(() { _loading = true; _error = null; });
-    final day = _day, role = _role;
+    final day = _day, role = _role, period = _period;
+    final now = DateTime.now();
     bool current() => mounted && _sameProfile && generation == _loadGeneration;
     try {
-      final records = await FirebaseFirestore.instance
-          .collection('attendance_records')
-          .where('date', isEqualTo: schoolDateKey(day))
-          .where('role', isEqualTo: role)
-          .get();
+      final db = FirebaseFirestore.instance;
+      final query = db.collection('attendance_records').where('role', isEqualTo: role);
+      final records = await (period == 'day'
+          ? query.where('date', isEqualTo: schoolDateKey(day)) : query).get();
       if (!current()) return;
       final calendar = await FirebaseFirestore.instance
           .collection('school_calendar')
@@ -103,16 +116,40 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       if (closed is! List || closed.any((v) => v is! int || v < 0 || v > 6)) {
         throw StateError('School calendar settings require review.');
       }
+      if (!current()) return;
+      final roster = <Map<String, dynamic>>[];
+      final todayView = period == 'day' && schoolDateKey(day) == attendanceDay(now);
+      if (todayView) {
+        final directory = await db.collection(role == 'student' ? 'students_directory' : 'teachers_directory').get();
+        if (!current()) return;
+        for (final d in directory.docs) {
+          final p = d.data();
+          if (p['_syncDeleted'] == true || p['active'] == false || p['inactive'] == true) continue;
+          final stable = p['mobileStableId']?.toString().trim() ?? '';
+          roster.add({
+            'personId': stable.isEmpty ? d.id : stable, 'documentId': d.id,
+            'name': p['name'] ?? p['studentName'] ?? p['teacherName'] ?? d.id,
+            'studentClass': p['class'] ?? p['studentClass'],
+            'section': p['section'], 'rollNo': p['rollNo'],
+            'displayId': p['uid'] ?? p['studentUid'] ?? p['teacherId'] ?? d.id,
+            'date': schoolDateKey(day), 'role': role, '_localUnrecorded': true,
+          });
+        }
+      }
       if (current())
         setState(() {
+          _roster = roster;
+          _rosterReady = todayView;
           _records = records.docs
               .map((d) => {'id': d.id, ...d.data()})
               .where(
-                (d) => d['date'] == schoolDateKey(day) && d['role'] == role && d['_syncDeleted'] != true,
+                (d) => attendanceReportIncludes(d['date'], day, period, now) &&
+                    d['role'] == role && d['_syncDeleted'] != true,
               )
               .toList();
           _calendar = calendar.data() ?? {};
           _closedWeekdays = List<int>.from(closed);
+          _pageIndex = 0;
           _error = null;
         });
     } catch (e) {
@@ -202,8 +239,148 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   int _timestampMillis(dynamic t) => t is Timestamp
       ? t.millisecondsSinceEpoch
       : t is num && t.isFinite ? t.toInt() : 0;
-  int _uniqueCount(String field) => _records.where((r) => _timestampMillis(r[field]) > 0)
-      .map((r) => (r['personId'] ?? r['documentId'] ?? r['id']).toString()).toSet().length;
+  int _uniqueCount(String field) => attendanceReportCount(_records, field, (v) => _timestampMillis(v) > 0);
+  List<Map<String, dynamic>> get _displayRows {
+    if (!_todayView || !_rosterReady) return _records;
+    final people = <String, Map<String, dynamic>>{};
+    for (final r in _roster) {
+      final id = attendanceReportIdentity(r);
+      if (id.isNotEmpty) people[id] = r;
+    }
+    final seen = <String>{};
+    final documentIds = <String>{};
+    final rows = <Map<String, dynamic>>[];
+    for (final r in _records) {
+      final id = attendanceReportIdentity(r);
+      if (id.isNotEmpty) seen.add(id);
+      final document = r['documentId']?.toString() ?? '';
+      if (document.isNotEmpty) documentIds.add(document);
+      final p = people[id];
+      rows.add(p == null ? r : {
+        ...r, 'displayId': p['displayId'],
+        'studentClass': r['studentClass'] ?? p['studentClass'],
+        'section': r['section'] ?? p['section'],
+        'rollNo': r['rollNo'] ?? p['rollNo'],
+      });
+    }
+    for (final p in people.values) {
+      if (seen.contains(attendanceReportIdentity(p))) continue;
+      rows.add({
+        ...p,
+        if (documentIds.contains(p['documentId'])) '_identityReview': true,
+      });
+    }
+    return rows;
+  }
+
+  String _rowStatus(Map<String, dynamic> r) {
+    if (r['_identityReview'] == true) return 'Identity review';
+    if (r['_localUnrecorded'] == true) return _schoolOpen ? 'Not marked locally' : 'School closed';
+    if (_timestampMillis(r['checkIn']) <= 0) return 'Review record';
+    return _timestampMillis(r['checkOut']) > 0 ? 'Checked out' : 'Checked in';
+  }
+
+  String _value(Map<String, dynamic> r, String key) => r[key]?.toString().trim() ?? '';
+  List<Map<String, dynamic>> get _visibleRecords => _displayRows.where((r) {
+    return (_search.isEmpty || ['name','studentClass','section','rollNo','personId','documentId','displayId']
+      .any((key) => _value(r,key).toLowerCase().contains(_search))) &&
+      (_classFilter.isEmpty || _value(r,'studentClass') == _classFilter) &&
+      (_sectionFilter.isEmpty || _value(r,'section') == _sectionFilter) &&
+      (_statusFilter.isEmpty || _rowStatus(r) == _statusFilter) &&
+      (_personFilter.isEmpty || attendanceReportIdentity(r) == _personFilter);
+  }).toList()..sort((a,b) {
+    final byDate = _value(b,'date').compareTo(_value(a,'date'));
+    return byDate != 0 ? byDate : _value(a,'name').toLowerCase().compareTo(_value(b,'name').toLowerCase());
+  });
+
+  void _changePeriod(String period) {
+    if (period == _period) return;
+    setState(() {
+      _period = period; _records = []; _roster = []; _rosterReady = false;
+      _pageIndex = 0; _statusFilter = '';
+    });
+    unawaited(_load());
+  }
+
+  void _personHistory(Map<String, dynamic> row) {
+    final id = attendanceReportIdentity(row);
+    if (id.isEmpty) return;
+    setState(() {
+      _personFilter = id; _period = 'year'; _classFilter = ''; _sectionFilter = '';
+      _statusFilter = ''; _records = []; _roster = []; _rosterReady = false; _pageIndex = 0;
+    });
+    unawaited(_load());
+  }
+
+  static const _reportHeaders = ['Name','Class','Section','Roll / ID','Date','Check-in IST','Check-out IST','Status'];
+  List<String> _reportRow(Map<String, dynamic> r) => [
+    _value(r,'name'), _value(r,'studentClass'), _value(r,'section'),
+    _value(r,'displayId').isNotEmpty ? _value(r,'displayId') :
+      (_role == 'student' && _value(r,'rollNo').isNotEmpty ? _value(r,'rollNo') : attendanceReportIdentity(r)),
+    _value(r,'date'), _time(r['entryCapturedAt'] ?? r['checkIn']),
+    _time(r['exitCapturedAt'] ?? r['checkOut']), _rowStatus(r),
+  ];
+
+  Future<void> _export(bool csv) async {
+    if (_loading || _error != null || _exporting || !_sameProfile) return;
+    final selected = _visibleRecords;
+    if (selected.isEmpty) return;
+    final rows = selected.map(_reportRow).toList();
+    final period = attendanceReportPeriod(_day, _period);
+    final role = _role == 'student' ? 'Students' : 'Teachers';
+    final identity = FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'];
+    bool current() => mounted && _sameProfile &&
+        FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'] == identity;
+    setState(() => _exporting = true);
+    try {
+      if (csv) {
+        final text = [_reportHeaders, ...rows].map((r) => r.map(attendanceCsvCell).join(',')).join('\r\n');
+        final saved = await WindowsSavePdf.save(Uint8List.fromList([0xef, 0xbb, 0xbf, ...utf8.encode(text)]),
+          'attendance-${role.toLowerCase()}-$period.csv', csv: true, isCurrent: current);
+        if (saved != null && current()) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Attendance CSV saved.')));
+      } else {
+        if (rows.length > 1000) throw StateError('Filter to 1000 rows for PDF, or export all rows as CSV.');
+        if (!current()) return;
+        await WindowsReceiptPrintDialog.openPrepared(context,
+          title: 'Attendance • $role', subtitle: '$period • Local school records • IST', isCurrent: current,
+          prepare: () async {
+            final font = pw.Font.ttf(await rootBundle.load('assets/id_card_regular.ttf'));
+            final bold = pw.Font.ttf(await rootBundle.load('assets/id_card_bold.ttf'));
+            final fallback = [
+              pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansBengali[wdth,wght].ttf')),
+              pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansDevanagari[wdth,wght].ttf')),
+            ];
+            if (!current()) throw StateError('School changed. Reopen attendance.');
+            final pdf = pw.Document();
+            pw.Widget cell(String text, bool header) => pw.Padding(
+              padding: const pw.EdgeInsets.all(4),
+              child: pw.Text(text, maxLines: 3, style: pw.TextStyle(
+                font: header ? bold : font, fontFallback: fallback, fontSize: 8)),
+            );
+            pdf.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a4, maxPages: 100,
+              build: (_) => [
+                pw.Text('Attendance register - $role', style: pw.TextStyle(font: bold, fontSize: 16)),
+                pw.Text('$period | Local school records | IST', style: pw.TextStyle(font: font, fontSize: 10)),
+                pw.SizedBox(height: 8),
+                pw.Text('A missing local record does not confirm absence.', style: pw.TextStyle(font: font, fontSize: 9)),
+                pw.SizedBox(height: 10),
+                pw.Table(border: pw.TableBorder.all(width: .4), children: [
+                  pw.TableRow(repeat: true, children: _reportHeaders.map((v) => cell(v,true)).toList()),
+                  for (final row in rows) pw.TableRow(children: row.map((v) => cell(v,false)).toList()),
+                ]),
+              ],
+            ));
+            return pdf.save();
+          },
+        );
+      }
+    } catch (e) {
+      if (current()) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Attendance export failed: $e')));
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
   String _time(dynamic t) {
     final n = _timestampMillis(t);
     if (n <= 0) return '—';
@@ -299,10 +476,21 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     ),
     body: LayoutBuilder(
       builder: (ctx, c) {WindowsAppearance.watch(ctx);
-        final visibleRecords = _records.where((r) => _search.isEmpty ||
-          ['name','studentClass','rollNo','personId','documentId'].any((key) =>
-            (r[key]?.toString() ?? '').toLowerCase().contains(_search))).toList()
-          ..sort((a,b) => (a['name']?.toString() ?? '').toLowerCase().compareTo((b['name']?.toString() ?? '').toLowerCase()));
+        final visibleRecords = _visibleRecords;
+        final allRows = _displayRows;
+        final pages = visibleRecords.isEmpty ? 1 : (visibleRecords.length + _pageSize - 1) ~/ _pageSize;
+        final page = _pageIndex >= pages ? pages - 1 : _pageIndex;
+        final pageRows = visibleRecords.skip(page * _pageSize).take(_pageSize);
+        Widget filter(String label, String value, Iterable<String> options, ValueChanged<String> change) {
+          final values = options.where((v) => v.isNotEmpty).toSet().toList()..sort();
+          return SizedBox(width: 155, child: DropdownButtonFormField<String>(
+            value: values.contains(value) ? value : '',
+            isExpanded: true, decoration: InputDecoration(labelText: label),
+            items: [const DropdownMenuItem(value: '', child: Text('All')),
+              for (final v in values) DropdownMenuItem(value: v, child: Text(v, maxLines: 1, overflow: TextOverflow.ellipsis))],
+            onChanged: (v) => setState(() { change(v ?? ''); _pageIndex = 0; }),
+          ));
+        }
         final cal = Card(
           child: Padding(
             padding: const EdgeInsets.all(18),
@@ -319,7 +507,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   firstDate: DateTime(2020),
                   lastDate: DateTime(2100),
                   onDateChanged: (d) {
-                    setState(() { _day = d; _records = []; _calendar = {}; });
+                    setState(() { _day = d; _records = []; _calendar = {}; _roster = []; _rosterReady = false; _pageIndex = 0;
+                      _classFilter = ''; _sectionFilter = ''; _statusFilter = ''; });
                     _load();
                   },
                 ),
@@ -360,7 +549,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               runSpacing: 10,
               children: [
                 Text(
-                  schoolDateKey(_day),
+                  attendanceReportPeriod(_day, _period),
                   style: const TextStyle(fontFamily: 'Segoe UI', 
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
@@ -379,13 +568,27 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   ],
                   selected: {_role},
                   onSelectionChanged: (v) {
-                    setState(() { _role = v.first; _records = []; });
+                    setState(() { _role = v.first; _records = []; _roster = []; _rosterReady = false; _pageIndex = 0;
+                      _classFilter = ''; _sectionFilter = ''; _statusFilter = ''; _personFilter = ''; });
                     _load();
                   },
                 ),
                 ]),
               ],
             ),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              SegmentedButton<String>(
+                segments: const [ButtonSegment(value: 'day', label: Text('Daily')),
+                  ButtonSegment(value: 'month', label: Text('Monthly')), ButtonSegment(value: 'year', label: Text('Yearly'))],
+                selected: {_period}, onSelectionChanged: (v) => _changePeriod(v.first)),
+              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(false),
+                icon: const Icon(Icons.print), label: const Text('A4 preview / PDF')),
+              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(true),
+                icon: const Icon(Icons.download), label: const Text('Excel CSV')),
+              if (_personFilter.isNotEmpty) TextButton.icon(onPressed: () => setState(() { _personFilter = ''; _pageIndex = 0; }),
+                icon: const Icon(Icons.close), label: const Text('Clear person history filter')),
+            ]),
             const SizedBox(height: 18),
             Text(
               _loading ? 'Loading attendance…' : _error != null ? 'Attendance read needs attention' :
@@ -396,6 +599,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             Wrap(spacing: 8, runSpacing: 8, children: [
               metric('Recorded check-ins', _uniqueCount('checkIn'), Icons.login),
               metric('Recorded check-outs', _uniqueCount('checkOut'), Icons.logout),
+              if (_todayView && _rosterReady) ...[
+                metric('Local directory', _roster.length, Icons.groups),
+                if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
+              ],
             ]),
             const SizedBox(height: 12),
             const Text('Mobile attendance • school records • India time (IST)'),
@@ -403,18 +610,26 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             const SizedBox(height: 10),
             TextField(
               decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search name / class / ID'),
-              onChanged: (v) => setState(() => _search = v.trim().toLowerCase()),
+              onChanged: (v) => setState(() { _search = v.trim().toLowerCase(); _pageIndex = 0; }),
             ),
+            const SizedBox(height: 8),
+            Wrap(spacing: 10, runSpacing: 8, children: [
+              if (_role == 'student') ...[
+                filter('Class', _classFilter, allRows.map((r) => _value(r,'studentClass')), (v) => _classFilter = v),
+                filter('Section', _sectionFilter, allRows.map((r) => _value(r,'section')), (v) => _sectionFilter = v),
+              ],
+              filter('Status', _statusFilter, allRows.map(_rowStatus), (v) => _statusFilter = v),
+            ]),
             const SizedBox(height: 16),
             if (_loading) const LinearProgressIndicator(),
             if (_error != null)
               Text(_error!, style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent))),
-            if (ready && _records.isNotEmpty && visibleRecords.isEmpty)
+            if (ready && allRows.isNotEmpty && visibleRecords.isEmpty)
               const Padding(padding: EdgeInsets.all(16), child: Text('No records match your search.')),
-            if (!_loading && _error == null && _records.isEmpty)
+            if (ready && allRows.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 35),
-                child: Text('No attendance records for this date.'),
+                child: Text('No attendance records for this period.'),
               ),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -425,8 +640,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   DataColumn(label: Text('Check-in')),
                   DataColumn(label: Text('Check-out')),
                   DataColumn(label: Text('Date')),
+                  DataColumn(label: Text('Status')),
+                  DataColumn(label: Text('History')),
                 ],
-                rows: visibleRecords
+                rows: pageRows
                     .map(
                       (r) => DataRow(
                         cells: [
@@ -434,19 +651,30 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                           DataCell(
                             Text(
                               _role == 'student'
-                                  ? '${r['studentClass']} • ${r['rollNo']}'
-                                  : r['personId']?.toString() ?? '',
+                                  ? [_value(r,'studentClass'), _value(r,'section'), _value(r,'rollNo')].where((v) => v.isNotEmpty).join(' • ')
+                                  : (_value(r,'displayId').isNotEmpty ? _value(r,'displayId') : attendanceReportIdentity(r)),
                             ),
                           ),
                           DataCell(Text(_time(r['entryCapturedAt'] ?? r['checkIn']))),
                           DataCell(Text(_time(r['exitCapturedAt'] ?? r['checkOut']))),
                           DataCell(Text(r['date'].toString())),
+                          DataCell(Text(_rowStatus(r))),
+                          DataCell(IconButton(tooltip: 'View person history',
+                            onPressed: attendanceReportIdentity(r).isEmpty ? null : () => _personHistory(r),
+                            icon: const Icon(Icons.history))),
                         ],
                       ),
                     )
                     .toList(),
               ),
             ),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              Text('${visibleRecords.length} rows • Page ${page + 1} of $pages'),
+              IconButton(tooltip: 'Previous page', onPressed: page == 0 ? null : () => setState(() => _pageIndex = page - 1),
+                icon: const Icon(Icons.chevron_left)),
+              IconButton(tooltip: 'Next page', onPressed: page + 1 >= pages ? null : () => setState(() => _pageIndex = page + 1),
+                icon: const Icon(Icons.chevron_right)),
+            ]),
           ],
         );
         return SingleChildScrollView(
