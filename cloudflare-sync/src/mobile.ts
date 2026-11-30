@@ -1,5 +1,5 @@
 import {boundedBody,demand,digest,signature} from './protocol';
-type Policy={schoolId:string;sessionHash:string;expiresAt:number;role:string;personId:string;documentId:string;qrHash:string;day:string;open:boolean;latitude:number;longitude:number;radiusMeters:number;schedule?:{enabled:boolean;startMinute:number;endMinute:number;checkoutEnabled?:boolean}};
+type Policy={schoolId:string;sessionHash:string;expiresAt:number;role:string;personId:string;documentId:string;qrHash:string;day:string;open:boolean;latitude:number;longitude:number;radiusMeters:number;scheduleRole?:string;schedule?:{enabled:boolean;startMinute:number;endMinute:number;checkoutEnabled?:boolean}};
 export async function mobileRequest(request:Request,env:Env):Promise<unknown>{
  const raw=await boundedBody(request,20000),body=JSON.parse(raw) as {grant:string;schoolId:string;request:Record<string,unknown>};
  demand(typeof body.grant==='string'&&body.grant.length<12000,'Refresh attendance approval',409);
@@ -38,8 +38,9 @@ export async function mobileRequest(request:Request,env:Env):Promise<unknown>{
  demand(p.open===true,'School is closed today. Attendance is disabled for everyone');
  const captured=b.clientCapturedAt??Date.now();demand(Number.isSafeInteger(captured)&&Number(captured)>0&&Number(captured)<=Date.now()+120000&&new Date(Number(captured)+19800000).toISOString().slice(0,10)===p.day,'Attendance capture date needs school review',409);
  const at=new Date(Number(captured)+19800000),minute=at.getUTCHours()*60+at.getUTCMinutes(),w=p.schedule;
- if(p.role==='student'&&b.mode==='exit'&&w?.checkoutEnabled===false)demand(false,'Student check-out is disabled by this school');
- if(p.role==='student'&&b.mode!=='exit'&&w&&w.enabled!==false)demand(w.enabled===true&&Number.isInteger(w.startMinute)&&Number.isInteger(w.endMinute)&&w.startMinute>=0&&w.endMinute<=1440&&w.startMinute<w.endMinute&&minute>=w.startMinute&&minute<w.endMinute,'Student attendance is outside the school schedule');
+ const scheduleApplies=p.role==='student'||p.role==='teacher'&&p.scheduleRole==='teacher';
+ if(scheduleApplies&&b.mode==='exit'&&w?.checkoutEnabled===false)demand(false,'Student check-out is disabled by this school');
+ if(scheduleApplies&&b.mode!=='exit'&&w&&w.enabled!==false)demand(w.enabled===true&&Number.isInteger(w.startMinute)&&Number.isInteger(w.endMinute)&&w.startMinute>=0&&w.endMinute<=1440&&w.startMinute<w.endMinute&&minute>=w.startMinute&&minute<w.endMinute,'Student attendance is outside the school schedule');
  const lat=Number(b.latitude),lng=Number(b.longitude),accuracy=Number(b.accuracy),radius=Number(p.radiusMeters);
  demand(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180&&Number.isFinite(accuracy)&&accuracy>=0&&accuracy<=radius&&radius>=25&&radius<=200&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude),'Accurate school location required');
  const rad=(x:number)=>x*Math.PI/180,h=Math.sin(rad(p.latitude-lat)/2)**2+Math.cos(rad(lat))*Math.cos(rad(p.latitude))*Math.sin(rad(p.longitude-lng)/2)**2;
