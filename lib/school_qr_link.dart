@@ -16,6 +16,9 @@ class SchoolLink {
       required this.rawQr,this.cardIssueId='',this.managed=false,this.schoolId='',this.endpoint=''});
   final String projectId, scriptUrl, role, personId, linkToken, rawQr, cardIssueId;
   final bool managed;final String schoolId,endpoint;
+  static const _roleCodes = {'student':'s','teacher':'t','office_staff':'o','other_staff':'u'};
+  static String _roleCode(String role) => _roleCodes[role] ?? (throw const SchoolQrException('Unsupported school attendance role.'));
+  static String? _roleFromCode(String code) { for (final entry in _roleCodes.entries) { if (entry.value == code) return entry.key; } return null; }
   /// Windows and Android use this exact versioned envelope.
   static String encode(Map<String, dynamic> fields) {
     final raw = jsonEncode({...fields, 'app': 'VIDYA_SAARTHI', 'v': 2});
@@ -36,7 +39,7 @@ class SchoolLink {
         'centralEndpoint':checked.endpoint,'type':checked.role,
         'personId':checked.personId,'linkToken':checked.linkToken});
     }
-    return 'VS3|${checked.schoolId.substring(3)}|${checked.role == 'student' ? 's' : 't'}|$person|${checked.linkToken}';
+    return 'VS3|${checked.schoolId.substring(3)}|${_roleCode(checked.role)}|$person|${checked.linkToken}';
   }
   /// New issues only. Existing printed v2/VS3 identities stay unchanged.
   static String encodeIssued(Map<String, dynamic> fields) {
@@ -45,7 +48,7 @@ class SchoolLink {
     final checked = parse(jsonEncode({...fields, 'app':'VIDYA_SAARTHI','v':2}));
     if (!checked.managed || !RegExp(r'^[A-Za-z0-9_-]{32,128}$').hasMatch(checked.linkToken)) throw const SchoolQrException('Issued cards require a managed school identity.');
     final person = base64Url.encode(utf8.encode(checked.personId)).replaceAll('=', '');
-    return 'VS4|${checked.schoolId.substring(3)}|${checked.role == 'student' ? 's' : 't'}|$person|${checked.linkToken}|$issue';
+    return 'VS4|${checked.schoolId.substring(3)}|${_roleCode(checked.role)}|$person|${checked.linkToken}|$issue';
   }
   static int detectVersion(String raw) {
     final value = raw.trim();
@@ -54,7 +57,7 @@ class SchoolLink {
     if (RegExp(r'^VS[0-9]+\|').hasMatch(value)) {
       throw const SchoolQrException('Unsupported ID QR version. Update the app or ask the school to regenerate the card.');
     }
-    if (!value.startsWith('{')) throw const SchoolQrException('Scan a Vidya Saarthi student or teacher ID card.');
+    if (!value.startsWith('{')) throw const SchoolQrException('Scan a Vidya Saarthi school member ID card.');
     try {
       final data = jsonDecode(value);
       if (data is Map && data['v'] == 2) return 2;
@@ -88,7 +91,7 @@ class SchoolLink {
     }
     if (raw.startsWith('VS3|')) {
       final parts = raw.split('|');
-      if (parts.length != 5 || !{'s','t'}.contains(parts[2]) ||
+      if (parts.length != 5 || _roleFromCode(parts[2]) == null ||
           !RegExp(r'^[a-f0-9]{32}$').hasMatch(parts[1]) ||
           !RegExp(r'^[A-Za-z0-9_-]{32,128}$').hasMatch(parts[4])) {
         throw const SchoolQrException('Invalid compact school ID.');
@@ -98,7 +101,7 @@ class SchoolLink {
       catch (_) { throw const SchoolQrException('Invalid compact person ID.'); }
       const endpoint = String.fromEnvironment('SAARTHI_SCHOOL_CLOUD_URL', defaultValue:'https://saarthi-oauth-staging.onrender.com/school-cloud');
       final validated = parse(jsonEncode({'app':'VIDYA_SAARTHI','v':2,'managed':true,
-        'schoolId':'vs-${parts[1]}','centralEndpoint':endpoint,'type':parts[2]=='s'?'student':'teacher',
+        'schoolId':'vs-${parts[1]}','centralEndpoint':endpoint,'type':_roleFromCode(parts[2]),
         'personId':person,'linkToken':parts[4]}));
       return SchoolLink(projectId:validated.projectId,scriptUrl:'',role:validated.role,
         personId:person,linkToken:validated.linkToken,rawQr:raw,managed:true,
@@ -107,16 +110,16 @@ class SchoolLink {
     final d = jsonDecode(raw);
     if (d is! Map || d['app'] != 'VIDYA_SAARTHI' || d['v'] != 2)
       throw const SchoolQrException(
-          'Scan a current Vidya Saarthi student or teacher ID card.');
+          'Scan a current Vidya Saarthi school member ID card.');
     if(d['managed']==true){
       final id=d['schoolId']?.toString()??'',endpoint=d['centralEndpoint']?.toString()??'';
       final issue=d['cardIssueId']?.toString()??'';
       if(issue.isNotEmpty&&!RegExp(r'^[a-f0-9]{64}$').hasMatch(issue))throw const SchoolQrException('Invalid issued card identity.');
       const allowed=String.fromEnvironment('SAARTHI_SCHOOL_CLOUD_URL', defaultValue:'https://saarthi-oauth-staging.onrender.com/school-cloud');
       final role=d['type']?.toString()??'',person=d['personId']?.toString()??'',token=d['linkToken']?.toString()??'';
-      if (role == 'school') throw const SchoolQrException('Scan a student or teacher ID card. A school setup QR cannot be used for attendance.', 'WRONG_QR_KIND');
+      if (role == 'school') throw const SchoolQrException('Scan a school member ID card. A school setup QR cannot be used for attendance.', 'WRONG_QR_KIND');
       if (endpoint != allowed) throw const SchoolQrException('This card belongs to a different server environment. Use the app supplied by the issuing school; do not replace the card.', 'SERVER_ENVIRONMENT_MISMATCH');
-      if(!RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(id)||!{'student','teacher'}.contains(role)||person.isEmpty||person.length>200||person.contains('/')||token.length<20)throw const SchoolQrException('Invalid managed school ID card');
+      if(!RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(id)||!_roleCodes.containsKey(role)||person.isEmpty||person.length>200||person.contains('/')||token.length<20)throw const SchoolQrException('Invalid managed school ID card');
       return SchoolLink(projectId:id,scriptUrl:'',role:role,personId:person,linkToken:token,rawQr:raw,managed:true,schoolId:id,endpoint:endpoint,cardIssueId:issue);
     }
     Map config = {};
@@ -142,7 +145,7 @@ class SchoolLink {
     final person = d['personId']?.toString() ?? '';
     final url = Uri.tryParse(d['googleScriptUrl']?.toString() ?? '');
     if (project == platformProjectId || !RegExp(r'^[a-z][a-z0-9-]{4,61}[a-z0-9]$').hasMatch(project) ||
-        !{'student', 'teacher'}.contains(role) ||
+        !_roleCodes.containsKey(role) ||
         token.length < 20 ||
         person.isEmpty || person.length > 200 || person.contains('/') ||
         url == null ||
