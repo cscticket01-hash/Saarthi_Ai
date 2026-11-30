@@ -972,6 +972,35 @@ void main() {
       image.dispose();
     });
   });
+  testWidgets('Attendance overview refreshes committed mobile records and configured school closure', (tester) async {
+    tester.view.physicalSize = const Size(1500, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+    final day = schoolDateKey(now);
+    await db.collection('school_settings').doc('calendar').set({'closedWeekdays': [now.weekday % 7]});
+    await tester.runAsync(() async {
+      await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('School closed'), findsOneWidget);
+    await tester.runAsync(() => db.collection('attendance_records').doc('mobile-fixture').set({
+      'role': 'student', 'date': day, 'personId': 'fixture-1', 'name': 'Mobile Fixture',
+      'studentClass': 'VI', 'rollNo': '1', 'checkIn': 1, 'source': 'ANDROID_QR',
+    }));
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var i = 0; i < 20 && find.text('Mobile Fixture').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Mobile Fixture'), findsOneWidget);
+    expect(find.text('1 recorded check-ins • 0 recorded check-outs'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('attendance Schedule belongs to the active school and cannot save across a profile switch', (tester) async {
     tester.view.resetPhysicalSize();
     tester.view.physicalSize = const Size(1500, 1000);
