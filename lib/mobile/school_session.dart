@@ -315,6 +315,9 @@ class SchoolSession {
     if (status is Map && status['day'] == day && status['open'] == false) {
       return 'School is closed today. Attendance is disabled.';
     }
+    if (status is Map && status['day'] == day && status['verifiedAbsent'] == true) {
+      return 'Attendance was verified absent by the school. Contact the administrator for correction.';
+    }
     if (mode == 'exit' ? exited : entered) {
       return '${mode == 'exit' ? 'Check-out' : 'Check-in'} captured today. Locked until tomorrow, including pending submissions.';
     }
