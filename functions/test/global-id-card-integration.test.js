@@ -188,3 +188,18 @@ test('usage counts current verified school selections, not devices or old select
  assert.equal(invalid.verified,0);assert.equal(invalid.unverified,4);
  assert.equal(invalid.counts[key],undefined);
 });
+
+
+test('personal email mapping is optional, distinct from school email and persists on both sides',()=>{
+ const {sanitizeMapping}=require('../global-id-card-mapping');
+ const {validatePackage}=require('../global-id-card-package');
+ const id='gid-'+'a'.repeat(32),p=pkg(id);
+ p.backgrounds.back=front;
+ const rows=[{key:'email',side:'front',kind:'text',x:10,y:40,width:220,height:20,fontSize:10},{key:'schoolEmail',side:'front',kind:'text',x:10,y:65,width:220,height:20,fontSize:10},{key:'email',side:'back',kind:'text',x:10,y:40,width:220,height:20,fontSize:10}];
+ const saved=sanitizeMapping(rows,['front','back'].map(side=>({side,canvasWidth:300,canvasHeight:300})));
+ assert.deepEqual(saved.map(r=>[r.key,r.side,r.kind]),rows.map(r=>[r.key,r.side,r.kind]));
+ p.manifest.regions.push(...rows);
+ const {clean}=validatePackage(p,id);
+ assert.equal(clean.manifest.regions.filter(r=>r.key==='email').length,2);
+ assert.equal(clean.manifest.regions.filter(r=>r.key==='schoolEmail').length,1);
+});

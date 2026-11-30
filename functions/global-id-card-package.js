@@ -4,7 +4,7 @@ const {createHash}=require('node:crypto');
 const MAX=8*1024*1024;
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const bad=message=>{throw Object.assign(Error(message),{status:400,publicMessage:true});};
-const fields=new Set(['schoolName','schoolAddress','schoolLocation','schoolEmail','schoolContactNo','name','parentName','dob','class','section','rollNo','designation','subject','contact','address','pinCode','district','state','country','session','employeeId','bloodGroup','emergencyContact','academicSession','confirmedUniversalStudentUid','logo','photo','signature','seal','qr']);
+const fields=new Set(['schoolName','schoolAddress','schoolLocation','schoolEmail','schoolContactNo','name','parentName','dob','class','section','rollNo','designation','subject','contact','email','address','pinCode','district','state','country','session','employeeId','bloodGroup','emergencyContact','academicSession','confirmedUniversalStudentUid','logo','photo','signature','seal','qr']);
 const images=new Set(['logo','photo','signature','seal']);
 const labels=new Set(['',': ',':','Name: ','Father Name: ','Father/Guardian: ','Guardian: ','D.O.B: ','DOB: ','Class: ','Roll No: ','Phone: ','Contact: ','Address: ','PIN: ','District: ','State: ','Country: ','Designation: ','Subject: ','Employee ID: ','Student ID - ','School: ','Town/Vill - ','P.O - ','PIN - ','Dist - ']);
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
