@@ -111,6 +111,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
  function verifyAttendance(schoolId,request){
   const p=verifyAttendanceIdentity(schoolId,request);
   if(p.open!==true)fail(400,'School is closed today. Attendance is disabled for everyone','ATTENDANCE_SCHOOL_CLOSED');
+  if(p.verifiedAbsent===true)fail(409,'Attendance was verified absent by the school. Contact the administrator for correction.','ATTENDANCE_VERIFIED_ABSENT');
   const scheduleApplies=p.role==='student'||p.scheduleRole===p.role;
   if(scheduleApplies&&request.mode==='exit'&&p.schedule?.checkoutEnabled===false)fail(400,(p.role==='student'?'Student':p.role==='teacher'?'Teacher':p.role==='office_staff'?'Office Staff':'Other Staff')+' check-out is disabled by this school','ATTENDANCE_CHECKOUT_DISABLED');
   if(scheduleApplies&&request.mode!=='exit'&&p.schedule!=null){
