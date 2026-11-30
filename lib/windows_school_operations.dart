@@ -280,7 +280,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       if(history.length>=100)history.removeAt(0);
       history.add({'action':decision,'previousStatus':'pending','status':decision,
         'by':FirebaseAuth.instance.currentUser?.email ?? 'Admin',
-        'at':FieldValue.serverTimestamp(),'reason':reason});
+        'at':DateTime.now().millisecondsSinceEpoch,'reason':reason});
       final batch=FirebaseFirestore.instance.batch();
       batch.requireUnchanged(ref,before);
       batch.set(ref,{
@@ -944,6 +944,27 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   metric('Approved leave', allRows.where((r) => _rowStatus(r).startsWith('Approved ')).length, Icons.event_available),
               ],
             ]),
+            if (_role == 'student' && _studentLeaveReady)
+              Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
+                crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                  Row(children:[
+                    const Expanded(child:Text('Student leave requests',style:TextStyle(fontWeight:FontWeight.bold))),
+                    Text('${_studentLeaveRequests.where((r)=>r['status']=='pending').length} pending'),
+                  ]),
+                  if(_studentLeaveRequests.isEmpty) const Text('No student leave requests.')
+                  else for(final request in _studentLeaveRequests.take(30))
+                    ListTile(contentPadding:EdgeInsets.zero,
+                      title:Text('${request['studentName'] ?? 'Student'} • ${request['startDate']} – ${request['endDate']}'),
+                      subtitle:Text('${request['reason'] ?? ''} • ${request['status'] ?? 'pending'}'),
+                      trailing:request['status']=='pending'
+                        ?Wrap(mainAxisSize:MainAxisSize.min,children:[
+                          IconButton(tooltip:'Approve leave',onPressed:_studentLeaveSaving?null:()=>_reviewStudentLeave(request,'approved'),icon:const Icon(Icons.check_circle_outline)),
+                          IconButton(tooltip:'Reject leave',onPressed:_studentLeaveSaving?null:()=>_reviewStudentLeave(request,'rejected'),icon:const Icon(Icons.cancel_outlined)),
+                        ])
+                        :Text(request['status'].toString().toUpperCase()),
+                    ),
+                ],
+              ))),
             const SizedBox(height: 12),
             const Text('Sync details: open the Sync Engine page for verified Cloudflare ACK and Google Drive delivery status.'),
             const Text('Mobile attendance • local school records • India time (IST)'),
