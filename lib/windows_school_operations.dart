@@ -446,8 +446,13 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       final before=(await ref.get()).data();
       if (!mounted || !_sameProfile || FirebaseFirestore.instance.activeProfileId!=profile) return;
       if (before==null || before['requestType']!='student_leave' ||
-          before['personId']!=request['personId'] || before['status']!='pending')
+          before['personId']!=request['personId'] || before['status']!='pending' ||
+          before['role']!='student' || before['startDate'] is! String || before['endDate'] is! String)
         throw StateError('Leave request changed. Refresh and review again.');
+      final student=await FirebaseFirestore.instance.collection('students_directory').doc(before['documentId']?.toString() ?? '').get();
+      if(!student.exists || student.data()?['active']==false ||
+          (student.data()?['mobileStableId']!=null && student.data()?['mobileStableId']!=before['personId']))
+        throw StateError('Student identity is no longer active. Review the request manually.');
       final saved=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
         title:Text(decision=='approved'?'Approve student leave':'Reject student leave'),
         content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -468,7 +473,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       if(!_sameProfile || FirebaseFirestore.instance.activeProfileId!=profile) return;
       final history=(before['auditHistory'] as List? ?? []).whereType<Map>()
           .map((v)=>Map<String,dynamic>.from(v)).toList();
-      if(history.length>=100)history.removeAt(0);
+      if(history.length>=1000)throw StateError('Audit history limit reached; archive the request before another review.');
       history.add({'action':decision,'previousStatus':'pending','status':decision,
         'by':FirebaseAuth.instance.currentUser?.email ?? 'Admin',
         'at':DateTime.now().millisecondsSinceEpoch,'reason':reason});
