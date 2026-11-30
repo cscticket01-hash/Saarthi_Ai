@@ -9254,12 +9254,67 @@ function VS_secret() {return Utilities.getUuid().replace(/-/g,'')+Utilities.getU
 function VS_dob(raw){if(raw instanceof Date&&!isNaN(raw.getTime()))return Utilities.formatDate(raw,'Asia/Kolkata','yyyy-MM-dd');const s=String(raw||'').trim();const m=s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);if(m)return m[3]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2);const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(iso)return iso[0];return s.toLowerCase();}
 function VS_day(){return Utilities.formatDate(new Date(),'Asia/Kolkata','yyyy-MM-dd');}
 function VS_isOpen(day){const d=VS_get('school_calendar',day);if(d&&typeof d.isOpen==='boolean')return d.isOpen;const config=VS_get('school_settings','calendar')||{};const closed=config.closedWeekdays||[0];return closed.indexOf(new Date(day+'T12:00:00+05:30').getUTCDay())<0;}
-function VS_person(b){const type=b.role||b.type;if(type!=='student'&&type!=='teacher')throw new Error('Invalid QR role');const col=type==='teacher'?'teachers_directory':'students_directory';const token=String(b.linkToken||'');if(token.length<20)throw new Error('This ID card needs a new secure school QR');let p=VS_get(col,String(b.personId||''));if(!p||p.mobileLinkToken!==token){const found=VS_query(col,'mobileLinkToken',token);p=found.length===1?found[0]:null;}if(!p||p.active===false||p.mobileLinkToken!==token)throw new Error('This QR does not belong to the active school');return {person:p,role:type};}
-function VS_session(b){const token=String(b.sessionToken||'');if(token.length<40)throw new Error('School login required');const doc=VS_get('mobile_sessions',VS_hash(token));if(!doc||(b.action!=='mobile_refresh'&&doc.expiresAt<=Date.now()))throw new Error('School session expired');let person=VS_get(doc.role==='teacher'?'teachers_directory':'students_directory',doc.documentId);if(!person||person.mobileLinkToken!==doc.linkToken){const found=VS_query(doc.role==='teacher'?'teachers_directory':'students_directory','mobileLinkToken',doc.linkToken);person=found.length===1?found[0]:null;}if(!person||person.active===false||person.mobileLinkToken!==doc.linkToken)throw new Error('School record or ID card was changed; scan again');return {doc:doc,person:person,role:doc.role,personId:person.mobileStableId||doc.personId};}
-function VS_own(col,session){const records=VS_query(col,'personId',session.personId).concat(VS_query(col,'studentId',session.person.id));const seen=Object.create(null);return records.filter(d=>{if(d.personId){if(d.personId!==session.personId)return false;}else{const name=String(d.studentName||d.name||'').trim().toLowerCase(),owner=String(session.person.name||'').trim().toLowerCase();if(!name||name!==owner)return false;if((d.dob||d.dateOfBirth)&&VS_dob(d.dob||d.dateOfBirth)!==VS_dob(session.person.dob||session.person.dateOfBirth))return false;}if(seen[d.id])return false;seen[d.id]=true;return true;});}
-function VS_safePerson(p){const allowed=['id','name','class','rollNo','dob','dateOfBirth','parentName','fatherName','parentContact','photoUrl','studentUid','teacherId','designation','subject','idCardUrl','mobileStableId'];const out={};allowed.forEach(k=>{if(p[k]!==undefined)out[k]=p[k];});return out;}
+function VS_staffCategory(role){
+ if(role==='Office staff')return 'office_staff';
+ if(['Other staff','Driver','Guard','Support staff','Other'].indexOf(String(role||''))>=0)return 'other_staff';
+ return '';
+}
+function VS_staffRecord(stable,token,recordId,role){
+ const directory=VS_get('school_settings','staff_payroll_directory')||{},rows=Array.isArray(directory.staff)?directory.staff:[];
+ const matches=rows.filter(p=>p&&p.mobileStableId===stable&&(!recordId||p.id===recordId)&&
+  p.mobileLinkToken===token&&p.active!==false&&p.deleted!==true&&p._syncDeleted!==true&&VS_staffCategory(p.role)===role);
+ if(matches.length!==1)throw new Error('This staff QR is not active or its school record changed');
+ return Object.assign({},matches[0],{id:matches[0].id,schoolId:school});
+}
+function VS_person(b){
+ const type=b.role||b.type,token=String(b.linkToken||''),personId=String(b.personId||'');
+ if(token.length<20||personId.length<1||personId.length>200||personId.indexOf('/')>=0)throw new Error('Invalid school QR identity');
+ if(type==='office_staff'||type==='other_staff')return {person:VS_staffRecord(personId,token,null,type),role:type};
+ if(type!=='student'&&type!=='teacher')throw new Error('Invalid QR role');
+ const col=type==='teacher'?'teachers_directory':'students_directory';
+ let p=VS_get(col,personId);if(!p||p.mobileLinkToken!==token){
+  const found=VS_query(col,'mobileLinkToken',token);p=found.length===1?found[0]:null;
+ }
+ if(!p||p.active===false||p.mobileLinkToken!==token)throw new Error('This QR does not belong to the active school');
+ if(p.mobileStableId&&p.mobileStableId!==personId)throw new Error('School person identity changed; scan the new ID');
+ return {person:p,role:type};
+}
+function VS_session(b){
+ const token=String(b.sessionToken||'');if(token.length<40)throw new Error('School login required');
+ const doc=VS_get('mobile_sessions',VS_hash(token));
+ if(!doc||(b.action!=='mobile_refresh'&&doc.expiresAt<=Date.now()))throw new Error('School session expired');
+ let person;
+ if(doc.role==='office_staff'||doc.role==='other_staff'){
+  person=VS_staffRecord(doc.personId,doc.linkToken,doc.documentId,doc.role);
+ }else{
+  const col=doc.role==='teacher'?'teachers_directory':'students_directory';
+  person=VS_get(col,doc.documentId);
+  if(!person||person.mobileLinkToken!==doc.linkToken){
+   const found=VS_query(col,'mobileLinkToken',doc.linkToken);person=found.length===1?found[0]:null;
+  }
+  if(!person||person.active===false||person.mobileLinkToken!==doc.linkToken||
+    person.mobileStableId&&person.mobileStableId!==doc.personId)throw new Error('School record or ID card was changed; scan again');
+ }
+ return {doc:doc,person:person,role:doc.role,personId:person.mobileStableId||doc.personId};
+}
+function VS_own(col,session){
+ const records=VS_query(col,'personId',session.personId).concat(VS_query(col,'studentId',session.person.id));
+ const seen=Object.create(null);
+ return records.filter(d=>{
+  if(d.personId){if(d.personId!==session.personId)return false;}
+  else{const name=String(d.studentName||d.name||'').trim().toLowerCase(),owner=String(session.person.name||'').trim().toLowerCase();
+   if(!name||name!==owner)return false;
+   if((d.dob||d.dateOfBirth)&&VS_dob(d.dob||d.dateOfBirth)!==VS_dob(session.person.dob||session.person.dateOfBirth))return false;}
+  if(seen[d.id])return false;seen[d.id]=true;return true;
+ });
+}
+function VS_safePerson(p){
+ const allowed=['id','name','class','rollNo','dob','dateOfBirth','parentName','fatherName','parentContact','photoUrl',
+  'studentUid','teacherId','employeeId','designation','role','subject','idCardUrl','mobileStableId'];
+ const out={};allowed.forEach(k=>{if(p[k]!==undefined)out[k]=p[k];});return out;
+}
 function VS_distance(a,b,c,d){const rad=x=>x*Math.PI/180;const h=Math.sin(rad(c-a)/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(rad(d-b)/2)**2;return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));}
-function VS_roleAttendanceSchedule(role){return VS_get('school_settings',role==='teacher'?'teacher_attendance_schedule':'attendance_schedule');}
+function VS_roleAttendanceSchedule(role){const ids={student:'attendance_schedule',teacher:'teacher_attendance_schedule',office_staff:'office_staff_attendance_schedule',other_staff:'other_staff_attendance_schedule'};const id=ids[role];return id?VS_get('school_settings',id):null;}
 // Thresholds are opt-in. Store the policy used when the school confirms
 // the entry, never recompute old records from a new policy.
 function VS_attendanceClassificationConfig(config){
@@ -9291,8 +9346,8 @@ function VS_mobileAction(b){
   }
   VS_requireLicense();
   const token=VS_secret();const expires=Date.now()+30*86400000;const stable=p.mobileStableId||p.id;
-  VS_set('mobile_sessions',VS_hash(token),{personId:stable,documentId:p.id,role:verified.role,linkToken:p.mobileLinkToken,expiresAt:expires,createdAt:Date.now()});
-  VS_set('mobile_users',VS_hash(verified.role+'/'+stable),{role:verified.role});
+  VS_set('mobile_sessions',VS_hash(token),{personId:stable,documentId:p.id,role:verified.role,ownerRole:verified.role,linkToken:p.mobileLinkToken,expiresAt:expires,createdAt:Date.now()});
+  VS_set('mobile_users',VS_hash(verified.role+'/'+stable),{role:verified.role,ownerRole:verified.role,personId:stable});
   return {sessionToken:token,personId:stable,role:verified.role,expiresAt:expires,person:VS_safePerson(p),messaging:VS_messagingOptions(),schoolName:VS_mobileSchoolProfile().schoolName||'School'};
  }
  if(b.projectId && b.projectId!==VS_project())throw new Error('School identity mismatch');
@@ -9449,7 +9504,7 @@ function VS_mobileAction(b){
    }
    if(mode==='exit'&&!current.checkIn)throw new Error('Check in before checking out');
    if(mode==='exit'&&current.checkOut)throw new Error('Today’s check-out is already recorded');
-   const doc=Object.assign({},current,{personId:session.personId,documentId:session.person.id,role:session.role,name:session.person.name||'',studentClass:session.person.class||'',section:session.person.section||'',rollNo:session.person.rollNo||'',displayId:(session.role==='student'?session.person.studentUid:session.person.teacherId)||session.person.id,date:day,source:'ANDROID_QR',updatedAt:Date.now()});delete doc.id;
+   const doc=Object.assign({},current,{personId:session.personId,documentId:session.person.id,role:session.role,ownerRole:session.role,name:session.person.name||'',studentClass:session.person.class||'',section:session.person.section||'',rollNo:session.person.rollNo||'',employeeId:session.person.employeeId||'',designation:session.person.designation||'',staffCategory:session.role==='office_staff'?'Office staff':session.role==='other_staff'?'Other staff':'',displayId:(session.role==='student'?session.person.studentUid:session.role==='teacher'?session.person.teacherId:session.person.employeeId)||session.person.id,date:day,source:'ANDROID_QR',updatedAt:Date.now()});delete doc.id;
    // Client capture is explicitly device-reported metadata, never a licence/session clock.
    if(Number.isSafeInteger(b.clientCapturedAt)&&b.clientCapturedAt>0&&b.clientCapturedAt<=Date.now()+120000){
     doc[mode==='entry'?'entryCapturedAt':'exitCapturedAt']=b.clientCapturedAt;
