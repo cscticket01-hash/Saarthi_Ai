@@ -68,7 +68,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   List<Map<String, dynamic>> _roster = [];
   bool _rosterReady = false;
   bool _leaveReady = false;
-  bool get _todayView => _period == 'day';
+  bool get _todayView => _period == 'day' && schoolDateKey(_day).compareTo(attendanceDay(DateTime.now())) <= 0;
   bool get _sameProfile => FirebaseFirestore.instance.activeProfileId == _profileId;
   bool get _schoolOpen => _calendar['isOpen'] is bool
       ? _calendar['isOpen'] as bool
@@ -130,7 +130,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       var leaveReady = false;
       var studentLeaveReady = false;
       final studentLeaveRequests = <Map<String,dynamic>>[];
-      final todayView = period == 'day';
+      final todayView = period == 'day' && schoolDateKey(day).compareTo(attendanceDay(now)) <= 0;
       if (todayView && (role == 'student' || role == 'teacher')) {
         final directory = await db.collection(role == 'student' ? 'students_directory' : 'teachers_directory').get();
         if (!current()) return;
