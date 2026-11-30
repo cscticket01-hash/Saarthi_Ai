@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {createGlobalIdCardLibrary}=require('../global-id-card-library');
+const {createGlobalIdCardLibrary,readSelectionUsagePage}=require('../global-id-card-library');
 const {createGlobalIdCardR2}=require('../global-id-card-r2');
 const {syntheticProbePdf,probeRuntime}=require('../global-id-card-analysis');
 const {createHash}=require('node:crypto');
@@ -146,4 +146,45 @@ test('school selection protection prevents developer deletion and is race-safe w
  await library.protectSchoolSelection('studentId',template.id);
  await assert.rejects(library.developerAction('delete',{id:template.id,confirmed:true,revokePublished:true,confirmUnused:true},actor),{status:409});
  assert.equal((await library.schoolAction('list',{},member)).templates.some(t=>t.id===template.id),true);
+});
+
+
+test('usage counts current verified school selections, not devices or old selections',async()=>{
+ const id='gid-'+'a'.repeat(32),other='gid-'+'b'.repeat(32),key='studentId:'+id,otherKey='studentId:'+other;
+ const schools=Array.from({length:6},(_,i)=>'vs-'+(i+1).toString(16).padStart(32,'0'));
+ const docs=schools.map((school,i)=>({id:school,data:()=>({schoolId:school,managed:true,...(i===5?{deletedAt:1}:{})})}));
+ const db={collection(name){assert.equal(name,'platform_schools');let after=null,n=0;return {
+  orderBy(field){assert.equal(field,'__name__');return this;},
+  startAfter(cursor){after=cursor;return this;},
+  limit(value){n=value;return this;},
+  async get(){return {docs:docs.filter(d=>after===null||d.id>after).slice(0,n)};}
+ };}};
+ const records=new Map([
+  [schools[0],{studentId:'manifest:'+id,teacherId:'manifest:'+id,deviceCount:5}],
+  [schools[1],{studentId:'manifest:'+id}],
+  [schools[2],{studentId:'manifest:'+other}],
+  [schools[3],{studentId:'manifest:'+id,_syncDeleted:true}],
+ ]);
+ const readSelection=async school=>{
+  if(school===schools[4])throw Error('unavailable');
+  assert.notEqual(school,schools[5]);
+  return {success:true,schoolId:school,syncProtocol:2,pointRead:true,
+   records:{document_templates:{...records.get(school),schoolId:school}}};
+ };
+ const first=await readSelectionUsagePage({db,readSelection});
+ assert.equal(first.counts[key],2);assert.equal(first.counts[otherKey],1);
+ assert.equal(first.counts['teacherId:'+id],1);
+ assert.equal(first.verified,4);assert.equal(first.unverified,0);
+ const second=await readSelectionUsagePage({db,readSelection,cursor:first.nextCursor});
+ assert.equal(second.verified,0);assert.equal(second.unverified,1);assert.equal(second.nextCursor,null);
+ records.set(schools[0],{studentId:'manifest:'+other});
+ const switched=await readSelectionUsagePage({db,readSelection});
+ assert.equal(switched.counts[key],1);assert.equal(switched.counts[otherKey],2);
+ await assert.rejects(readSelectionUsagePage({db,readSelection,cursor:'bad/cursor'}),{status:400});
+ const invalid=await readSelectionUsagePage({db,readSelection:async school=>({
+  success:true,schoolId:school,syncProtocol:2,pointRead:true,
+  records:{document_templates:{schoolId:schools[5],studentId:'manifest:'+id}}
+ })});
+ assert.equal(invalid.verified,0);assert.equal(invalid.unverified,4);
+ assert.equal(invalid.counts[key],undefined);
 });
