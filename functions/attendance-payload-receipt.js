@@ -21,12 +21,12 @@ function buildAttendancePayloadReceipt({schoolId,operationId,row,request,verifie
   // decrypts them with unprotect(), never with the Cloudflare EDGE_KEY.
   if(!/^[a-f0-9]{24}$/i.test(envelope.iv)||typeof envelope.tag!=='string'||!/^[a-f0-9]{32}$/i.test(envelope.tag)||Buffer.from(envelope.body,'base64').length<1)refuse();
  }
- if(!request||request.action!=='mobile_mark_attendance'||!['student','teacher','office_staff','other_staff'].includes(request.role)||!validDocument(request.personId)||!validDocument(request.documentId)||(request.schoolId!==undefined&&request.schoolId!==schoolId)||(request.projectId!==undefined&&request.projectId!==schoolId)||(request.mode==='exit'?'exit':'entry')!==row.mode)refuse();
+ if(!request||request.action!=='mobile_mark_attendance'||!['student','teacher','office_staff','other_staff'].includes(request.role)||!validDocument(request.personId)||!validDocument(request.documentId||request.personId)||(request.schoolId!==undefined&&request.schoolId!==schoolId)||(request.projectId!==undefined&&request.projectId!==schoolId)||(request.mode==='exit'?'exit':'entry')!==row.mode)refuse();
  if(request.clientCapturedAt!==undefined&&(!Number.isSafeInteger(request.clientCapturedAt)||request.clientCapturedAt<=0||new Date(request.clientCapturedAt+19800000).toISOString().slice(0,10)!==row.day))refuse();
  // The operation ID uses the grant's stable personId, whereas the request uses
  // documentId. They can differ across student generations; never hash documentId
  // in an attempt to reconstruct the operation ID or authorize a different owner.
- return {version:1,schoolId,operationId,role:request.role,personId:request.personId,documentId:request.documentId,day:row.day,mode:row.mode,requestHash:hash(request),payloadHash:hash(envelope),driveVerified:true};
+ return {version:1,schoolId,operationId,role:request.role,personId:request.personId,documentId:request.documentId||request.personId,day:row.day,mode:row.mode,requestHash:hash(request),payloadHash:hash(envelope),driveVerified:true};
 }
 function attendancePayloadFinishValues({schoolId,operationId,row,request,verifiedAck,values}){
  if(!values||values.state!=='completed')return values;
@@ -38,6 +38,6 @@ function attendancePayloadFinishValues({schoolId,operationId,row,request,verifie
 // is still validated by the broker before reaching this ownership check.
 function attendanceReceiptOwns({schoolId,operationId,row,permit}){
  const receipt=row?.attendanceOwnerReceipt;
- return SCHOOL.test(schoolId)&&HASH.test(operationId||'')&&row?.schoolId===schoolId&&row.operationId===operationId&&row.state==='completed'&&row.attendancePayloadPurged===true&&receipt?.version===1&&receipt.schoolId===schoolId&&receipt.operationId===operationId&&receipt.driveVerified===true&&HASH.test(receipt.requestHash||'')&&HASH.test(receipt.payloadHash||'')&&['student','teacher','office_staff','other_staff'].includes(receipt.role)&&validDocument(receipt.documentId)&&receipt.role===permit?.role&&receipt.personId===(permit.personId??permit.documentId)&&receipt.documentId===permit.documentId&&/^\d{4}-\d{2}-\d{2}$/.test(receipt.day||'')&&['entry','exit'].includes(receipt.mode);
+ return SCHOOL.test(schoolId)&&HASH.test(operationId||'')&&row?.schoolId===schoolId&&row.operationId===operationId&&row.state==='completed'&&row.attendancePayloadPurged===true&&receipt?.version===1&&receipt.schoolId===schoolId&&receipt.operationId===operationId&&receipt.driveVerified===true&&HASH.test(receipt.requestHash||'')&&HASH.test(receipt.payloadHash||'')&&['student','teacher','office_staff','other_staff'].includes(receipt.role)&&validDocument(receipt.documentId)&&receipt.role===permit?.role&&(receipt.personId??receipt.documentId)===(permit.personId??permit.documentId)&&receipt.documentId===permit.documentId&&/^\d{4}-\d{2}-\d{2}$/.test(receipt.day||'')&&['entry','exit'].includes(receipt.mode);
 }
 module.exports={buildAttendancePayloadReceipt,attendancePayloadFinishValues,attendanceReceiptOwns};
