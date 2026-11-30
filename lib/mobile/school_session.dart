@@ -670,6 +670,7 @@ class SchoolSession {
           ...payload,
           'role': current.role,
           'personId': current.personId,
+          'documentId': person['id']?.toString() ?? current.personId,
           'linkToken': current.linkToken,
           'mode': row['mode'],
           'attendancePermit':
