@@ -1,6 +1,7 @@
 import 'windows_support_history.dart';
 import 'attendance_schedule.dart';
 import 'windows_attendance_report.dart';
+import 'windows_staff_payroll.dart' show StaffPayroll;
 import 'windows_save_pdf.dart';
 import 'windows_receipt_print_dialog.dart';
 import 'package:pdf/pdf.dart';
@@ -62,6 +63,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   bool _exporting = false;
   List<Map<String, dynamic>> _roster = [];
   bool _rosterReady = false;
+  bool _leaveReady = false;
   bool get _todayView => _period == 'day' && schoolDateKey(_day) == attendanceDay(DateTime.now());
   bool get _sameProfile => FirebaseFirestore.instance.activeProfileId == _profileId;
   bool get _schoolOpen => _calendar['isOpen'] is bool
@@ -118,6 +120,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       }
       if (!current()) return;
       final roster = <Map<String, dynamic>>[];
+      var leaveReady = false;
       final todayView = period == 'day' && schoolDateKey(day) == attendanceDay(now);
       if (todayView) {
         final directory = await db.collection(role == 'student' ? 'students_directory' : 'teachers_directory').get();
@@ -136,8 +139,29 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           });
         }
       }
+      if (todayView && role == 'teacher') {
+        final month = schoolDateKey(day).substring(0,7);
+        // Reuse the approved payroll decision history; never infer unpaid leave from missing scans.
+        final decisions = await db.collection('school_settings').where('month', isEqualTo: month).get();
+        if (!current()) return;
+        final byId = {for (final d in decisions.docs) d.id: d.data()};
+        for (final p in roster) {
+          final staffId = 'teacher:${p['documentId']}';
+          final row = byId[StaffPayroll.leaveId(staffId,month)];
+          if (row == null) continue;
+          try {
+            if (row['staffId'] != staffId || row['month'] != month || row['events'] is! List || row['_syncDeleted'] == true) {
+              throw StateError('Leave identity needs review.');
+            }
+            final leave = StaffPayroll.effectiveLeave(month,row['events'] as List)[schoolDateKey(day)];
+            if (leave == 'paid' || leave == 'unpaid') p['_approvedLeave'] = leave;
+          } catch (_) { p['_leaveReview'] = true; }
+        }
+        leaveReady = true;
+      }
       if (current())
         setState(() {
+          _leaveReady = leaveReady;
           _roster = roster;
           _rosterReady = todayView;
           _records = records.docs
@@ -330,10 +354,12 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       if (document.isNotEmpty) documentIds.add(document);
       final p = people[id];
       rows.add(p == null ? r : {
-        ...r, 'displayId': p['displayId'],
+        ...r, 'displayId': r['displayId'] ?? p['displayId'],
         'studentClass': r['studentClass'] ?? p['studentClass'],
         'section': r['section'] ?? p['section'],
         'rollNo': r['rollNo'] ?? p['rollNo'],
+        if (p['_approvedLeave'] != null) '_approvedLeave': p['_approvedLeave'],
+        if (p['_leaveReview'] == true) '_leaveReview': true,
       });
     }
     for (final p in people.values) {
@@ -348,6 +374,11 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
 
   String _rowStatus(Map<String, dynamic> r) {
     if (r['_identityReview'] == true) return 'Identity review';
+    if (r['_leaveReview'] == true) return 'Leave review';
+    if (r['_approvedLeave'] != null) {
+      if (r['_localUnrecorded'] != true || !_schoolOpen) return 'Leave / attendance review';
+      return r['_approvedLeave'] == 'paid' ? 'Approved paid leave' : 'Approved unpaid leave';
+    }
     if (r['_localUnrecorded'] == true) return _schoolOpen ? 'Not marked locally' : 'School closed';
     if (_timestampMillis(r['checkIn']) <= 0) return 'Review record';
     return _timestampMillis(r['checkOut']) > 0 ? 'Checked out' : 'Checked in';
@@ -708,6 +739,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               if (_todayView && _rosterReady) ...[
                 metric('Local directory', _roster.length, Icons.groups),
                 if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
+                if (_role == 'teacher' && _leaveReady)
+                  metric('Approved leave', allRows.where((r) => _rowStatus(r).startsWith('Approved ')).length, Icons.event_available),
               ],
             ]),
             const SizedBox(height: 12),
