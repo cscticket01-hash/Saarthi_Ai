@@ -269,6 +269,65 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     ));
   }
 
+  Future<void> _reviewHalfDay(Map<String,dynamic> row,String decision) async {
+    if(_correctionSaving||!_sameProfile||!['approved','rejected'].contains(decision)||
+        row['shortScanInterval']!=true)return;
+    final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
+    if(personId.isEmpty||date.isEmpty)return;
+    setState(()=>_correctionSaving=true);
+    final note=TextEditingController();
+    try{
+      final id=sha256.convert(utf8.encode('$role/$personId/$date')).toString();
+      final ref=FirebaseFirestore.instance.collection('attendance_records').doc(id);
+      final before=(await ref.get()).data();
+      if(before==null||before['personId']!=personId||before['role']!=role||
+          before['date']!=date||before['shortScanInterval']!=true||before['halfDayVerified']==true)
+        throw StateError('Half-day record changed. Refresh and review again.');
+      final saved=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(decision=='approved'?'Approve half-day':'Reject half-day'),
+        content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text('${row['name'] ?? 'Person'} • $date'),
+          const Text('A short scan interval is only a review flag. It does not automatically reduce attendance or salary.'),
+          TextField(controller:note,minLines:2,maxLines:4,maxLength:250,
+            decoration:const InputDecoration(labelText:'Review reason (required)')),
+        ]),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(decision=='approved'?'Approve half-day':'Reject half-day')),
+        ],
+      ));
+      if(saved!=true||!mounted||!_sameProfile)return;
+      final reason=note.text.trim();if(reason.length<3||reason.length>250)throw StateError('Enter a review reason.');
+      if(!await _authorizeAttendanceSetting('attendance_records/$id'))return;
+      if(!_sameProfile)return;
+      final email=FirebaseAuth.instance.currentUser?.email??'Admin';
+      final history=(before['auditHistory'] as List? ?? []).whereType<Map>()
+          .map((v)=>Map<String,dynamic>.from(v)).toList();
+      if(history.length>=1000)throw StateError('Audit history limit reached; archive the record before another review.');
+      history.add({'action':decision=='approved'?'half_day_approved':'half_day_rejected',
+        'previousStatus':'half_day_review','status':decision,'reason':reason,
+        'by':email,'at':DateTime.now().millisecondsSinceEpoch});
+      final batch=FirebaseFirestore.instance.batch();
+      batch.requireUnchanged(ref,before);
+      batch.set(ref,{
+        'halfDayVerified':true,'halfDayDecision':decision,'halfDayReason':reason,
+        'halfDayReviewedBy':email,'halfDayReviewedAt':FieldValue.serverTimestamp(),
+        'auditHistory':history,'updatedAt':FieldValue.serverTimestamp(),
+      },const SetOptions(merge:true));
+      await batch.commit();
+      if(!mounted||!_sameProfile)return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Half-day $decision.')));
+      await _load();
+      await WindowsConnectionCenter.refreshProfileAndSync();
+    }catch(e){
+      if(mounted&&_sameProfile)ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text('Half-day review failed: ${e.toString().replaceFirst('Bad state: ', '')}')));
+    }finally{
+      note.dispose();
+      if(mounted)setState(()=>_correctionSaving=false);
+    }
+  }
+
   Future<void> _correctAttendance(Map<String,dynamic> row) async {
     if(_correctionSaving||!_sameProfile||row['_localUnrecorded']==true)return;
     final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
@@ -707,6 +766,9 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
 
   String _rowStatus(Map<String, dynamic> r) {
     if (r['verifiedAbsent'] == true) return 'Verified absent';
+    if (r['halfDayVerified'] == true) return r['halfDayDecision']=='approved'?'Half-day verified':'Half-day not approved';
+    if (r['shortScanInterval'] == true) return 'Half-day review';
+    if (r['lateArrival'] == true) return 'Late';
     if (r['_identityReview'] == true) return 'Identity review';
     if (r['_leaveReview'] == true) return 'Leave review';
     if (r['_approvedLeave'] != null) {
@@ -1066,6 +1128,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                               if(action=='person_history')_personHistory(r);
                               if(action=='audit')_showAttendanceAuditHistory(r);
                               if(action=='correct')_correctAttendance(r);
+                              if(action=='half_day_approved')_reviewHalfDay(r,'approved');
+                              if(action=='half_day_rejected')_reviewHalfDay(r,'rejected');
                               if(action=='absent')_markVerifiedAbsent(r);
                             },
                             itemBuilder:(_)=>[
@@ -1075,6 +1139,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                                 const PopupMenuItem(value:'correct',child:Text('Correct attendance')),
                               if(r['_localUnrecorded']==true&&_rowStatus(r)=='Not marked locally')
                                 const PopupMenuItem(value:'absent',child:Text('Mark verified absent')),
+                              if(r['shortScanInterval']==true&&r['halfDayVerified']!=true) ...[
+                                const PopupMenuItem(value:'half_day_approved',child:Text('Approve half-day')),
+                                const PopupMenuItem(value:'half_day_rejected',child:Text('Reject half-day')),
+                              ],
                             ],
                             child:const Icon(Icons.more_horiz),
                           )),
