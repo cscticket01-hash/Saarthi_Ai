@@ -14,6 +14,7 @@ import 'template_loading_skeleton.dart';
 /// PR #462: school branding, cached preview and verified usage diagnostics.
 /// PR #463: optional personal email mapping.
 /// PR #464: per-field text case and single published editing canvas.
+/// PR #465: shared skeleton loading and session gallery cache.
 class DeveloperIdLibrarySessionCache {
   Map<String,dynamic>? listing;
   final previews=<String,Map<String,dynamic>>{};
