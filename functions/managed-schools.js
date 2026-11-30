@@ -105,7 +105,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   if(!timingSafeEqual(createHmac('sha256',encryptionKey).update(parts[0]).digest(),Buffer.from(parts[1],'hex')))fail(401,'Attendance verification rejected.');
   let p;try{p=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));}catch{fail(401,'Attendance verification rejected.');}
   if(p.purpose!=='attendance'||p.schoolId!==schoolId||p.expiresAt<=now()||p.sessionHash!==hash(String(request.sessionToken||''))||
-   !['student','teacher','office_staff','other_staff'].includes(p.role)||p.role!==request.role||p.personId!==request.personId||p.documentId!==request.documentId||p.qrHash!==hash(p.role+'/'+request.documentId+'/'+request.linkToken))fail(409,'Attendance verification expired or belongs to another person. Refresh school data and retry.');
+   !['student','teacher','office_staff','other_staff'].includes(p.role)||p.role!==request.role||p.personId!==request.personId||p.documentId!==(request.documentId||request.personId)||p.qrHash!==hash(p.role+'/'+(request.documentId||request.personId)+'/'+request.linkToken))fail(409,'Attendance verification expired or belongs to another person. Refresh school data and retry.');
   return p;
  }
  function verifyAttendance(schoolId,request){
