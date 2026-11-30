@@ -41,7 +41,7 @@ export async function mobileRequest(request:Request,env:Env):Promise<unknown>{
  const scheduleApplies=p.role==='student'||p.scheduleRole===p.role;
  const roleLabel=p.role==='student'?'Student':p.role==='teacher'?'Teacher':p.role==='office_staff'?'Office Staff':'Other Staff';
  if(scheduleApplies&&b.mode==='exit'&&w?.checkoutEnabled===false)demand(false,roleLabel+' check-out is disabled by this school');
- if(scheduleApplies&&b.mode!=='exit'&&w&&w.enabled!==false)demand(w.enabled===true&&Number.isInteger(w.startMinute)&&Number.isInteger(w.endMinute)&&w.startMinute>=0&&w.endMinute<=1440&&w.startMinute<w.endMinute&&minute>=w.startMinute&&minute<w.endMinute,'Student attendance is outside the school schedule');
+ if(scheduleApplies&&b.mode!=='exit'&&w&&w.enabled!==false)demand(w.enabled===true&&Number.isInteger(w.startMinute)&&Number.isInteger(w.endMinute)&&w.startMinute>=0&&w.endMinute<=1440&&w.startMinute<w.endMinute&&minute>=w.startMinute&&minute<w.endMinute,roleLabel+' attendance is outside the school schedule');
  const lat=Number(b.latitude),lng=Number(b.longitude),accuracy=Number(b.accuracy),radius=Number(p.radiusMeters);
  demand(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180&&Number.isFinite(accuracy)&&accuracy>=0&&accuracy<=radius&&radius>=25&&radius<=200&&Number.isFinite(p.latitude)&&Number.isFinite(p.longitude),'Accurate school location required');
  const rad=(x:number)=>x*Math.PI/180,h=Math.sin(rad(p.latitude-lat)/2)**2+Math.cos(rad(lat))*Math.cos(rad(p.latitude))*Math.sin(rad(p.longitude-lng)/2)**2;
