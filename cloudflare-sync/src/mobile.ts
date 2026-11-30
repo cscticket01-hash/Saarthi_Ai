@@ -36,6 +36,7 @@ export async function mobileRequest(request:Request,env:Env):Promise<unknown>{
  }
  demand(action==='mobile_mark_attendance');
  demand(p.open===true,'School is closed today. Attendance is disabled for everyone');
+ demand(p.verifiedAbsent!==true,'Attendance was verified absent by the school. Contact the administrator for correction.');
  const captured=b.clientCapturedAt??Date.now();demand(Number.isSafeInteger(captured)&&Number(captured)>0&&Number(captured)<=Date.now()+120000&&new Date(Number(captured)+19800000).toISOString().slice(0,10)===p.day,'Attendance capture date needs school review',409);
  const at=new Date(Number(captured)+19800000),minute=at.getUTCHours()*60+at.getUTCMinutes(),w=p.schedule;
  const scheduleApplies=p.role==='student'||p.scheduleRole===p.role;
