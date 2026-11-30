@@ -6,6 +6,7 @@ import 'qr_authentication_engine.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -1231,6 +1232,50 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       ),
     ],
   );
+  Future<void> _requestStudentLeave() async {
+    if (_s.link?.role != 'student' || _busy) return;
+    final today = attendanceIndiaTime(DateTime.now());
+    final first = DateTime(today.year,today.month,today.day);
+    final range = await showDateRangePicker(
+      context:context, firstDate:first, lastDate:first.add(const Duration(days:90)),
+      helpText:'Select student leave dates',
+    );
+    if (range == null || !mounted) return;
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Student leave request'),
+      content:TextField(controller:controller,minLines:3,maxLines:5,maxLength:500,
+        decoration:const InputDecoration(labelText:'Reason (minimum 5 characters)')),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,controller.text.trim()),
+          child:const Text('Submit request')),
+      ],
+    ));
+    controller.dispose();
+    if (reason == null || !mounted) return;
+    if (reason.length < 5 || reason.length > 500) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a reason between 5 and 500 characters.')));
+      return;
+    }
+    setState(()=>_busy=true);
+    try {
+      final requestId=base64UrlEncode(List.generate(24,(_)=>Random.secure().nextInt(256))).replaceAll('=','');
+      await _s.schoolCall('mobile_leave_request',{
+        'startDate':_day(range.start),'endDate':_day(range.end),
+        'reason':reason,'requestId':requestId,
+      });
+      if (!mounted) return;
+      await _load(afterSignal:true);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Leave request submitted. Waiting for school approval.')));
+    } catch(e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text(e.toString().replaceFirst('Bad state: ',''))));
+    } finally {
+      if (mounted) setState(()=>_busy=false);
+    }
+  }
+
   Widget _attendancePage() {
     final today = attendanceIndiaTime(DateTime.now());
     final lockReason = _s.attendanceLockFor('entry');
@@ -1252,6 +1297,18 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         }
       }
     }
+    final leaveRequests = _list(_s.dashboard['leaveRequests']);
+    final approvedLeaveDays = <String>{};
+    for (final leave in leaveRequests.where((r)=>r['status']=='approved')) {
+      final from=DateTime.tryParse(leave['startDate']?.toString() ?? '');
+      final to=DateTime.tryParse(leave['endDate']?.toString() ?? '');
+      if(from==null||to==null||to.isBefore(from))continue;
+      for(var day=DateTime(from.year,from.month,from.day);!day.isAfter(to);day=day.add(const Duration(days:1))){
+        final key=_day(day);
+        if(key.startsWith('$_monthKey-')&&key.compareTo(todayKey)<=0)approvedLeaveDays.add(key);
+      }
+    }
+    workingDays.removeAll(approvedLeaveDays);
     final recordedDays = _attendance
         .where((r) => r['checkIn'] is num && (r['checkIn'] as num) > 0 &&
           r['date'] is String && (r['date'] as String).startsWith('$_monthKey-') &&
@@ -1370,6 +1427,22 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           _card(const Text('School calendar for this month is not confirmed. Percentage is unavailable.')),
         const Text('Missing records do not confirm absence.', style: TextStyle(fontSize: 12)),
         const SizedBox(height: 12),
+        if (_s.link?.role == 'student')
+          _card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Row(children:[
+              const Expanded(child:Text('Student leave requests',style:TextStyle(fontWeight:FontWeight.bold))),
+              TextButton.icon(onPressed:_busy?null:_requestStudentLeave,
+                icon:const Icon(Icons.event_available),label:const Text('Apply')),
+            ]),
+            if(leaveRequests.isEmpty) const Text('No leave requests submitted.')
+            else for(final leave in leaveRequests.take(5))
+              ListTile(contentPadding:EdgeInsets.zero,
+                title:Text('${leave['startDate']} – ${leave['endDate']}'),
+                subtitle:Text(leave['reason']?.toString() ?? ''),
+                trailing:Text(leave['status']?.toString().toUpperCase() ?? 'PENDING')),
+            if(approvedLeaveDays.isNotEmpty)
+              Text('${approvedLeaveDays.length} approved leave day(s) excluded from this month’s attendance percentage.'),
+          ])),
         if (_s.attendanceScheduleLabel.isNotEmpty)
           _card(Row(children: [
             const Icon(Icons.schedule, color: Colors.tealAccent),
