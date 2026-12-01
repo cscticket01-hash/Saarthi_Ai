@@ -105,6 +105,7 @@ function VS_mobileAction(b){
   return {attendance:VS_query('attendance_records','personId',session.personId).filter(d=>String(d.date||'').startsWith(month)),calendar:VS_query('school_calendar').filter(d=>d.id.startsWith(month)),calendarSettings:VS_get('school_settings','calendar')||{closedWeekdays:[0]}};
  }
  if(action==='mobile_mark_attendance'){
+  if(session.role==='student')throw new Error('Student self-attendance is disabled');
   const day=VS_day();if(!VS_isOpen(day))throw new Error('School is closed today. Attendance is disabled for everyone');
   const loc=VS_get('school_settings','school_location')||{};const lat=Number(b.latitude),lng=Number(b.longitude);
   if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)throw new Error('Enable your device location');

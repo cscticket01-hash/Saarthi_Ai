@@ -8775,8 +8775,14 @@ function VS_managedAttendanceBatch(b) {
     const elapsed=Date.now()-started;
     if(acknowledgements.length&&(elapsed>=budget||elapsed+longest>=budget))break;
     const before=Date.now();
-    try{VS_managedMobile(Object.assign({},op.request,{action:'mobile_mark_attendance',operationId:op.operationId}),b.lease);acknowledgements.push({operationId:op.operationId,success:true});}
-    catch(e){const authoritative=/School (session expired|record or ID|licence|is closed)|already recorded|outside the school schedule|capture date needs school review|Attendance can be marked|own school ID|Accurate school location|check-out is disabled|verified absent by the school|Attendance identity changed/.test(e.message||'');acknowledgements.push({operationId:op.operationId,success:false,authoritative:authoritative});}
+    try{
+     const classBatch=op.request.action==='mobile_class_commit';
+     const result=VS_managedMobile(Object.assign({},op.request,{action:classBatch?'mobile_class_commit':'mobile_mark_attendance',operationId:op.operationId}),b.lease,true);
+     if(classBatch)acknowledgements.push({operationId:op.operationId,success:result.classComplete===true,
+      progress:result.classComplete!==true,verifiedCount:result.verifiedCount,submissionHash:result.submissionHash});
+     else acknowledgements.push({operationId:op.operationId,success:true});
+    }
+    catch(e){const authoritative=/School (session expired|record or ID|licence|is closed)|already recorded|outside the school schedule|capture date needs school review|Attendance can be marked|own school ID|Accurate school location|check-out is disabled|verified absent by the school|Attendance identity changed|Class attendance .*school review|Class attendance .*conflict/.test(e.message||'');acknowledgements.push({operationId:op.operationId,success:false,authoritative:authoritative});}
     longest=Math.max(longest,Date.now()-before);
   }
   return {acknowledgements:acknowledgements,deferredCount:b.operations.length-acknowledgements.length,partial:acknowledgements.length<b.operations.length};
@@ -9228,11 +9234,11 @@ function VS_rememberOriginalUpload(school,rootId,b,file,byteCount,digest){
 
 /** Managed mobile bridge. Only called AFTER central server verification and
  * the adapter's HMAC/replay verification. Legacy per-project code is untouched. */
-function VS_managedMobile(request,lease) {
+function VS_managedMobile(request,lease,delivery) {
  const lock=LockService.getScriptLock();lock.waitLock(30000);
- try{return VS_managedMobileUnlocked(request,lease);}finally{lock.releaseLock();}
+ try{return VS_managedMobileUnlocked(request,lease,delivery===true);}finally{lock.releaseLock();}
 }
-function VS_managedMobileUnlocked(request,lease) {
+function VS_managedMobileUnlocked(request,lease,delivery) {
  const school=PropertiesService.getScriptProperties().getProperty('VS_MANAGED_SCHOOL_ID');
  if(!lease||lease.schoolId!==school||lease.expiresAt<=Date.now())throw new Error('School licence is inactive');
  function VS_project(){return school;}
@@ -9334,6 +9340,152 @@ function VS_attendancePolicy(session){
   scheduleVersion:1,scheduleRole:session.role,schedule:config?{enabled:config.enabled,startMinute:config.startMinute,endMinute:config.endMinute,checkoutEnabled:config.checkoutEnabled!==false,...VS_attendanceClassificationConfig(config)}:null,
   recorded:!!(record&&(record.checkIn||record.checkOut||record.verifiedAbsent===true)),verifiedAbsent:!!(record&&record.verifiedAbsent===true),checkedOut:!!(record&&record.checkOut)};
 }
+// Class-only attendance authorization is derived from the signed session and
+// school_settings, never from a client-supplied teacher or class roster.
+function VS_classNumber(value){
+ const raw=String(value||'').trim().toUpperCase().replace(/^CLASS\s*/,'');
+ const romans=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+ if(romans.indexOf(raw)>=0)return String(romans.indexOf(raw)+1);
+ return /^(?:[1-9]|1[0-2])$/.test(raw)?raw:'';
+}
+function VS_activeAttendancePerson(p){return !!p&&p.active!==false&&p.inactive!==true&&p.deleted!==true&&p._syncDeleted!==true&&!/^(inactive|retired|deleted)$/i.test(String(p.status||''));}
+function VS_classAssignments(session,day){
+ if(session.role!=='teacher'||!VS_activeAttendancePerson(session.person))return [];
+ const permanent=VS_get('school_settings','attendance_class_teachers'),proxy=VS_get('school_settings','attendance_proxy_'+day);
+ if(permanent&&permanent.version!==1||proxy&&(proxy.version!==1||proxy.day!==day))throw new Error('Class assignment needs school review');
+ const out=[];
+ for(let n=1;n<=12;n++){
+  const cls=String(n),temporary=proxy&&proxy.assignments&&proxy.assignments[cls],normal=permanent&&permanent.assignments&&permanent.assignments[cls],selected=temporary||normal;
+  if(selected&&selected.documentId===session.person.id&&selected.personId===session.personId)
+   out.push({classId:cls,kind:temporary?'proxy':'permanent'});
+ }
+ return out;
+}
+function VS_classRoster(session,cls,day){
+ const assignment=VS_classAssignments(session,day).find(a=>a.classId===cls);
+ if(!assignment)return null;
+ const roster=VS_query('students_directory').filter(p=>VS_activeAttendancePerson(p)&&VS_classNumber(p.class||p.studentClass)===cls)
+  .map(p=>({documentId:p.id,personId:p.mobileStableId||p.id,name:String(p.name||p.studentName||p.id).slice(0,160),rollNo:String(p.rollNo||'').slice(0,40)}));
+ if(roster.length>200||new Set(roster.map(p=>p.personId)).size!==roster.length||
+    roster.some(p=>typeof p.documentId!=='string'||typeof p.personId!=='string'||!p.documentId||!p.personId||p.documentId.length>200||p.personId.length>200||p.documentId.indexOf('/')>=0||p.personId.indexOf('/')>=0))
+  throw new Error('Class roster needs school review');
+ roster.sort((a,b)=>a.documentId<b.documentId?-1:a.documentId>b.documentId?1:0);
+ const rosterHash=VS_hash(JSON.stringify(roster.map(p=>[p.documentId,p.personId])));
+ return {classId:cls,day:day,kind:assignment.kind,roster:roster,rosterHash:rosterHash};
+}
+function VS_classCaptureAllowed(session,b,day){
+ if(!VS_isOpen(day))return false;
+ const own=VS_get('attendance_records',VS_hash('teacher/'+session.personId+'/'+day));
+ if(!own||!own.checkIn||own.checkOut||own.verifiedAbsent===true)return false;
+ const loc=VS_get('school_settings','school_location')||{},lat=b.latitude,lng=b.longitude,accuracy=b.accuracy;
+ const radius=Number(loc.radiusMeters||200);
+ if(![lat,lng,accuracy,loc.latitude,loc.longitude].every(v=>typeof v==='number'&&Number.isFinite(v))||
+  Math.abs(lat)>90||Math.abs(lng)>180||Math.abs(loc.latitude)>90||Math.abs(loc.longitude)>180||radius<25||radius>200||
+  accuracy<0||accuracy>radius||VS_distance(lat,lng,loc.latitude,loc.longitude)>radius)return false;
+ const at=b.clientCapturedAt,now=Date.now();
+ if(!Number.isSafeInteger(at)||at<=0||at>now+120000||Utilities.formatDate(new Date(at),'Asia/Kolkata','yyyy-MM-dd')!==day)return false;
+ const schedule=VS_roleAttendanceSchedule('student');
+ if(schedule&&schedule.enabled!==false){
+  const time=new Date(at+19800000),minute=time.getUTCHours()*60+time.getUTCMinutes();
+  if(schedule.enabled!==true||!Number.isInteger(schedule.startMinute)||!Number.isInteger(schedule.endMinute)||schedule.startMinute<0||schedule.endMinute>1440||schedule.startMinute>=schedule.endMinute||minute<schedule.startMinute||minute>=schedule.endMinute)return false;
+ }
+ return true;
+}
+function VS_classMarks(b,roster){
+ if(!Array.isArray(b.marks)||b.marks.length!==roster.length||!roster.length||roster.length>200)return null;
+ const byId=new Map();
+ for(const mark of b.marks){
+  if(!Array.isArray(mark)||mark.length!==3||typeof mark[0]!=='string'||typeof mark[1]!=='string'||['present','absent','leave'].indexOf(mark[2])<0||byId.has(mark[0]))return null;
+  byId.set(mark[0],mark);
+ }
+ const sorted=[];
+ for(const p of roster){
+  const mark=byId.get(p.documentId);
+  if(!mark||mark[1]!==p.personId)return null;
+  sorted.push(mark);
+ }
+ return sorted;
+}
+function VS_classAdmission(session,b){
+ const day=VS_day(),cls=VS_classNumber(b.classId);
+ if(session.role!=='teacher'||!cls||b.day!==day||!VS_classCaptureAllowed(session,b,day))
+  return {classAdmissionDenied:true};
+ const info=VS_classRoster(session,cls,day);
+ if(!info||b.rosterHash!==info.rosterHash)return {classAdmissionDenied:true};
+ const marks=VS_classMarks(b,info.roster);
+ if(!marks)return {classAdmissionDenied:true};
+ const operationId=VS_hash(JSON.stringify([school,'teacher','class:'+cls,day,'class']));
+ // A committed legacy student scan must not silently become a class mark.
+ const manifest=VS_get('school_settings','attendance_class_receipt_'+operationId);
+ if(manifest&&manifest.submissionHash!==VS_hash(JSON.stringify(marks)))return {classAdmissionDenied:true};
+ return {classAdmission:{version:1,schoolId:school,day:day,classId:cls,kind:info.kind,
+  actorPersonId:session.personId,actorDocumentId:session.person.id,rosterHash:info.rosterHash,
+  submissionHash:VS_hash(JSON.stringify(marks)),roster:info.roster,marks:marks,
+  capturedAt:b.clientCapturedAt,approvedAt:Date.now(),operationId:operationId}};
+}
+// Only the signed broker delivery adapter can enter this path. A class is
+// one durable queue operation; its existing attendance_records rows use
+// deterministic per-student operation IDs and the existing CAS/backup writer.
+// A durable progress receipt permits bounded retries after a partial batch.
+function VS_commitClassAttendance(session,b){
+ const a=b.classAdmission,op=b.operationId;
+ if(!delivery||session.role!=='teacher'||!a||a.version!==1||a.schoolId!==school||
+    a.actorPersonId!==session.personId||a.actorDocumentId!==session.person.id||
+    !/^(?:[1-9]|1[0-2])$/.test(a.classId||'')||!/^(\d{4})-(\d{2})-(\d{2})$/.test(a.day||'')||
+    !['proxy','permanent'].includes(a.kind)||!Number.isSafeInteger(a.approvedAt)||
+    !Number.isSafeInteger(b.submittedAt)||a.approvedAt>b.submittedAt+120000||
+    a.operationId!==op||op!==VS_hash(JSON.stringify([school,'teacher','class:'+a.classId,a.day,'class']))||
+    !Array.isArray(a.roster)||a.roster.length<1||a.roster.length>200||
+    VS_hash(JSON.stringify(a.roster.map(p=>[p.documentId,p.personId])))!==a.rosterHash)
+  throw new Error('Class attendance identity needs school review');
+ const marks=VS_classMarks({marks:a.marks},a.roster);
+ if(!marks||VS_hash(JSON.stringify(marks))!==a.submissionHash||
+    !Number.isSafeInteger(a.capturedAt)||Utilities.formatDate(new Date(a.capturedAt),'Asia/Kolkata','yyyy-MM-dd')!==a.day)
+  throw new Error('Class attendance identity needs school review');
+ const receiptId='attendance_class_receipt_'+op,prior=VS_get('school_settings',receiptId);
+ if(prior&&(prior.submissionHash!==a.submissionHash||prior.actorPersonId!==a.actorPersonId||prior.rosterHash!==a.rosterHash||
+    prior.classId!==a.classId||prior.day!==a.day||!Number.isInteger(prior.completedCount)||prior.completedCount<0||prior.completedCount>marks.length))
+  throw new Error('Class attendance receipt conflict; school review required');
+ let offset=prior?prior.completedCount:0;
+ if(prior&&offset===marks.length)return {classComplete:true,verifiedCount:offset,submissionHash:a.submissionHash};
+ // Preflight the uncommitted student generation and conflicts before a write.
+ // A retired/deleted person is never recreated by an old queued class list.
+ const end=Math.min(offset+20,marks.length),started=Date.now(),rows=[];
+ for(let i=offset;i<end;i++){
+  const p=a.roster[i],student=VS_get('students_directory',p.documentId);
+  if(!VS_activeAttendancePerson(student)||(student.mobileStableId||student.id)!==p.personId)
+   throw new Error('Class attendance student identity changed; school review required');
+  const id=VS_hash('student/'+p.personId+'/'+a.day),previous=VS_get('attendance_records',id);
+  if(previous&&(previous.classOperationId!==op||previous.classSubmissionHash!==a.submissionHash||previous.attendanceStatus!==marks[i][2]))
+   throw new Error('Class attendance record conflict; school review required');
+  rows.push({id:id,p:p,status:marks[i][2],index:i});
+ }
+ for(const item of rows){
+  if(offset>(prior?prior.completedCount:0)&&Date.now()-started>20000)break;
+  const p=item.p,status=item.status;
+  const data={schoolId:school,personId:p.personId,documentId:p.documentId,studentId:p.documentId,role:'student',ownerRole:'student',
+   name:p.name,studentClass:'Class '+a.classId,rollNo:p.rollNo,date:a.day,source:'CLASS_TEACHER',
+   attendanceStatus:status,verifiedAbsent:status==='absent',markedByPersonId:a.actorPersonId,markedByDocumentId:a.actorDocumentId,
+   markedByKind:a.kind,classOperationId:op,classSubmissionHash:a.submissionHash,markedAt:a.capturedAt,updatedAt:a.approvedAt};
+  const ack=VS_managedRecordUnlocked({operation:'write',collection:'attendance_records',id:item.id,data:data,
+    syncProtocol:2,operationId:VS_hash(op+'/'+p.personId),expectedRecordRevision:''},readContext);
+  if(!ack||ack.syncProtocol!==2||typeof ack.recordRevision!=='string'||!ack.recordRevision)
+   throw new Error('Class attendance row verification pending');
+  offset=item.index+1;
+ }
+ // Receipt is written only after every preceding original row has a verified
+ // existing storage/backup ACK. Replaying a lost response preserves the same
+ // deterministic record write; no replacement record or fake check-in.
+ const receipt={schoolId:school,kind:'attendance_class_receipt',classId:a.classId,day:a.day,actorPersonId:a.actorPersonId,
+  actorDocumentId:a.actorDocumentId,assignmentKind:a.kind,submissionHash:a.submissionHash,rosterHash:a.rosterHash,
+  completedCount:offset,totalCount:marks.length,operationId:op,approvedAt:a.approvedAt};
+ const saved=VS_managedRecordUnlocked({operation:'write',collection:'school_settings',id:receiptId,data:receipt,
+  syncProtocol:2,operationId:VS_hash(op+'/receipt/'+offset),expectedRecordRevision:prior&&prior._syncRevision||''},readContext);
+ if(!saved||saved.syncProtocol!==2||typeof saved.recordRevision!=='string'||!saved.recordRevision)
+  throw new Error('Class attendance receipt verification pending');
+ return {classComplete:offset===marks.length,verifiedCount:offset,submissionHash:a.submissionHash};
+}
+
 function VS_mobileAction(b){
  const action=b.action;
  if(action==='mobile_project_info')return {projectId:VS_project(),windowsAdminProtection:!!PropertiesService.getScriptProperties().getProperty('VS_FIREBASE_API_KEY'),mobileProtocol:3};
@@ -9355,6 +9507,13 @@ function VS_mobileAction(b){
  const session=VS_session(b);
  if(action!=='mobile_session_verify'&&action!=='mobile_logout')VS_requireLicense();
  if(action==='mobile_refresh'){VS_requireLicense();const expires=Date.now()+30*86400000;VS_set('mobile_sessions',VS_hash(b.sessionToken),Object.assign({},session.doc,{expiresAt:expires}));return {personId:session.personId,role:session.role,expiresAt:expires,attendancePolicy:VS_attendancePolicy(session)};}
+ if(action==='mobile_class_roster'){
+  const cls=VS_classNumber(b.classId),info=cls&&VS_classRoster(session,cls,VS_day());
+  if(!info)return {classAttendanceDenied:true};
+  return {classAttendance:info};
+ }
+ if(action==='mobile_class_validate')return VS_classAdmission(session,b);
+ if(action==='mobile_class_commit')return VS_commitClassAttendance(session,b);
  if(action==='mobile_session_verify')return {personId:session.personId,role:session.role,expiresAt:session.doc.expiresAt};
  if(action==='mobile_logout'){VS_firestore('DELETE','mobile_sessions/'+VS_hash(b.sessionToken));return {loggedOut:true};}
  if(action==='mobile_heartbeat'){VS_touchPresence(session,b.version);return {allowed:true};}
@@ -9368,6 +9527,7 @@ function VS_mobileAction(b){
   const policy=VS_attendancePolicy(session);
   const safePerson=VS_safePerson(session.person);
   const revisions={},result={person:safePerson,attendancePolicy:policy,sessionExpiresAt:session.doc.expiresAt};
+  if(session.role==='teacher')result.classAttendanceAssignments={day:VS_day(),classes:VS_classAssignments(session,VS_day())};
   const groups={school:'school_config',templates:'school_settings',notices:'school_notices',calendar:'school_calendar',documents:'documents',examinations:'exams'};
   if(session.role==='student')Object.assign(groups,{reportCards:'exam_results',fees:'fee_ledger',payments:'fee_payments',feeStructures:'fee_settings'});
   else if(session.role==='teacher')groups.salary='teacher_salary';
@@ -9463,7 +9623,7 @@ function VS_mobileAction(b){
   }
   result.revisions=revisions;
   result.revision=VS_hash(JSON.stringify([revisions,session.person._syncRevision||'',safePerson]));
-  if(b.knownRevision===result.revision&&!Object.keys(groups).some(key=>Object.prototype.hasOwnProperty.call(result,key)))return {unchanged:true,revision:result.revision,revisions:revisions,attendancePolicy:policy,sessionExpiresAt:session.doc.expiresAt,...(b.mobileRecordDeltaVersion===1?{mobileRecordDeltaVersion:1}:{})};
+  if(b.knownRevision===result.revision&&!Object.keys(groups).some(key=>Object.prototype.hasOwnProperty.call(result,key)))return {unchanged:true,revision:result.revision,revisions:revisions,attendancePolicy:policy,sessionExpiresAt:session.doc.expiresAt,...(result.classAttendanceAssignments?{classAttendanceAssignments:result.classAttendanceAssignments}:{}),...(b.mobileRecordDeltaVersion===1?{mobileRecordDeltaVersion:1}:{})};
 
   return result;
  }
@@ -9505,6 +9665,8 @@ function VS_mobileAction(b){
   return {attendance:VS_query('attendance_records','personId',session.personId).filter(d=>d.role===session.role&&String(d.date||'').startsWith(month+'-')),calendar:VS_query('school_calendar').filter(d=>d.id.startsWith(month)),calendarSettings:VS_get('school_settings','calendar')||{closedWeekdays:[0]}};
  }
  if(action==='mobile_mark_attendance'){
+  // Previously admitted signed queue work remains deliverable; new student captures do not.
+  if(session.role==='student'&&!delivery)throw new Error('Student self-attendance is disabled');
   const day=b.submittedAt?Utilities.formatDate(new Date(b.submittedAt),'Asia/Kolkata','yyyy-MM-dd'):VS_day();if(!VS_isOpen(day))throw new Error('School is closed today. Attendance is disabled for everyone');
   const loc=VS_get('school_settings','school_location')||{};const lat=Number(b.latitude),lng=Number(b.longitude);
   if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)throw new Error('Enable your device location');

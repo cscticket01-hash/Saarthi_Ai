@@ -2334,8 +2334,14 @@ function VS_managedAttendanceBatch(b) {
     const elapsed=Date.now()-started;
     if(acknowledgements.length&&(elapsed>=budget||elapsed+longest>=budget))break;
     const before=Date.now();
-    try{VS_managedMobile(Object.assign({},op.request,{action:'mobile_mark_attendance',operationId:op.operationId}),b.lease);acknowledgements.push({operationId:op.operationId,success:true});}
-    catch(e){const authoritative=/School (session expired|record or ID|licence|is closed)|already recorded|outside the school schedule|capture date needs school review|Attendance can be marked|own school ID|Accurate school location|check-out is disabled|verified absent by the school|Attendance identity changed/.test(e.message||'');acknowledgements.push({operationId:op.operationId,success:false,authoritative:authoritative});}
+    try{
+     const classBatch=op.request.action==='mobile_class_commit';
+     const result=VS_managedMobile(Object.assign({},op.request,{action:classBatch?'mobile_class_commit':'mobile_mark_attendance',operationId:op.operationId}),b.lease,true);
+     if(classBatch)acknowledgements.push({operationId:op.operationId,success:result.classComplete===true,
+      progress:result.classComplete!==true,verifiedCount:result.verifiedCount,submissionHash:result.submissionHash});
+     else acknowledgements.push({operationId:op.operationId,success:true});
+    }
+    catch(e){const authoritative=/School (session expired|record or ID|licence|is closed)|already recorded|outside the school schedule|capture date needs school review|Attendance can be marked|own school ID|Accurate school location|check-out is disabled|verified absent by the school|Attendance identity changed|Class attendance .*school review|Class attendance .*conflict/.test(e.message||'');acknowledgements.push({operationId:op.operationId,success:false,authoritative:authoritative});}
     longest=Math.max(longest,Date.now()-before);
   }
   return {acknowledgements:acknowledgements,deferredCount:b.operations.length-acknowledgements.length,partial:acknowledgements.length<b.operations.length};

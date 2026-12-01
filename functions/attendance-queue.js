@@ -22,11 +22,27 @@ function createAttendanceQueue({store,deliver,now=Date.now,batchSize=100,minBatc
  let draining=false,currentBatchSize=batchSize,currentConcurrency=1;
  const schoolCooldowns=new Map();let lastSchool=null;
  const metrics={accepted:0,duplicates:0,completed:0,retried:0,rejected:0,batchSize:currentBatchSize,lastBatchMillis:0,lastBatchFailures:0,concurrency:currentConcurrency,lastPhaseTiming:null};
- async function enqueue({schoolId,role,personId,day,mode,payload}){
-  if(!/^vs-[a-f0-9]{32}$/.test(schoolId)||!['student','teacher','office_staff','other_staff'].includes(role)||!['entry','exit'].includes(mode)||!/^\d{4}-\d{2}-\d{2}$/.test(day)||typeof personId!=='string'||!personId||personId.length>200)throw new Error('Invalid attendance operation');
+ async function enqueue({schoolId,role,personId,day,mode,payload,classAdmission}){
+  if(!/^vs-[a-f0-9]{32}$/.test(schoolId)||!['student','teacher','office_staff','other_staff'].includes(role)||!['entry','exit','class'].includes(mode)||!/^\d{4}-\d{2}-\d{2}$/.test(day)||typeof personId!=='string'||!personId||personId.length>200)throw new Error('Invalid attendance operation');
   const operationId=digest(JSON.stringify([schoolId,role,personId,day,mode]));
-  const row={operationId,schoolId,day,mode,payload,state:'pending',attempts:0,createdAt:now(),nextAttemptAt:now()};
+  if(mode==='class'&&(!classAdmission||role!=='teacher'||personId!=='class:'+classAdmission.classId||
+     classAdmission.operationId!==operationId||classAdmission.schoolId!==schoolId||classAdmission.day!==day||
+     !/^(?:[1-9]|1[0-2])$/.test(classAdmission.classId)||!/^[a-f0-9]{64}$/.test(classAdmission.submissionHash)||
+     typeof classAdmission.actorPersonId!=='string'||typeof classAdmission.actorDocumentId!=='string'||
+     !Number.isInteger(classAdmission.rosterCount)||classAdmission.rosterCount<1||classAdmission.rosterCount>200))
+    throw Object.assign(Error('Invalid class attendance operation'),{status:400});
+  const row={operationId,schoolId,day,mode,payload,state:'pending',attempts:0,createdAt:now(),nextAttemptAt:now(),
+    ...(mode==='class'?{classId:classAdmission.classId,actorPersonId:classAdmission.actorPersonId,
+      actorDocumentId:classAdmission.actorDocumentId,submissionHash:classAdmission.submissionHash,
+      rosterCount:classAdmission.rosterCount}: {})};
   const created=await store.create(operationId,row);
+  if(mode==='class'&&!created){
+   const prior=await store.get(operationId);
+   if(!prior||prior.schoolId!==schoolId||prior.mode!=='class'||prior.classId!==row.classId||
+      prior.actorPersonId!==row.actorPersonId||prior.actorDocumentId!==row.actorDocumentId||
+      prior.submissionHash!==row.submissionHash||prior.rosterCount!==row.rosterCount)
+    throw Object.assign(Error('Class already submitted; school review required'),{status:409,code:'CLASS_ATTENDANCE_CONFLICT'});
+  }
   if(created)metrics.accepted++;else metrics.duplicates++;
   return {accepted:true,operationId,duplicate:!created,message:created?'Attendance accepted for processing.':'Attendance submission already accepted.'};
  }
@@ -86,7 +102,7 @@ function createAttendanceQueue({store,deliver,now=Date.now,batchSize=100,minBatc
      const definitive=ack?.success===false&&ack.authoritative===true;
      const state=ack?.success===true?'completed':definitive?'needsAttention':'retry';
      const attempts=item.attempts+1;
-     const retryAt=now()+Math.max(isQuota(deliveryError)?60000:0,Math.min(86400000,Number(deliveryError?.retryAfterMs)||0),Math.min(3600000,Math.floor(5000*2**Math.min(attempts,9)*(0.5+Math.max(0,Math.min(1,random()))))));
+     const retryAt=now()+(item.mode==='class'&&ack?.progress===true?2000:Math.max(isQuota(deliveryError)?60000:0,Math.min(86400000,Number(deliveryError?.retryAfterMs)||0),Math.min(3600000,Math.floor(5000*2**Math.min(attempts,9)*(0.5+Math.max(0,Math.min(1,random())))))));
      let finishValues={state,attempts,
        ...(state==='completed'?{completedAt:now()}:{}),
        lastError:state==='completed'?'':definitive?'Attendance requires school review.':'Attendance service unavailable; operation retained.',
@@ -166,6 +182,7 @@ function firestoreAttendanceStore(db,{schoolId=null,collectionName='attendance_o
  const ref=id=>db.doc(collectionName+'/'+id);
  return {
   create:async(id,row)=>{if(schoolId&&row.schoolId!==schoolId)throw Error('Foreign attendance school');try{await ref(id).create(row);return true;}catch(e){if(e.code===6||e.code==='already-exists')return false;throw e;}},
+  get:async(id)=>{const snap=await ref(id).get();if(!snap.exists)return null;const row=snap.data();return !schoolId||row.schoolId===schoolId?row:null;},
   pending:async(limit)=>{
    const scope=schoolId&&!isolatedTestQuery?collection.where('schoolId','==',schoolId):collection;
    const result=await scope.where('nextAttemptAt','<=',Date.now()).orderBy('nextAttemptAt').limit(limit).get();

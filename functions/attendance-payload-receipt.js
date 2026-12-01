@@ -9,10 +9,10 @@ const refuse=()=>{throw Object.assign(Error('Verified attendance handoff require
 // request must come from THIS exact row's AES-GCM envelope in the Cloudflare store. Neither
 // a mobile caller nor HTTP200 alone may supply verifiedAck.
 function buildAttendancePayloadReceipt({schoolId,operationId,row,request,verifiedAck}){
- if(!SCHOOL.test(schoolId)||!HASH.test(operationId||'')||!row||row.schoolId!==schoolId||row.operationId!==operationId||![undefined,'cloudflare-v1'].includes(row.payloadTransport)||!['pending','retry','processing'].includes(row.state)||!/^\d{4}-\d{2}-\d{2}$/.test(row.day||'')||!['entry','exit'].includes(row.mode))refuse();
+ if(!SCHOOL.test(schoolId)||!HASH.test(operationId||'')||!row||row.schoolId!==schoolId||row.operationId!==operationId||![undefined,'cloudflare-v1'].includes(row.payloadTransport)||!['pending','retry','processing'].includes(row.state)||!/^\d{4}-\d{2}-\d{2}$/.test(row.day||'')||!['entry','exit','class'].includes(row.mode))refuse();
  if(!verifiedAck||verifiedAck.success!==true||verifiedAck.schoolId!==schoolId||verifiedAck.operationId!==operationId)refuse();
  const envelope=row.payload;
- if(!envelope||typeof envelope!=='object'||Array.isArray(envelope)||typeof envelope.iv!=='string'||typeof envelope.body!=='string'||Buffer.from(envelope.body,'base64').length>20000)refuse();
+ if(!envelope||typeof envelope!=='object'||Array.isArray(envelope)||typeof envelope.iv!=='string'||typeof envelope.body!=='string'||Buffer.from(envelope.body,'base64').length>(row.mode==='class'?180000:20000))refuse();
  if(row.payloadTransport==='cloudflare-v1'){
   if(Buffer.from(envelope.iv,'base64').length!==12||Buffer.from(envelope.body,'base64').length<17)refuse();
  }else{
@@ -20,6 +20,17 @@ function buildAttendancePayloadReceipt({schoolId,operationId,row,request,verifie
   // which stores IV/tag as hex separately from its ciphertext. The caller
   // decrypts them with unprotect(), never with the Cloudflare EDGE_KEY.
   if(!/^[a-f0-9]{24}$/i.test(envelope.iv)||typeof envelope.tag!=='string'||!/^[a-f0-9]{32}$/i.test(envelope.tag)||Buffer.from(envelope.body,'base64').length<1)refuse();
+ }
+ if(row.mode==='class'){
+  const a=request?.classAdmission;
+  if(request?.action!=='mobile_class_commit'||request.role!=='teacher'||!a||a.operationId!==operationId||a.schoolId!==schoolId||
+    a.day!==row.day||a.classId!==row.classId||a.actorPersonId!==row.actorPersonId||a.actorDocumentId!==row.actorDocumentId||
+    !validDocument(a.actorPersonId)||!validDocument(a.actorDocumentId)||a.submissionHash!==row.submissionHash||
+    !HASH.test(a.submissionHash||'')||!Array.isArray(a.marks)||a.marks.length!==row.rosterCount||
+    verifiedAck.verifiedCount!==row.rosterCount||verifiedAck.submissionHash!==row.submissionHash)refuse();
+  return {version:1,schoolId,operationId,role:'teacher',personId:a.actorPersonId,documentId:a.actorDocumentId,
+    day:row.day,mode:'class',classId:row.classId,submissionHash:row.submissionHash,rosterCount:row.rosterCount,
+    requestHash:hash(request),payloadHash:hash(envelope),driveVerified:true};
  }
  if(!request||request.action!=='mobile_mark_attendance'||!['student','teacher','office_staff','other_staff'].includes(request.role)||!validDocument(request.personId)||!validDocument(request.documentId||request.personId)||(request.schoolId!==undefined&&request.schoolId!==schoolId)||(request.projectId!==undefined&&request.projectId!==schoolId)||(request.mode==='exit'?'exit':'entry')!==row.mode)refuse();
  if(request.clientCapturedAt!==undefined&&(!Number.isSafeInteger(request.clientCapturedAt)||request.clientCapturedAt<=0||new Date(request.clientCapturedAt+19800000).toISOString().slice(0,10)!==row.day))refuse();
