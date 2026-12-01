@@ -26,7 +26,8 @@ void main() {
   const gps = {'latitude': 24, 'longitude': 92, 'accuracy': 3};
   test('class attendance draft survives local database restart and is bound to its roster hash', () async {
     final owner=AttendanceStore.owner('https://school.example/exec',school,'teacher',person);
-    const day='2026-12-01', classId='5', hash='a'*64, changedHash='b'*64;
+    const day='2026-12-01', classId='5';
+    final hash=List.filled(64,'a').join(), changedHash=List.filled(64,'b').join();
     await store.saveClassDraft(owner,day,classId,hash,{'doc-1':'present','doc-2':'leave'},DateTime.now().millisecondsSinceEpoch);
     expect(await store.loadClassDraft(owner,day,classId,hash),{'doc-1':'present','doc-2':'leave'});
     await store.close();
@@ -41,7 +42,8 @@ void main() {
 
   test('class attendance draft rejects invalid identities, marks and roster hashes', () async {
     final owner=AttendanceStore.owner('https://school.example/exec',school,'teacher',person);
-    const day='2026-12-01', classId='5', hash='a'*64;
+    const day='2026-12-01', classId='5';
+    final hash=List.filled(64,'a').join();
     await expectLater(store.saveClassDraft(owner,day,classId,hash,{'':'present'},DateTime.now().millisecondsSinceEpoch),throwsStateError);
     await expectLater(store.saveClassDraft(owner,day,classId,hash,{'doc-1':'unknown'},DateTime.now().millisecondsSinceEpoch),throwsStateError);
     await expectLater(store.saveClassDraft(owner,day,classId,'bad',{'doc-1':'present'},DateTime.now().millisecondsSinceEpoch),throwsStateError);
