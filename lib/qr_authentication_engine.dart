@@ -44,6 +44,10 @@ class QrAuthenticationEngine {
     if (session['personId'] != null && session['personId'].toString() != link.personId) {
       throw StateError('ID and school person record do not match.');
     }
+    final legacyPerson = person['personId'];
+    if (legacyPerson != null && legacyPerson.toString() != link.personId) {
+      throw StateError('ID and school person record do not match.');
+    }
     final stable = person['mobileStableId'];
     if (stable != null && stable.toString() != link.personId) {
       throw StateError('ID and school person record do not match.');

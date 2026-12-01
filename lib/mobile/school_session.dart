@@ -232,6 +232,24 @@ class SchoolSession {
     }
   }
 
+  // Older cards identify a document; newer cards identify a stable person.
+  // Match both against the authenticated profile, and leave signature verification
+  // to the broker/edge. Never substitute a different QR or school.
+  bool _attendancePermitOwnerMatches(Map p, SchoolLink current) {
+    final document = person['id']?.toString() ?? current.personId;
+    final stable = person['mobileStableId']?.toString();
+    final permitPerson = p['personId'];
+    return p['schoolId'] == current.schoolId &&
+        p['role'] == current.role &&
+        p['documentId'] == document &&
+        permitPerson is String && permitPerson.isNotEmpty &&
+        permitPerson.length <= 200 && !permitPerson.contains('/') &&
+        (stable != null && stable.isNotEmpty
+            ? permitPerson == stable &&
+                (current.personId == stable || current.personId == document)
+            : current.personId == document || current.personId == permitPerson);
+  }
+
   String? get _currentAttendancePermit {
     final token = _cachedAttendancePermit, current = link;
     if (token == null || current == null || !cachedAccessAllowed) return null;
@@ -247,9 +265,7 @@ class SchoolSession {
               )
               as Map;
       if (p['purpose'] != 'attendance' ||
-          p['schoolId'] != current.schoolId ||
-          p['role'] != current.role ||
-          p['documentId'] != current.personId ||
+          !_attendancePermitOwnerMatches(p, current) ||
           p['day'] != attendanceDay(DateTime.now()) ||
           p['expiresAt'] is! int ||
           p['expiresAt'] <= DateTime.now().millisecondsSinceEpoch + 2000 ||
@@ -260,7 +276,7 @@ class SchoolSession {
               sha256
                   .convert(
                     utf8.encode(
-                      '${current.role}/${current.personId}/${current.linkToken}',
+                      '${current.role}/${p['documentId']}/${current.linkToken}',
                     ),
                   )
                   .toString())
@@ -642,11 +658,7 @@ class SchoolSession {
     } catch (_) {
       return;
     }
-    if (permit['schoolId'] != current.schoolId ||
-        permit['role'] != current.role ||
-        permit['personId'] != current.personId ||
-        permit['documentId'] != (person['id']?.toString() ?? current.personId))
-      return;
+    if (!_attendancePermitOwnerMatches(permit, current)) return;
     for (var batch = 0; batch < 25; batch++) {
       if (syncPaused || generation != _generation || owner != _attendanceOwner)
         break;
@@ -669,8 +681,8 @@ class SchoolSession {
         final request = {
           ...payload,
           'role': current.role,
-          'personId': current.personId,
-          'documentId': person['id']?.toString() ?? current.personId,
+          'personId': permit['personId'],
+          'documentId': permit['documentId'],
           'linkToken': current.linkToken,
           'mode': row['mode'],
           'attendancePermit':
@@ -999,7 +1011,10 @@ class SchoolSession {
       if (lane != null && lane.validFor(current.schoolId, schoolToken) &&
           {'mobile_mark_attendance', 'mobile_attendance_status', 'mobile_notice'}.contains(action)) {
         edgeResponse = await lane.send(_client, action, {
-          ...body, 'role': current.role, 'personId': current.personId,
+          'role': current.role,
+          'personId': person['mobileStableId']?.toString() ?? current.personId,
+          'documentId': person['id']?.toString() ?? current.personId,
+          ...body,
           'linkToken': current.linkToken, 'sessionToken': schoolToken, 'deviceId': deviceId,
         });
         unchanged();

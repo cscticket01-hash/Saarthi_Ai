@@ -121,7 +121,7 @@ test('Office Staff and Other Staff authenticate from active payroll rows and use
  assert.equal(f.mobile({...request('office_staff',officeId,officeToken,office),clientCapturedAt:at}).success,true);
  assert.equal(f.mobile({...request('office_staff',officeId,officeToken,office,'exit')}).success,false);
  assert.equal(f.mobile({...request('other_staff',otherId,otherToken,other),clientCapturedAt:at}).success,false);
- const otherAt=Date.parse('2026-10-19T04:00:00Z');
+ const otherAt=Date.parse('2026-10-19T04:30:00Z'); // 10:00 IST, opening minute
  assert.equal(f.mobile({...request('other_staff',otherId,otherToken,other),clientCapturedAt:otherAt}).success,true);
  const rows=f.call({action:'managed_records',collection:'attendance_records',operation:'read'}).records;
  assert.equal(Object.values(rows).filter(row=>row.role==='office_staff').length,1);

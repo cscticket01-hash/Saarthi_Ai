@@ -465,7 +465,7 @@ export class SyncLane extends DurableObject<Env>{
    if(values.attendancePayloadPurged===true){
     const original=JSON.parse(row.payload) as Json,receipt=values.attendanceOwnerReceipt as Json;
     demand(lane.startsWith('attendance-')&&values.state==='completed'&&receipt?.version===1&&receipt.driveVerified===true&&receipt.schoolId===school&&receipt.operationId===id&&receipt.day===original.day&&receipt.mode===original.mode&&['student','teacher','office_staff','other_staff'].includes(String(receipt.role))&&typeof receipt.personId==='string'&&receipt.personId.length>0&&receipt.personId.length<=200&&!receipt.personId.includes('/')&&typeof receipt.documentId==='string'&&receipt.documentId.length>0&&receipt.documentId.length<=200&&!receipt.documentId.includes('/')&&operationPattern.test(String(receipt.requestHash))&&operationPattern.test(String(receipt.payloadHash)),'Verified attendance owner required');
-    demand(Object.keys(receipt).every(key=>['version','schoolId','operationId','role','documentId','day','mode','requestHash','payloadHash','driveVerified'].includes(key)),'Unexpected attendance receipt payload');
+    demand(Object.keys(receipt).every(key=>['version','schoolId','operationId','role','personId','documentId','day','mode','requestHash','payloadHash','driveVerified'].includes(key)),'Unexpected attendance receipt payload');
     demand(await digest(canonical(original.payload))===receipt.payloadHash,'Attendance payload proof mismatch',409);
     demand(this.job(id)?.claim===b.claim&&row.claim_until>Date.now(),'Attendance claim changed',409);
     clearedPayload=JSON.stringify({schoolId:school,operationId:id,day:original.day,mode:original.mode,payload:null,createdAt:original.createdAt});

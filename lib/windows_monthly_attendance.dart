@@ -7,13 +7,6 @@ List<double> windowsMonthlyAttendance({
   required int rolloverMonth, required DateTime today,
   Iterable<Map<String,dynamic>> approvedLeave = const [],
 }) {
-  leaveDays.removeWhere((item){
-    final slash=item.indexOf('/');if(slash<0)return true;
-    final day=DateTime.tryParse(item.substring(slash+1));
-    return day==null||present[day.month-1].contains(item);
-  });
-  final leaveCounts = List<int>.filled(12,0);
-  for (final item in leaveDays) { final day=DateTime.tryParse(item.substring(item.indexOf('/')+1)); if(day!=null)leaveCounts[day.month-1]++; }
   final result = List<double>.filled(12, 0);
   if (people <= 0) return result;
   final overrides = <String, bool>{for (final d in calendar)
@@ -50,6 +43,13 @@ List<double> windowsMonthlyAttendance({
     present[day.month - 1].add(personDay);
     if(row['halfDayVerified']==true&&row['halfDayDecision']=='approved')halfDays[day.month-1].add(personDay);
   }
+  leaveDays.removeWhere((item){
+    final slash=item.indexOf('/');if(slash<0)return true;
+    final day=DateTime.tryParse(item.substring(slash+1));
+    return day==null||present[day.month-1].contains(item);
+  });
+  final leaveCounts = List<int>.filled(12,0);
+  for (final item in leaveDays) { final day=DateTime.tryParse(item.substring(item.indexOf('/')+1)); if(day!=null)leaveCounts[day.month-1]++; }
   for (var i = 0; i < 12; i++) {
     final possible = people * days[i] - leaveCounts[i];
     final credit = present[i].length - halfDays[i].length * 0.5;

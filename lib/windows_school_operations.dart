@@ -1275,7 +1275,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                       title:Text('${request['studentName'] ?? 'Student'} • ${request['startDate']} – ${request['endDate']}'),
                       subtitle:Text('${request['reason'] ?? ''} • ${request['status'] ?? 'pending'}'),
                       trailing:request['status']=='pending'
-                        ?Wrap(mainAxisSize:MainAxisSize.min,children:[
+                        ?Wrap(children:[
                           IconButton(tooltip:'Approve leave',onPressed:_studentLeaveSaving?null:()=>_reviewStudentLeave(request,'approved'),icon:const Icon(Icons.check_circle_outline)),
                           IconButton(tooltip:'Reject leave',onPressed:_studentLeaveSaving?null:()=>_reviewStudentLeave(request,'rejected'),icon:const Icon(Icons.cancel_outlined)),
                         ])
