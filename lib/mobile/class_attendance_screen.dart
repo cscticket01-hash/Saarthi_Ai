@@ -120,7 +120,11 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
   Future<void> _leaveAfterDraftSave() async {
     if(_leaving||_saving)return;
     _leaving=true;
-    try{await _draftWrite;}catch(_){}
+    try{await _draftWrite;}catch(_){
+      if(mounted)setState(()=>_notice='Draft save failed. Stay on this page and retry before leaving.');
+      _leaving=false;
+      return;
+    }
     if(!mounted)return;
     setState(()=>_allowPop=true);
     await WidgetsBinding.instance.endOfFrame;
