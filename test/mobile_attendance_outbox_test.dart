@@ -19,11 +19,35 @@ void main() {
   final school = fixture['schoolId'] as String;
   late Directory directory;
   late AttendanceStore store;
-  Future<Database> open() => databaseFactoryFfi.openDatabase('${directory.path}/attendance.db', options: OpenDatabaseOptions(version: 1,
-    onConfigure: (db) async { await db.execute('PRAGMA synchronous=FULL'); }, onCreate: (db, _) => AttendanceStore.createSchema(db)));
+  Future<Database> open() => databaseFactoryFfi.openDatabase('${directory.path}/attendance.db', options: OpenDatabaseOptions(version: 2,
+    onConfigure: (db) async { await db.execute('PRAGMA synchronous=FULL'); },
+    onCreate: (db, _) => AttendanceStore.createSchema(db),
+    onUpgrade: (db, oldVersion, newVersion) async {
+      if (oldVersion < 2) await AttendanceStore.createDraftSchema(db);
+    }));
   setUp(() async { FlutterSecureStorage.setMockInitialValues({}); directory = await Directory.systemTemp.createTemp('vs-attendance-fixture'); store = AttendanceStore(openDatabaseOverride: open); });
   tearDown(() async { await store.close(); await directory.delete(recursive: true); });
   const gps = {'latitude': 24, 'longitude': 92, 'accuracy': 3};
+  test('existing v1 attendance rows survive the draft-schema upgrade', () async {
+    final owner=AttendanceStore.owner('https://school.example/exec',school,'teacher',person);
+    final legacy=await databaseFactoryFfi.openDatabase('${directory.path}/attendance.db',
+      options:OpenDatabaseOptions(version:1,onConfigure:(db)async{
+        await db.execute('PRAGMA synchronous=FULL');
+      },onCreate:(db,_)async{
+        await db.execute("CREATE TABLE attendance (id TEXT PRIMARY KEY, owner TEXT NOT NULL, capturedAt INTEGER NOT NULL, day TEXT NOT NULL, mode TEXT NOT NULL, payload TEXT NOT NULL, state TEXT NOT NULL, operationId TEXT, attempts INTEGER NOT NULL DEFAULT 0, nextAt INTEGER NOT NULL DEFAULT 0, claim TEXT, error TEXT NOT NULL DEFAULT '', completedAt INTEGER)");
+        await db.execute('CREATE INDEX attendance_due ON attendance(owner, state, nextAt)');
+      }));
+    await legacy.insert('attendance',{'id':'legacy-row','owner':owner,'capturedAt':1,
+      'day':'2026-12-01','mode':'entry','payload':'{}','state':'completed'});
+    await legacy.close();
+    store=AttendanceStore(openDatabaseOverride:open);
+    final rows=await (await store.database).query('attendance',where:'id=?',whereArgs:['legacy-row']);
+    expect(rows.single['owner'],owner);
+    final hash=List.filled(64,'a').join();
+    await store.saveClassDraft(owner,'2026-12-01','5',hash,{'doc-1':'present'},DateTime.now().millisecondsSinceEpoch);
+    expect(await store.loadClassDraft(owner,'2026-12-01','5',hash),{'doc-1':'present'});
+  });
+
   test('class attendance draft survives local database restart and is bound to its roster hash', () async {
     final owner=AttendanceStore.owner('https://school.example/exec',school,'teacher',person);
     const day='2026-12-01', classId='5';
@@ -31,7 +55,7 @@ void main() {
     await store.saveClassDraft(owner,day,classId,hash,{'doc-1':'present','doc-2':'leave'},DateTime.now().millisecondsSinceEpoch);
     expect(await store.loadClassDraft(owner,day,classId,hash),{'doc-1':'present','doc-2':'leave'});
     await store.close();
-    store=AttendanceStore(openDatabaseOverride:openAttendance);
+    store=AttendanceStore(openDatabaseOverride:open);
     expect(await store.loadClassDraft(owner,day,classId,hash),{'doc-1':'present','doc-2':'leave'});
     expect(await store.loadClassDraft(owner,day,classId,changedHash),isEmpty);
     await store.saveClassDraft(owner,day,classId,changedHash,{'doc-3':'absent'},DateTime.now().millisecondsSinceEpoch+1);
