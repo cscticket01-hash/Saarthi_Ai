@@ -70,12 +70,12 @@ async function run() {
     deliveryQueues: status.deliveryQueues,
     unsettledWrites: status.unsettledWrites,
     collections: Object.fromEntries(collections.map(name => [name, status.collections[name]])),
-    scriptMatchesReviewedBundle: gs.scriptBundleVersion === '2026-11-04.4',
+    scriptMatchesReviewedBundle: gs.scriptBundleVersion === '2026-12-01.1',
     resumableUploadVerified: gs.uploadResumableVersion === 1,
   };
   assert.ok(status.configured && status.workerVerified && status.scriptVerified && status.queuesVerified);
   assert.ok(collections.every(name => status.collections[name] === 'legacy'), 'A clean isolated cohort is required');
-  assert.equal(gs.scriptBundleVersion, '2026-11-04.4');
+  assert.equal(gs.scriptBundleVersion, '2026-12-01.1');
   assert.equal(gs.uploadResumableVersion, 1);
   // Validate every complete signed baseline before the first migration write.
   // The exact-runtime gate pins the broker with collection rollback readback.
