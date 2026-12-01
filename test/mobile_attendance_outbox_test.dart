@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../lib/mobile/attendance_store.dart';
+import '../lib/mobile/class_attendance_screen.dart';
 import '../lib/mobile/attendance_confirmation_schedule.dart';
 import '../lib/attendance_schedule.dart';
 import '../lib/mobile/school_session.dart';
@@ -23,6 +24,22 @@ void main() {
   setUp(() async { FlutterSecureStorage.setMockInitialValues({}); directory = await Directory.systemTemp.createTemp('vs-attendance-fixture'); store = AttendanceStore(openDatabaseOverride: open); });
   tearDown(() async { await store.close(); await directory.delete(recursive: true); });
   const gps = {'latitude': 24, 'longitude': 92, 'accuracy': 3};
+  test('class refresh retains draft only for the exact same verified roster scope', () {
+    final roster = <String,dynamic>{'classId':'5','day':'2026-12-01','kind':'permanent','rosterHash':'fingerprint'};
+    expect(canRetainClassMarks(roster, {...roster}), isTrue);
+    expect(canRetainClassMarks(null, roster), isFalse);
+    for (final key in roster.keys) {
+      expect(canRetainClassMarks(roster, {...roster,key:'different'}), isFalse);
+      expect(canRetainClassMarks(roster, {...roster,key:null}), isFalse);
+    }
+  });
+  test('class search matches roster identity without changing submitted marks', () {
+    final student = <String,dynamic>{'name':'Test Pupil','rollNo':'007','personId':'stable-id','documentId':'doc-9'};
+    for (final query in ['',' PUPIL ','007','stable-id','DOC-9']) {
+      expect(classAttendanceMatchesSearch(student,query),isTrue);
+    }
+    expect(classAttendanceMatchesSearch(student,'other'),isFalse);
+  });
   test('fresh processing confirmations stay short only within a bounded server-created window', () {
     const created = 100000;
     for (final state in ['processing']) {

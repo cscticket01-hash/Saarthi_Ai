@@ -247,7 +247,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               .toList();
           _calendar = calendar.data() ?? {};
           _closedWeekdays = List<int>.from(closed);
-          _pageIndex = 0;
+          // Live record refresh must not send the operator back to page one.
           _error = null;
         });
       if(current()&&role=='student'&&todayView)unawaited(_refreshPendingClasses());
@@ -1603,8 +1603,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             const SizedBox(height: 8),
             Wrap(spacing: 10, runSpacing: 8, children: [
               if (_role == 'student') ...[
-                filter('Class', _classFilter, allRows.map((r) => _value(r,'studentClass')), (v) => _classFilter = v),
-
+                filter('Class', _classFilter, allRows.map((r) => _value(r,'studentClass')), (v) { _classFilter = v; _sectionFilter = ''; }),
+                filter('Section', _sectionFilter, allRows.where((r) => _classFilter.isEmpty || _value(r,'studentClass') == _classFilter).map((r) => _value(r,'section')), (v) => _sectionFilter = v),
               ],
               filter('Status', _statusFilter, allRows.map(_rowStatus), (v) => _statusFilter = v),
             ]),
