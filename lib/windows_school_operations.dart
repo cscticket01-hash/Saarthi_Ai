@@ -19,6 +19,7 @@ import 'windows_appearance.dart';
 import 'promotion_session_policy.dart';
 import 'windows_admin_security.dart';
 import 'windows_connect/central_school_cloud.dart';
+import 'windows_connect/managed_school_session.dart';
 import 'windows_ui_localization.dart';
 
 import 'dart:convert';
@@ -272,6 +273,38 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           ]))),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))],
     ));
+  }
+
+  Future<void> _showMobileOperationStatus(Map<String,dynamic> row) async {
+    final school=FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']?.toString()??'';
+    if (!_sameProfile || !RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(school)) return;
+    final ids=<String,String>{};
+    for(final mode in ['entry','exit']){
+      final id=row['${mode}OperationId']?.toString()??'';
+      if(RegExp(r'^[a-f0-9]{64}$').hasMatch(id))ids[mode]=id;
+    }
+    if(ids.isEmpty){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No exact mobile operation receipt is linked to this record.')));
+      return;
+    }
+    try{
+      final result=await ManagedSchoolSession.callForSchool(school,'managed/attendance/status',{'operationIds':ids.values.toSet().toList()});
+      if(!mounted||!_sameProfile||FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']!=school)return;
+      if(result['schoolId']!=school||result['operations'] is! List)throw StateError('Unverified attendance response.');
+      final operations=(result['operations'] as List).whereType<Map>().toList();
+      final labels=<String>[];
+      for(final entry in ids.entries){
+        final matches=operations.where((r)=>r['operationId']==entry.value).toList();
+        if(matches.length!=1)throw StateError('Unverified operation receipt.');
+        final r=matches.single,state=r['state']?.toString()??'unknown';
+        final ack=r['source']=='cloudflare'&&r['cloudflareAcceptedAt'] is num?'Cloudflare accepted':r['source']=='firebase'?'Legacy server queue':'Cloudflare receipt unavailable';
+        final drive=r['driveProofVerified']==true?'Verified Drive receipt':state=='completed'?'School storage ACK; separate Drive proof unavailable':'Drive completion not verified';
+        labels.add('${entry.key=='entry'?'Check-in':'Check-out'}: $state\n$ack\n$drive');
+      }
+      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Mobile operation sync status'),content:SingleChildScrollView(child:Text(labels.join('\n\n'))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
+    }catch(e){
+      if(mounted&&_sameProfile)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Operation status unavailable: $e')));
+    }
   }
 
   Future<void> _refreshSyncStatus() async {
@@ -1165,6 +1198,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                             onSelected:(action){
                               if(action=='person_history')_personHistory(r);
                               if(action=='audit')_showAttendanceAuditHistory(r);
+                              if(action=='mobile_sync')_showMobileOperationStatus(r);
                               if(action=='correct')_correctAttendance(r);
                               if(action=='half_day_approved')_reviewHalfDay(r,'approved');
                               if(action=='half_day_rejected')_reviewHalfDay(r,'rejected');
@@ -1173,6 +1207,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                             itemBuilder:(_)=>[
                               const PopupMenuItem(value:'person_history',child:Text('Person history')),
                               const PopupMenuItem(value:'audit',child:Text('Correction audit history')),
+                              const PopupMenuItem(value:'mobile_sync',child:Text('Mobile operation sync status')),
                               if(r['_localUnrecorded']!=true)
                                 const PopupMenuItem(value:'correct',child:Text('Correct attendance')),
                               if(r['_localUnrecorded']==true&&_rowStatus(r)=='Not marked locally')

@@ -210,7 +210,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   const request=item.payloadTransport==='cloudflare-v1'?cloudflareSync.decryptAttendance(item.payload):JSON.parse(unprotect(item.payload,encryptionKey));
   return require('./attendance-payload-receipt').attendancePayloadFinishValues({schoolId,operationId:item.operationId,row:item,request,verifiedAck:{...ack,schoolId},values});
  }});
- const attendanceRow=async(school,id)=>{if(edgeEnabled(school)){const value=await cloudflareSync.attendanceStore(school).get(id);if(value)return {exists:true,data:()=>value};}return db.doc(attendanceCollection+'/'+id).get();};
+ const attendanceRow=async(school,id)=>{if(edgeEnabled(school)){const value=await cloudflareSync.attendanceStore(school).get(id);if(value)return {exists:true,source:'cloudflare',data:()=>value};}const row=await db.doc(attendanceCollection+'/'+id).get();return {exists:row.exists,source:'firebase',data:()=>row.data()};};
  const noticeBaseline=school=>signedRequest({schoolId:school},{action:'managed_records',collection:'school_notices',operation:'read',syncProtocol:2});
  const pushDevices=new Map();
  async function registerDevice(schoolId,request,verified) {
@@ -1819,7 +1819,12 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
  if(action==='managed/attendance/status'){
   if(!Array.isArray(b.operationIds)||b.operationIds.length>25||b.operationIds.some(id=>!/^[a-f0-9]{64}$/.test(id))||new Set(b.operationIds).size!==b.operationIds.length)fail(400,'Invalid attendance status batch');
   const rows=await Promise.all(b.operationIds.map(id=>attendanceRow(m.schoolId,id)));
-  const operations=rows.map((row,index)=>{if(row.exists&&row.data().schoolId!==m.schoolId)fail(403,'Another school is not accessible');const value=row.data()||{};return {operationId:b.operationIds[index],state:row.exists?value.state:'unknown',createdAt:value.createdAt||null,completedAt:value.state==='completed'?value.completedAt:null};});
+  const operations=rows.map((row,index)=>{
+   if(row.exists&&row.data().schoolId!==m.schoolId)fail(403,'Another school is not accessible');
+   const value=row.data()||{},operationId=b.operationIds[index],receipt=value.attendanceOwnerReceipt;
+   const verified=value.state==='completed'&&value.attendancePayloadPurged===true&&receipt?.version===1&&receipt.schoolId===m.schoolId&&receipt.operationId===operationId&&receipt.driveVerified===true&&/^[a-f0-9]{64}$/.test(receipt.payloadHash||'')&&/^[a-f0-9]{64}$/.test(receipt.requestHash||'');
+   return {operationId,state:row.exists?value.state:'unknown',source:row.exists?row.source:null,createdAt:value.createdAt||null,cloudflareAcceptedAt:row.exists&&row.source==='cloudflare'?value.createdAt||null:null,completedAt:value.state==='completed'?value.completedAt:null,driveProofVerified:verified===true};
+  });
   return {success:true,schoolId:m.schoolId,operations};
  }
  if(action==='managed/integrity/audit'){
