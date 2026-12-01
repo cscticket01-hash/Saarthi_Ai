@@ -15,12 +15,15 @@ class AttendanceStore {
     if (openDatabaseOverride != null) return openDatabaseOverride!();
     return openDatabase(
       '${await getDatabasesPath()}/vs_attendance_v2.db',
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.rawQuery('PRAGMA journal_mode=WAL');
         await db.execute('PRAGMA synchronous=FULL');
       },
       onCreate: (db, _) => createSchema(db),
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) await createDraftSchema(db);
+      },
     );
   }
 
@@ -30,6 +33,13 @@ class AttendanceStore {
     );
     await db.execute(
       'CREATE INDEX attendance_due ON attendance(owner, state, nextAt)',
+    );
+    await createDraftSchema(db);
+  }
+
+  static Future<void> createDraftSchema(Database db) async {
+    await db.execute(
+      'CREATE TABLE attendance_drafts (owner TEXT NOT NULL, day TEXT NOT NULL, classId TEXT NOT NULL, rosterHash TEXT NOT NULL, updatedAt INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(owner, day, classId))',
     );
   }
 
@@ -121,6 +131,89 @@ class AttendanceStore {
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
     });
     return id; // Only after the durable transaction commits.
+  }
+
+  Future<void> saveClassDraft(String owner, String day, String classId,
+      String rosterHash, Map<String,String> marks, int updatedAt) async {
+    if (owner.isEmpty || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day) ||
+        !RegExp(r'^(?:[1-9]|1[0-2])$').hasMatch(classId) ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(rosterHash) || updatedAt <= 0 ||
+        marks.length > 500 || marks.entries.any((e) => e.key.isEmpty ||
+          !['present','absent','leave'].contains(e.value))) {
+      throw StateError('Invalid class attendance draft.');
+    }
+    final payload = jsonEncode(marks);
+    if (utf8.encode(payload).length > 130000) {
+      throw StateError('Class attendance draft is too large.');
+    }
+    final parsedDay = DateTime.tryParse(day);
+    if (parsedDay == null || parsedDay.toIso8601String().substring(0,10) != day) {
+      throw StateError('Invalid class attendance draft date.');
+    }
+    final db = await database;
+    var alreadySubmitted = false;
+    await db.transaction((tx) async {
+      final submitted = await tx.query('attendance', columns: ['id'],
+        where: 'owner=? AND day=? AND mode=?',
+        whereArgs: [owner, day, 'class:$classId'], limit: 1);
+      if (submitted.isNotEmpty) {
+        alreadySubmitted = true;
+        await tx.delete('attendance_drafts', where: 'owner=? AND day=? AND classId=?',
+          whereArgs: [owner, day, classId]);
+        return;
+      }
+      if (marks.isEmpty) {
+        await tx.delete('attendance_drafts', where: 'owner=? AND day=? AND classId=?',
+          whereArgs: [owner, day, classId]);
+      } else {
+        await tx.insert('attendance_drafts', {
+          'owner': owner, 'day': day, 'classId': classId,
+          'rosterHash': rosterHash, 'updatedAt': updatedAt, 'payload': payload,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+    if (alreadySubmitted) throw StateError('Class attendance is already submitted.');
+  }
+
+  Future<Map<String,String>> loadClassDraft(String owner, String day,
+      String classId, String rosterHash) async {
+    final db = await database;
+    return db.transaction((tx) async {
+      final submitted = await tx.query('attendance', columns: ['id'],
+        where: 'owner=? AND day=? AND mode=?',
+        whereArgs: [owner, day, 'class:$classId'], limit: 1);
+      if (submitted.isNotEmpty) {
+        await tx.delete('attendance_drafts', where: 'owner=? AND day=? AND classId=?',
+          whereArgs: [owner, day, classId]);
+        return <String,String>{};
+      }
+      final rows = await tx.query('attendance_drafts',
+        where: 'owner=? AND day=? AND classId=?',
+        whereArgs: [owner, day, classId], limit: 1);
+      if (rows.isEmpty) return <String,String>{};
+      final row = rows.single;
+      if (row['rosterHash'] != rosterHash) {
+        await tx.delete('attendance_drafts', where: 'owner=? AND day=? AND classId=?',
+          whereArgs: [owner, day, classId]);
+        return <String,String>{};
+      }
+      try {
+        final decoded = jsonDecode(row['payload'] as String);
+        if (decoded is! Map || decoded.length > 500 || decoded.entries.any((e) =>
+            e.key is! String || (e.key as String).isEmpty ||
+            !['present','absent','leave'].contains(e.value))) throw const FormatException();
+        return {for (final entry in decoded.entries) entry.key as String: entry.value as String};
+      } catch (_) {
+        await tx.delete('attendance_drafts', where: 'owner=? AND day=? AND classId=?',
+          whereArgs: [owner, day, classId]);
+        return <String,String>{};
+      }
+    });
+  }
+
+  Future<void> deleteClassDraft(String owner, String day, String classId) async {
+    await (await database).delete('attendance_drafts',
+      where: 'owner=? AND day=? AND classId=?', whereArgs: [owner, day, classId]);
   }
 
   Future<bool> capturedOn(String owner, String day, {String? mode}) async =>

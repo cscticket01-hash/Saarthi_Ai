@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../lib/mobile/attendance_store.dart';
+import '../lib/mobile/class_attendance_screen.dart';
 import '../lib/mobile/attendance_confirmation_schedule.dart';
 import '../lib/attendance_schedule.dart';
 import '../lib/mobile/school_session.dart';
@@ -16,13 +17,79 @@ void main() {
   sqfliteFfiInit();
   final fixture = Map<String, dynamic>.from((jsonDecode(File('test/fixtures/windows_person_qr.json').readAsStringSync()) as List).firstWhere((r) => r['type'] == 'teacher'));
   final school = fixture['schoolId'] as String;
+  final person = fixture['personId'] as String;
   late Directory directory;
   late AttendanceStore store;
-  Future<Database> open() => databaseFactoryFfi.openDatabase('${directory.path}/attendance.db', options: OpenDatabaseOptions(version: 1,
-    onConfigure: (db) async { await db.execute('PRAGMA synchronous=FULL'); }, onCreate: (db, _) => AttendanceStore.createSchema(db)));
+  Future<Database> open() => databaseFactoryFfi.openDatabase('${directory.path}/attendance.db', options: OpenDatabaseOptions(version: 2,
+    onConfigure: (db) async { await db.execute('PRAGMA synchronous=FULL'); },
+    onCreate: (db, _) => AttendanceStore.createSchema(db),
+    onUpgrade: (db, oldVersion, newVersion) async {
+      if (oldVersion < 2) await AttendanceStore.createDraftSchema(db);
+    }));
   setUp(() async { FlutterSecureStorage.setMockInitialValues({}); directory = await Directory.systemTemp.createTemp('vs-attendance-fixture'); store = AttendanceStore(openDatabaseOverride: open); });
   tearDown(() async { await store.close(); await directory.delete(recursive: true); });
   const gps = {'latitude': 24, 'longitude': 92, 'accuracy': 3};
+  test('existing v1 attendance rows survive the draft-schema upgrade', () async {
+    final owner=AttendanceStore.owner('https://school.example/exec',school,'teacher',person);
+    final legacy=await databaseFactoryFfi.openDatabase('${directory.path}/attendance.db',
+      options:OpenDatabaseOptions(version:1,onConfigure:(db)async{
+        await db.execute('PRAGMA synchronous=FULL');
+      },onCreate:(db,_)async{
+        await db.execute("CREATE TABLE attendance (id TEXT PRIMARY KEY, owner TEXT NOT NULL, capturedAt INTEGER NOT NULL, day TEXT NOT NULL, mode TEXT NOT NULL, payload TEXT NOT NULL, state TEXT NOT NULL, operationId TEXT, attempts INTEGER NOT NULL DEFAULT 0, nextAt INTEGER NOT NULL DEFAULT 0, claim TEXT, error TEXT NOT NULL DEFAULT '', completedAt INTEGER)");
+        await db.execute('CREATE INDEX attendance_due ON attendance(owner, state, nextAt)');
+      }));
+    await legacy.insert('attendance',{'id':'legacy-row','owner':owner,'capturedAt':1,
+      'day':'2026-12-01','mode':'entry','payload':'{}','state':'completed'});
+    await legacy.close();
+    store=AttendanceStore(openDatabaseOverride:open);
+    final rows=await (await store.database).query('attendance',where:'id=?',whereArgs:['legacy-row']);
+    expect(rows.single['owner'],owner);
+    final hash=List.filled(64,'a').join();
+    await store.saveClassDraft(owner,'2026-12-01','5',hash,{'doc-1':'present'},DateTime.now().millisecondsSinceEpoch);
+    expect(await store.loadClassDraft(owner,'2026-12-01','5',hash),{'doc-1':'present'});
+  });
+
+  test('class attendance draft survives local database restart and is bound to its roster hash', () async {
+    final owner=AttendanceStore.owner('https://school.example/exec',school,'teacher',person);
+    const day='2026-12-01', classId='5';
+    final hash=List.filled(64,'a').join(), changedHash=List.filled(64,'b').join();
+    await store.saveClassDraft(owner,day,classId,hash,{'doc-1':'present','doc-2':'leave'},DateTime.now().millisecondsSinceEpoch);
+    expect(await store.loadClassDraft(owner,day,classId,hash),{'doc-1':'present','doc-2':'leave'});
+    await store.close();
+    store=AttendanceStore(openDatabaseOverride:open);
+    expect(await store.loadClassDraft(owner,day,classId,hash),{'doc-1':'present','doc-2':'leave'});
+    expect(await store.loadClassDraft(owner,day,classId,changedHash),isEmpty);
+    await store.saveClassDraft(owner,day,classId,changedHash,{'doc-3':'absent'},DateTime.now().millisecondsSinceEpoch+1);
+    expect(await store.loadClassDraft(owner,day,classId,changedHash),{'doc-3':'absent'});
+    await store.saveClassDraft(owner,day,classId,changedHash,{},DateTime.now().millisecondsSinceEpoch+2);
+    expect(await store.loadClassDraft(owner,day,classId,changedHash),isEmpty);
+  });
+
+  test('class attendance draft rejects invalid identities, marks and roster hashes', () async {
+    final owner=AttendanceStore.owner('https://school.example/exec',school,'teacher',person);
+    const day='2026-12-01', classId='5';
+    final hash=List.filled(64,'a').join();
+    await expectLater(store.saveClassDraft(owner,day,classId,hash,{'':'present'},DateTime.now().millisecondsSinceEpoch),throwsStateError);
+    await expectLater(store.saveClassDraft(owner,day,classId,hash,{'doc-1':'unknown'},DateTime.now().millisecondsSinceEpoch),throwsStateError);
+    await expectLater(store.saveClassDraft(owner,day,classId,'bad',{'doc-1':'present'},DateTime.now().millisecondsSinceEpoch),throwsStateError);
+  });
+
+  test('class refresh retains draft only for the exact same verified roster scope', () {
+    final roster = <String,dynamic>{'classId':'5','day':'2026-12-01','kind':'permanent','rosterHash':'fingerprint'};
+    expect(canRetainClassMarks(roster, {...roster}), isTrue);
+    expect(canRetainClassMarks(null, roster), isFalse);
+    for (final key in roster.keys) {
+      expect(canRetainClassMarks(roster, {...roster,key:'different'}), isFalse);
+      expect(canRetainClassMarks(roster, {...roster,key:null}), isFalse);
+    }
+  });
+  test('class search matches roster identity without changing submitted marks', () {
+    final student = <String,dynamic>{'name':'Test Pupil','rollNo':'007','personId':'stable-id','documentId':'doc-9'};
+    for (final query in ['',' PUPIL ','007','stable-id','DOC-9']) {
+      expect(classAttendanceMatchesSearch(student,query),isTrue);
+    }
+    expect(classAttendanceMatchesSearch(student,'other'),isFalse);
+  });
   test('fresh processing confirmations stay short only within a bounded server-created window', () {
     const created = 100000;
     for (final state in ['processing']) {

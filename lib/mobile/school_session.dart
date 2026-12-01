@@ -698,6 +698,53 @@ class SchoolSession {
     return accepted;
   }
 
+  Future<Map<String,String>> loadClassAttendanceDraft(Map<String,dynamic> roster) async {
+    final origin=link, owner=_attendanceOwner, generation=_generation;
+    final cls=roster['classId']?.toString() ?? '', day=attendanceDay(DateTime.now());
+    final hash=roster['rosterHash']?.toString() ?? '';
+    final raw=roster['roster'];
+    if(origin?.role!='teacher'||owner==null||!_classAssigned(cls)||roster['day']!=day||
+       !RegExp(r'^[a-f0-9]{64}$').hasMatch(hash)||raw is! List||raw.isEmpty||raw.length>500) {
+      throw StateError('Class attendance draft scope is no longer valid.');
+    }
+    final allowed={for(final row in raw.whereType<Map>()) row['documentId']?.toString() ?? ''};
+    if(allowed.length!=raw.length||allowed.contains(''))
+      throw StateError('Verified class roster needs school review.');
+    final marks=await _attendanceStore.loadClassDraft(owner,day,cls,hash);
+    if(generation!=_generation||!identical(origin,link)||owner!=_attendanceOwner||!_classAssigned(cls))
+      throw SchoolAccessDenied('School session changed while restoring the class draft.');
+    if(marks.keys.any((id)=>!allowed.contains(id))){
+      await _attendanceStore.deleteClassDraft(owner,day,cls);
+      return <String,String>{};
+    }
+    return marks;
+  }
+
+  Future<void> saveClassAttendanceDraft(Map<String,dynamic> roster, Map<String,String> marks) async {
+    final origin=link, owner=_attendanceOwner, generation=_generation;
+    final cls=roster['classId']?.toString() ?? '', day=attendanceDay(DateTime.now());
+    final hash=roster['rosterHash']?.toString() ?? '', raw=roster['roster'];
+    if(origin?.role!='teacher'||owner==null||!_classAssigned(cls)||roster['day']!=day||
+       !RegExp(r'^[a-f0-9]{64}$').hasMatch(hash)||raw is! List||raw.isEmpty||raw.length>500)
+      throw StateError('Class attendance draft scope is no longer valid.');
+    final allowed={for(final row in raw.whereType<Map>()) row['documentId']?.toString() ?? ''};
+    if(allowed.length!=raw.length||allowed.contains('')||marks.keys.any((id)=>!allowed.contains(id))||
+       marks.values.any((value)=>!['present','absent','leave'].contains(value)))
+      throw StateError('Class attendance draft does not match the verified roster.');
+    await _attendanceStore.saveClassDraft(owner,day,cls,hash,marks,DateTime.now().millisecondsSinceEpoch);
+    if(generation!=_generation||!identical(origin,link)||owner!=_attendanceOwner||!_classAssigned(cls))
+      throw SchoolAccessDenied('School session changed while saving the class draft.');
+  }
+
+  Future<void> clearClassAttendanceDraft(Map<String,dynamic> roster) async {
+    final origin=link, owner=_attendanceOwner, generation=_generation;
+    final cls=roster['classId']?.toString() ?? '', day=roster['day']?.toString() ?? '';
+    if(origin?.role!='teacher'||owner==null||!RegExp(r'^(?:[1-9]|1[0-2])$').hasMatch(cls))return;
+    await _attendanceStore.deleteClassDraft(owner,day,cls);
+    if(generation!=_generation||!identical(origin,link)||owner!=_attendanceOwner)
+      throw SchoolAccessDenied('School session changed while clearing the class draft.');
+  }
+
   Future<void> saveClassAttendance(Map<String,dynamic> roster, List<List<String>> marks,
       Map<String,dynamic> gps, int capturedAt) async {
     final origin=link, owner=_attendanceOwner, generation=_generation;
