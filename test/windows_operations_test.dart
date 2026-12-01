@@ -1005,6 +1005,20 @@ void main() {
     expect(attendanceCsvCell('a"b'), '"a""b"');
   });
 
+  // Widget tests use a fake clock, while the local store reads its runtime
+  // flags from real files even in RAM-only mode. Seed and mutate it in
+  // runAsync, and advance frames separately while waiting for visible evidence.
+  Future<void> pumpAttendanceUntil(WidgetTester tester, Finder target) async {
+    for (var i = 0; i < 200; i++) {
+      if (target.evaluate().isNotEmpty) return;
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await tester.pump(const Duration(milliseconds: 30));
+      final error = tester.takeException();
+      if (error != null) throw error;
+    }
+    expect(target, findsOneWidget, reason: 'Attendance UI did not reach the expected state');
+  }
+
   testWidgets('Attendance overview refreshes committed mobile records and configured school closure', (tester) async {
     tester.view.physicalSize = const Size(1500, 1000);
     tester.view.devicePixelRatio = 1;
@@ -1012,30 +1026,29 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final now = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
     final day = schoolDateKey(now);
-    await db.collection('school_settings').doc('calendar').set({'closedWeekdays': [now.weekday % 7]});
     await tester.runAsync(() async {
-      await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await db.collection('school_settings').doc('calendar').set({'closedWeekdays': [now.weekday % 7]});
     });
-    await tester.pumpAndSettle();
-    expect(find.text('School closed'), findsOneWidget);
-    await tester.runAsync(() => db.collection('attendance_records').doc('mobile-fixture').set({
-      'role': 'student', 'date': day, 'personId': 'fixture-1', 'name': 'Mobile Fixture',
-      'studentClass': 'VI', 'rollNo': '1', 'checkIn': 1, 'source': 'ANDROID_QR',
-    }));
-    await tester.pump(const Duration(milliseconds: 100));
-    for (var i = 0; i < 20 && find.text('Mobile Fixture').evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
-      await tester.pump(const Duration(milliseconds: 30));
+    try {
+      await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
+      await pumpAttendanceUntil(tester, find.text('School closed'));
+      expect(find.text('School closed'), findsOneWidget);
+      await tester.runAsync(() => db.collection('attendance_records').doc('mobile-fixture').set({
+        'role': 'student', 'date': day, 'personId': 'fixture-1', 'name': 'Mobile Fixture',
+        'studentClass': 'VI', 'rollNo': '1', 'checkIn': 1, 'source': 'ANDROID_QR',
+      }));
+      // No manual refresh: the local commit notification must reload the view.
+      await pumpAttendanceUntil(tester, find.text('Mobile Fixture'));
+      expect(find.text('Mobile Fixture'), findsOneWidget);
+      expect(find.text('1 recorded check-ins • 0 recorded check-outs'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
     }
-    await tester.pumpAndSettle();
-    expect(find.text('Mobile Fixture'), findsOneWidget);
-    expect(find.text('1 recorded check-ins • 0 recorded check-outs'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-  });
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   testWidgets('attendance Schedule belongs to the active school and cannot save across a profile switch', (tester) async {
-    tester.view.resetPhysicalSize();
     tester.view.physicalSize = const Size(1500, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1046,36 +1059,35 @@ void main() {
         'enabled': true, 'startMinute': 480, 'endMinute': 600,
       });
     });
-    await tester.runAsync(() async {
+    try {
       await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-    });
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Attendance options'));
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
+      await pumpAttendanceUntil(tester, find.text('0 recorded check-ins • 0 recorded check-outs'));
+      await tester.tap(find.byTooltip('Attendance options'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Schedule'));
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-    });
-    await tester.pumpAndSettle();
-    for (var i = 0; i < 20 && find.text('Student attendance schedule').evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump();
+      await pumpAttendanceUntil(tester, find.text('Student attendance schedule'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Student attendance schedule'), findsOneWidget);
+      expect(find.text('Opens at'), findsOneWidget);
+      expect(find.text('Locks at'), findsOneWidget);
+      final schoolB = '$schoolA-other';
+      await tester.runAsync(() => db.switchProfile(schoolB));
+      await tester.tap(find.text('Save schedule'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Student attendance schedule'), findsNothing);
+      await tester.runAsync(() async {
+        expect((await db.collection('school_settings').doc('attendance_schedule').get()).exists, false);
+        await db.switchProfile(schoolA);
+        expect((await db.collection('school_settings').doc('attendance_schedule').get()).data()?['startMinute'], 480);
+      });
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
       await tester.pump();
     }
-    await tester.pumpAndSettle();
-    expect(find.text('Student attendance schedule'), findsOneWidget);
-    expect(find.text('Opens at'), findsOneWidget);
-    expect(find.text('Locks at'), findsOneWidget);
-    final schoolB = '$schoolA-other';
-    await tester.runAsync(() => db.switchProfile(schoolB));
-    await tester.tap(find.text('Save schedule'));
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      expect((await db.collection('school_settings').doc('attendance_schedule').get()).exists, false);
-      await db.switchProfile(schoolA);
-      expect((await db.collection('school_settings').doc('attendance_schedule').get()).data()?['startMinute'], 480);
-    });
-    expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 30)));
 
 }
