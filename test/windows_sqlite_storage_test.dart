@@ -101,7 +101,7 @@ Map<String, dynamic> fixture(String file) => {
         },
         'B': {
           'identity': {'schoolId': schoolB},
-          'collections': {
+          'collections': <String, dynamic>{
             'students_directory': {
               'same-id': {'schoolId': schoolB, 'name': 'School B only'}
             }
