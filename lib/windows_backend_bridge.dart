@@ -1528,8 +1528,7 @@ class WindowsBackendBridge {
     final localAction = _decodeBody(body);
     // Managed schools use the signed mobile attendance protocol. Keep the
     // legacy Windows QR route available only for non-managed legacy schools.
-    if (savedIdentity['managed'] == true &&
-        const {'mark_attendance','mark_student_attendance','mark_teacher_attendance'}
+    if (const {'mark_attendance','mark_student_attendance','mark_teacher_attendance'}
             .contains(localAction['action'])) {
       return _jsonResponse(jsonEncode({'success':false,'code':'MOBILE_ATTENDANCE_ONLY',
         'message':'Attendance must be captured using the mobile app.'}),403);

@@ -6,13 +6,14 @@ List<double> windowsMonthlyAttendance({
   required String role, required int people, required int startYear,
   required int rolloverMonth, required DateTime today,
   Iterable<Map<String,dynamic>> approvedLeave = const [],
+  List<int> closedWeekdays = const [0],
 }) {
   final result = List<double>.filled(12, 0);
   if (people <= 0) return result;
   final overrides = <String, bool>{for (final d in calendar)
     if (d['date'] is String && d['isOpen'] is bool) d['date'] as String: d['isOpen'] as bool};
   String key(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-  bool open(DateTime d) => overrides[key(d)] ?? d.weekday != DateTime.sunday;
+  bool open(DateTime d) => overrides[key(d)] ?? !closedWeekdays.contains(d.weekday % 7);
   final days = List<int>.filled(12, 0);
   final until = DateTime(today.year, today.month, today.day);
   for (var d = DateTime(startYear, rolloverMonth); d.isBefore(DateTime(startYear + 1, rolloverMonth)) && !d.isAfter(until); d = DateTime(d.year, d.month, d.day + 1)) {
@@ -34,7 +35,7 @@ List<double> windowsMonthlyAttendance({
   final present = List<Set<String>>.generate(12, (_) => <String>{});
   final halfDays = List<Set<String>>.generate(12, (_) => <String>{});
   for (final row in records) {
-    if (row['role'] != role || row['checkIn'] == null || row['checkIn'] == 0) continue;
+    if (row['role'] != role || row['_syncDeleted'] == true || row['verifiedAbsent'] == true || row['checkIn'] == null || row['checkIn'] == 0) continue;
     final day = DateTime.tryParse(row['date']?.toString() ?? '');
     final id = row['personId']?.toString() ?? row['documentId']?.toString() ?? '';
     if (day == null || id.isEmpty || day.isAfter(until) || !open(day)) continue;

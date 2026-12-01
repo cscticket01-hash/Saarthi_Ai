@@ -73,7 +73,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   List<Map<String, dynamic>> _roster = [];
   bool _rosterReady = false;
   bool _leaveReady = false;
-  bool get _todayView => _period == 'day' && schoolDateKey(_day).compareTo(attendanceDay(DateTime.now())) <= 0;
+  bool get _todayView => _period == 'day' && schoolDateKey(_day) == attendanceDay(DateTime.now());
   bool get _sameProfile => FirebaseFirestore.instance.activeProfileId == _profileId;
   bool get _schoolOpen => _calendar['isOpen'] is bool
       ? _calendar['isOpen'] as bool
@@ -135,7 +135,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       var leaveReady = false;
       var studentLeaveReady = false;
       final studentLeaveRequests = <Map<String,dynamic>>[];
-      final todayView = period == 'day' && schoolDateKey(day).compareTo(attendanceDay(now)) <= 0;
+      final todayView = period == 'day' && schoolDateKey(day) == attendanceDay(now);
       if (todayView && (role == 'student' || role == 'teacher')) {
         final directory = await db.collection(role == 'student' ? 'students_directory' : 'teachers_directory').get();
         if (!current()) return;
@@ -196,14 +196,14 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           _timestampMillis(b['submittedAt']).compareTo(_timestampMillis(a['submittedAt'])));
         studentLeaveReady = true;
       }
-      if (todayView && role == 'teacher') {
+      if (todayView && role != 'student') {
         final month = schoolDateKey(day).substring(0,7);
         // Reuse the approved payroll decision history; never infer unpaid leave from missing scans.
         final decisions = await db.collection('school_settings').where('month', isEqualTo: month).get();
         if (!current()) return;
         final byId = {for (final d in decisions.docs) d.id: d.data()};
         for (final p in roster) {
-          final staffId = 'teacher:${p['documentId']}';
+          final staffId = role == 'teacher' ? 'teacher:${p['documentId']}' : p['documentId'].toString();
           final row = byId[StaffPayroll.leaveId(staffId,month)];
           if (row == null) continue;
           try {
@@ -450,15 +450,15 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   }
 
   Future<void> _markVerifiedAbsent(Map<String,dynamic> row) async {
-    if (_absenceSaving || !_sameProfile || !_todayView || row['_localUnrecorded']!=true) return;
+    if (_absenceSaving || !_sameProfile || !_todayView || !_schoolOpen || row['_localUnrecorded']!=true) return;
     final reasonController=TextEditingController();
     var busy=false;
     try{
       final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
-      if(personId.isEmpty||date.isEmpty||date.compareTo(attendanceDay(DateTime.now()))>0)
-        throw StateError('Select a past or current school day and verify the person identity.');
+      if(personId.isEmpty||date!=attendanceDay(DateTime.now()))
+        throw StateError('Select today’s school day and verify the person identity.');
       if(row['_approvedLeave']!=null||row['_leaveReview']==true)
-        throw StateError('Resolve the student leave request before recording absence.');
+        throw StateError('Resolve the leave request before recording absence.');
       if((role=='office_staff'||role=='other_staff')&&
           !RegExp(r'^p-[a-f0-9]{32,64}$').hasMatch(personId))
         throw StateError('Issue the staff mobile attendance QR before verifying absence.');
@@ -1258,10 +1258,11 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               if (_todayView && _rosterReady) ...[
                 metric('Local directory', _roster.length, Icons.groups),
                 if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
-                if (_role == 'teacher' && _leaveReady)
+                if (_role != 'student' && _leaveReady)
                   metric('Approved leave', allRows.where((r) => _rowStatus(r).startsWith('Approved ')).length, Icons.event_available),
               ],
             ]),
+            if (!_todayView) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Historical report: recorded evidence only. Historical roster membership is not verified.')),
             if (_role == 'student' && _studentLeaveReady)
               Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
                 crossAxisAlignment:CrossAxisAlignment.stretch,children:[
