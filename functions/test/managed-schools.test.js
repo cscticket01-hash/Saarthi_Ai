@@ -402,12 +402,12 @@ test('verified attendance permit and final ACK use '+attendanceCollection+'; tam
  const f=fixture(async(url,opt)=>{
   const envelope=JSON.parse(opt.body),payload=JSON.parse(envelope.payload);
   const result=payload.action==='managed_attendance_batch'?{acknowledgements:payload.operations.map(i=>({operationId:i.operationId,success:true}))}:
-   {projectId:A,attendancePolicy:{role:'student',personId:'stable-pupil',documentId:'pupil',qrHash:crypto.createHash('sha256').update('student/pupil/'+'x'.repeat(48)).digest('hex'),day,open:true,latitude:24,longitude:92,radiusMeters:200}};
+   {projectId:A,attendancePolicy:{role:'teacher',personId:'stable-pupil',documentId:'pupil',qrHash:crypto.createHash('sha256').update('teacher/pupil/'+'x'.repeat(48)).digest('hex'),day,open:true,latitude:24,longitude:92,radiusMeters:200}};
   return {ok:true,status:200,text:async()=>JSON.stringify({success:true,schoolId:A,...result})};
  },{attendanceStore:store,attendanceCollection});
  f.docs.get('platform_schools/'+A).lastSeenAt=0; // PC off: backend worker must still deliver.
  const session='s'.repeat(64),verified=await f.call({action:'managed/mobile',schoolId:A,request:{action:'mobile_dashboard',sessionToken:session}});
- const request={action:'mobile_mark_attendance',sessionToken:session,attendancePermit:verified.attendancePermit,role:'student',personId:'pupil',linkToken:'x'.repeat(48),latitude:24,longitude:92,accuracy:3,mode:'entry',clientCapturedAt:time-5000};
+ const request={action:'mobile_mark_attendance',sessionToken:session,attendancePermit:verified.attendancePermit,role:'teacher',personId:'pupil',linkToken:'x'.repeat(48),latitude:24,longitude:92,accuracy:3,mode:'entry',clientCapturedAt:time-5000};
  const first=await f.call({action:'managed/mobile',schoolId:A,request});assert.equal(first.accepted,true);assert.equal(f.sent.length,1);assert.equal(rows.size,1);
  assert(!JSON.stringify([...rows.values()]).includes(session));assert(!JSON.stringify([...rows.values()]).includes('x'.repeat(48)));
  const duplicate=await f.call({action:'managed/mobile',schoolId:A,request});assert.equal(duplicate.duplicate,true);assert.equal(rows.size,1);
@@ -657,12 +657,12 @@ test('signed school schedule rejects outside captures, retains valid delayed cap
  const day=new Date(time+19800000).toISOString().slice(0,10),at=new Date(time+19800000),minute=at.getUTCHours()*60+at.getUTCMinutes();
  const session='schedule-session',qr='x'.repeat(48),rows=new Map();
  let schedule={enabled:true,startMinute:0,endMinute:minute};
- const f=fixture(async()=>({ok:true,status:200,text:async()=>JSON.stringify({success:true,schoolId:A,projectId:A,attendancePolicy:{role:'student',personId:'stable',documentId:'pupil',qrHash:crypto.createHash('sha256').update('student/pupil/'+qr).digest('hex'),day,open:true,latitude:24,longitude:92,radiusMeters:200,scheduleVersion:1,schedule,recorded:false}})}),{
+ const f=fixture(async()=>({ok:true,status:200,text:async()=>JSON.stringify({success:true,schoolId:A,projectId:A,attendancePolicy:{role:'teacher',personId:'stable',documentId:'pupil',qrHash:crypto.createHash('sha256').update('teacher/pupil/'+qr).digest('hex'),day,open:true,latitude:24,longitude:92,radiusMeters:200,scheduleVersion:1,scheduleRole:'teacher',schedule,recorded:false}})}),{
   attendanceStore:{create:async(id,row)=>{if(rows.has(id))return false;rows.set(id,row);return true;},pending:async()=>[]}
  });
  const refresh=()=>f.call({action:'managed/mobile',schoolId:A,request:{action:'mobile_refresh',sessionToken:session}});
  let result=await refresh();assert.equal(result.attendanceStatus.day,day);assert.equal(result.attendanceStatus.version,1);assert.deepEqual(result.attendanceStatus.schedule,schedule);
- const request={action:'mobile_mark_attendance',sessionToken:session,attendancePermit:result.attendancePermit,role:'student',personId:'pupil',linkToken:qr,latitude:24,longitude:92,accuracy:3,mode:'entry',clientCapturedAt:time};
+ const request={action:'mobile_mark_attendance',sessionToken:session,attendancePermit:result.attendancePermit,role:'teacher',personId:'pupil',linkToken:qr,latitude:24,longitude:92,accuracy:3,mode:'entry',clientCapturedAt:time};
  await assert.rejects(f.call({action:'managed/mobile',schoolId:A,request}),e=>e.code==='ATTENDANCE_SCHEDULE_CLOSED');assert.equal(rows.size,0);
  // Same current server minute is closed, but original capture before that minute remains eligible.
  const earlier=time-60000;

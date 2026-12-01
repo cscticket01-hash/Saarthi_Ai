@@ -93,13 +93,17 @@ test('one school-admin review retry reopens only the exact original Delete Every
  assert.notEqual(foreign.status,200,'another school cannot reopen this receipt');
 });
 test('direct mobile grants enforce school, session, QR, geofence and expiry before accepting encrypted attendance',async()=>{
- const p={schoolId:school,sessionHash:sha('session'),expiresAt:Date.now()+60000,role:'student',personId:'stable',documentId:'student-a',qrHash:sha('student/student-a/qr-secret'),day:new Date(Date.now()+19800000).toISOString().slice(0,10),open:true,latitude:26,longitude:92,radiusMeters:100};
+ const p={schoolId:school,sessionHash:sha('session'),expiresAt:Date.now()+60000,role:'teacher',personId:'stable',documentId:'student-a',qrHash:sha('teacher/student-a/qr-secret'),day:new Date(Date.now()+19800000).toISOString().slice(0,10),open:true,latitude:26,longitude:92,radiusMeters:100};
  const value=Buffer.from(JSON.stringify(p)).toString('base64url'),grant=value+'.'+createHmac('sha256',key).update(value).digest('hex');
- const body={schoolId:school,grant,request:{action:'mobile_mark_attendance',role:'student',personId:'student-a',linkToken:'qr-secret',sessionToken:'session',latitude:26,longitude:92,accuracy:5,mode:'entry',clientCapturedAt:Date.now()}};
+ const body={schoolId:school,grant,request:{action:'mobile_mark_attendance',role:'teacher',personId:'stable',documentId:'student-a',linkToken:'qr-secret',sessionToken:'session',latitude:26,longitude:92,accuracy:5,mode:'entry',clientCapturedAt:Date.now()}};
  const send=async b=>{const r=await mf.dispatchFetch('https://worker.invalid/mobile',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});return {status:r.status,...await r.json()};};
  assert.equal((await send({...body,schoolId:other})).status,409);
  assert.equal((await send({...body,request:{...body.request,sessionToken:'other'}})).status,409);
  assert.equal((await send({...body,request:{...body.request,latitude:27}})).status,400);
+ const student={...p,role:'student',qrHash:sha('student/student-a/qr-secret')};
+ const sv=Buffer.from(JSON.stringify(student)).toString('base64url');
+ const denied=await send({...body,grant:sv+'.'+createHmac('sha256',key).update(sv).digest('hex'),request:{...body.request,role:'student'}});
+ assert.equal(denied.status,400);
  const ack=await send(body);assert.equal(ack.status,200);assert.equal(ack.accepted,true);assert.equal(ack.driveState,'pending');
  assert.equal((await send(body)).duplicate,true);
  const stored=(await rpc('get',{id:ack.operationId},'attendance-'+ack.operationId.slice(0,2))).value;

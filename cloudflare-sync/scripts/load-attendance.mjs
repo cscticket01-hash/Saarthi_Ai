@@ -12,10 +12,10 @@ try{
  await mf.ready;
  await Promise.all(Array.from({length:concurrency},async()=>{
   while(next<count){const index=next++,person='synthetic-'+index;
-   const claims={schoolId:school,sessionHash:sha('synthetic-session'),expiresAt:Date.now()+900000,role:'student',personId:person,documentId:person,qrHash:sha('student/'+person+'/synthetic-qr'),day,open:true,latitude:26,longitude:92,radiusMeters:100};
+   const claims={schoolId:school,sessionHash:sha('synthetic-session'),expiresAt:Date.now()+900000,role:'teacher',personId:person,documentId:person,qrHash:sha('teacher/'+person+'/synthetic-qr'),day,open:true,latitude:26,longitude:92,radiusMeters:100};
    const value=Buffer.from(JSON.stringify(claims)).toString('base64url'),grant=value+'.'+createHmac('sha256',key).update(value).digest('hex');
    const before=performance.now();
-   const reply=await mf.dispatchFetch('https://local.invalid/mobile',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schoolId:school,grant,request:{action:'mobile_mark_attendance',role:'student',personId:person,linkToken:'synthetic-qr',sessionToken:'synthetic-session',latitude:26,longitude:92,accuracy:5,clientCapturedAt:Date.now()}})});
+   const reply=await mf.dispatchFetch('https://local.invalid/mobile',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({schoolId:school,grant,request:{action:'mobile_mark_attendance',role:'teacher',personId:person,linkToken:'synthetic-qr',sessionToken:'synthetic-session',latitude:26,longitude:92,accuracy:5,clientCapturedAt:Date.now()}})});
    const result=await reply.json();times.push(performance.now()-before);if(reply.status===200&&result.accepted===true&&result.driveState==='pending')accepted++;else failed++;
    if((accepted+failed)%10000===0)process.stdout.write(JSON.stringify({processed:accepted+failed,accepted,failed})+'\n');
   }
