@@ -58,7 +58,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   Map<String, dynamic> _calendar = {};
   List<int> _closedWeekdays = [0];
   final _attendanceSubscriptions = <StreamSubscription<void>>[];
-  Timer? _attendanceReload;
+  Timer? _attendanceReload, _classReceiptTimer;
+  List<Map<String,dynamic>> _pendingClassRecords = [];
+  String? _pendingClassDay, _pendingClassError;
+  bool _pendingClassLoading=false;
   int _loadGeneration = 0;
   bool _calendarSaving = false, _scheduleSaving = false, _weekSaving = false;
   String _search = '';
@@ -95,10 +98,16 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       }));
     }
     _load();
+    // This is a read-only, page-local receipt poll, not another sync engine.
+    // No full attendance history download and no new local outbound writes.
+    _classReceiptTimer=Timer.periodic(const Duration(seconds:20), (_){
+      if(mounted&&_sameProfile&&_role=='student'&&_todayView&&!_loading)unawaited(_refreshPendingClasses());
+    });
   }
 
   @override
   void dispose() {
+    _classReceiptTimer?.cancel();
     _attendanceReload?.cancel();
     for (final subscription in _attendanceSubscriptions) {
       unawaited(subscription.cancel());
@@ -235,11 +244,64 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           _pageIndex = 0;
           _error = null;
         });
+      if(current()&&role=='student'&&todayView)unawaited(_refreshPendingClasses());
     } catch (e) {
       if (current()) setState(() => _error = '$e');
     } finally {
       if (current()) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _refreshPendingClasses() async {
+    if(_pendingClassLoading||!mounted||!_sameProfile||_role!='student'||!_todayView)return;
+    final db=FirebaseFirestore.instance,school=db.activeProfileIdentity['schoolSyncId']?.toString()??'';
+    if(!RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(school))return;
+    final day=schoolDateKey(_day),profile=_profileId;
+    bool current()=>mounted&&_sameProfile&&db.activeProfileId==profile&&
+      db.activeProfileIdentity['schoolSyncId']==school&&_role=='student'&&_todayView&&schoolDateKey(_day)==day;
+    final classes=_roster.map((r)=>_value(r,'studentClass'))
+      .where((c)=>RegExp(r'^Class (?:[1-9]|1[0-2])$').hasMatch(c)).map((c)=>c.substring(6)).toSet().toList();
+    if(classes.isEmpty)return;
+    _pendingClassLoading=true;
+    try{
+      final rows=<Map<String,dynamic>>[],seen=<String>{};
+      for(var start=0;start<classes.length;start+=4){
+        if(!current())return;
+        final chunk=classes.skip(start).take(4).toList();
+        final result=await ManagedSchoolSession.callForSchool(school,'managed/attendance/classPending',{
+          'day':day,'classes':chunk,
+        });
+        if(!current())return;
+        if(result['success']!=true||result['schoolId']!=school||result['day']!=day||
+          result['classes'] is! List||!(result['classes'] as List).every(chunk.contains)||
+          (result['classes'] as List).length!=chunk.length||result['rows'] is! List||
+          result['available'] is! bool)throw StateError('Class receipt response could not be verified.');
+        final values=result['rows'] as List;
+        if(values.length>chunk.length*500)throw StateError('Class receipt response exceeds its limit.');
+        for(final value in values){
+          if(value is! Map||value['schoolId']!=school||value['role']!='student'||value['date']!=day||
+            value['source']!='CLASS_TEACHER'||!['present','absent','leave'].contains(value['attendanceStatus'])||
+            !['pending','retry','processing','needsAttention'].contains(value['cloudflareState'])||
+            value['personId'] is! String||(value['personId'] as String).isEmpty||
+            value['documentId'] is! String||value['cloudflareAcceptedAt'] is! num)
+            throw StateError('Class receipt row could not be verified.');
+          final cls=value['studentClass']?.toString()??'';
+          if(!chunk.any((c)=>cls=='Class $c'))throw StateError('Foreign class receipt.');
+          final op=sha256.convert(utf8.encode(jsonEncode([school,'teacher','class:${cls.substring(6)}',day,'class']))).toString();
+          if(value['classOperationId']!=op||!RegExp(r'^[a-f0-9]{64}$').hasMatch(value['classSubmissionHash']?.toString()??'')||
+              !seen.add(value['personId'] as String))throw StateError('Duplicate or mismatched class receipt.');
+          rows.add({...Map<String,dynamic>.from(value),'_cloudflarePending':true});
+        }
+      }
+      if(!current())return;
+      setState((){
+        _pendingClassDay=day;
+        _pendingClassRecords=rows;
+        _pendingClassError=null;
+      });
+    }catch(_){
+      if(current())setState(()=>_pendingClassError='Class receipt refresh unavailable. Local school records retained.');
+    }finally{_pendingClassLoading=false;}
   }
 
   Future<bool> _authorizeAttendanceSetting(String target) async {
@@ -887,6 +949,19 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         if (p['_leaveReview'] == true) '_leaveReview': true,
       });
     }
+    // Cloudflare pending rows are a transient verified view, never written
+    // to the local sync store. Confirmed local records take precedence.
+    // Require current roster generation; a deleted/replaced student cannot
+    // be reintroduced by an old pending payload.
+    if(_role=='student'&&_pendingClassDay==schoolDateKey(_day)){
+      for(final pending in _pendingClassRecords){
+        final id=attendanceReportIdentity(pending),person=people[id];
+        if(person==null||seen.contains(id)||documentIds.contains(pending['documentId'])||
+          person['documentId']!=pending['documentId']||
+          _value(person,'studentClass')!=_value(pending,'studentClass'))continue;
+        seen.add(id);rows.add({...person,...pending,'_localUnrecorded':false});
+      }
+    }
     for (final p in people.values) {
       if (seen.contains(attendanceReportIdentity(p))) continue;
       rows.add({
@@ -898,6 +973,11 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   }
 
   String _rowStatus(Map<String, dynamic> r) {
+    if(r['_cloudflarePending']==true){
+      final status=r['attendanceStatus'];
+      final label=status=='present'?'Present':status=='absent'?'Absent':'Leave';
+      return r['cloudflareState']=='needsAttention'?'$label · school review':'$label · Cloudflare saved';
+    }
     if (r['source']=='CLASS_TEACHER') {
       switch(r['attendanceStatus']){
         case 'present': return 'Present';
@@ -988,7 +1068,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
 
   Future<void> _export(bool csv, {bool xlsx = false}) async {
     if (_loading || _error != null || _exporting || !_sameProfile) return;
-    final selected = _visibleRecords;
+    final selected = _visibleRecords.where((r)=>r['_cloudflarePending']!=true).toList();
     if (selected.isEmpty) return;
     final rows = selected.map(_reportRow).toList();
     final period = attendanceReportPeriod(_day, _period);
@@ -1294,7 +1374,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                               const PopupMenuItem(value:'person_history',child:Text('Person history')),
                               const PopupMenuItem(value:'audit',child:Text('Correction audit history')),
                               const PopupMenuItem(value:'mobile_sync',child:Text('Mobile operation sync status')),
-                              if(r['_localUnrecorded']!=true)
+                              if(r['_localUnrecorded']!=true&&r['_cloudflarePending']!=true)
                                 const PopupMenuItem(value:'correct',child:Text('Correct attendance')),
                               if(_role!='student'&&r['_localUnrecorded']==true&&_rowStatus(r)=='Not marked locally')
                                 const PopupMenuItem(value:'absent',child:Text('Mark verified absent')),
@@ -1469,6 +1549,11 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 ],
               ],
             ))),
+            if(_role=='student'&&_todayView) ...[
+              if(_pendingClassError!=null) Text(_pendingClassError!),
+              if(allRows.any((r)=>r['_cloudflarePending']==true))
+                Text('${allRows.where((r)=>r['_cloudflarePending']==true).length} Cloudflare-accepted rows · school delivery pending. Official reports exclude pending rows.'),
+            ],
             const Text('Mobile attendance • local school records • India time (IST)'),
             const Text('Missing records do not confirm absence.'),
             const SizedBox(height: 10),

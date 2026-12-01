@@ -49,7 +49,7 @@ int attendanceReportCount(Iterable<Map<String, dynamic>> rows, String field,
 int attendanceStatusCount(Iterable<Map<String,dynamic>> rows,String status) {
   final seen=<String>{};
   for(final row in rows){
-    if(row['_syncDeleted']==true||row['_localUnrecorded']==true)continue;
+    if(row['_syncDeleted']==true||row['_localUnrecorded']==true||row['_cloudflarePending']==true)continue;
     final id=attendanceReportIdentity(row),day=row['date'];
     if(id.isEmpty||day is! String)continue;
     final marked=row['source']=='CLASS_TEACHER'?row['attendanceStatus']:

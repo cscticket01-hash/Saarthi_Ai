@@ -1180,7 +1180,7 @@ class SchoolSession {
       }
       final d = _decodeSchoolResponse(r.body);
       if (action.startsWith('mobile_class_') &&
-          (r.statusCode == 400 || r.statusCode == 409)) {
+          (r.statusCode == 400 || r.statusCode == 409 || r.statusCode == 413)) {
         throw StateError('Class attendance needs school review; original capture retained.');
       }
       if (action == 'mobile_mark_attendance' &&
