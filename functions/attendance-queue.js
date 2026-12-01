@@ -101,9 +101,12 @@ function createAttendanceQueue({store,deliver,now=Date.now,batchSize=100,minBatc
      const ack=duplicates.has(item.operationId)?null:receipts.get(item.operationId);
      const definitive=ack?.success===false&&ack.authoritative===true;
      const state=ack?.success===true?'completed':definitive?'needsAttention':'retry';
+     const progress=item.mode==='class'&&ack?.submissionHash===item.submissionHash&&
+      Number.isSafeInteger(ack.verifiedCount)&&ack.verifiedCount>(item.verifiedCount||0)&&ack.verifiedCount<=item.rosterCount;
      const attempts=item.attempts+1;
-     const retryAt=now()+(item.mode==='class'&&ack?.progress===true?2000:Math.max(isQuota(deliveryError)?60000:0,Math.min(86400000,Number(deliveryError?.retryAfterMs)||0),Math.min(3600000,Math.floor(5000*2**Math.min(attempts,9)*(0.5+Math.max(0,Math.min(1,random())))))));
+     const retryAt=now()+(progress&&ack.progress===true?2000:Math.max(isQuota(deliveryError)?60000:0,Math.min(86400000,Number(deliveryError?.retryAfterMs)||0),Math.min(3600000,Math.floor(5000*2**Math.min(attempts,9)*(0.5+Math.max(0,Math.min(1,random())))))));
      let finishValues={state,attempts,
+       ...(progress?{verifiedCount:ack.verifiedCount}:{}),
        ...(state==='completed'?{completedAt:now()}:{}),
        lastError:state==='completed'?'':definitive?'Attendance requires school review.':'Attendance service unavailable; operation retained.',
        nextAttemptAt:['completed','needsAttention'].includes(state)?Number.MAX_SAFE_INTEGER:retryAt};
@@ -145,7 +148,12 @@ function createAttendanceQueue({store,deliver,now=Date.now,batchSize=100,minBatc
     for(let i=0;i<work.length;i++){
      const group=work[cursor++%work.length];
      if(group.busy||group.blocked||group.offset>=group.rows.length)continue;
-     group.busy=true;const items=group.rows.slice(group.offset,group.offset+deliveryBatchSize);
+     // A class payload can represent up to 200 pupils and must not be
+     // multiplied by 25 in one Script request. Personal events keep batching.
+     const remaining=group.rows.slice(group.offset,group.offset+deliveryBatchSize);
+     const classIndex=remaining.findIndex(row=>row.mode==='class');
+     if(classIndex===0&&performance.now()-clock>35000){group.blocked=true;continue;}
+     group.busy=true;const items=classIndex===0?remaining.slice(0,1):classIndex>0?remaining.slice(0,classIndex):remaining;
      group.offset+=items.length;lastSchool=group.school;return {group,items};
     }
     return null;

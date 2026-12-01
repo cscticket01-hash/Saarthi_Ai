@@ -451,8 +451,13 @@ export class SyncLane extends DurableObject<Env>{
   if(action==='pending'){
    const limit=Number(b.limit);demand(Number.isInteger(limit)&&limit>=1&&limit<=200);
    // Preserve FIFO notice revisions; a retry cannot be overtaken by a newer edit.
-   const rows=this.ctx.storage.sql.exec<Job>('SELECT * FROM jobs WHERE state IN (\'pending\',\'retry\',\'processing\') ORDER BY seq LIMIT ?',limit).toArray();
-   return lane==='notices'?rows.slice(0,1).filter(r=>r.due<=Date.now()):rows.filter(r=>r.due<=Date.now());
+   if(lane==='notices'){
+    const rows=this.ctx.storage.sql.exec<Job>("SELECT * FROM jobs WHERE state IN ('pending','retry','processing') ORDER BY seq LIMIT 1").toArray();
+    return rows.filter(r=>r.due<=Date.now());
+   }
+   // Attendance is independently keyed, not notice-revision FIFO. Select
+   // due rows using the existing due_jobs index before limiting the window.
+   return this.ctx.storage.sql.exec<Job>("SELECT * FROM jobs WHERE state IN ('pending','retry','processing') AND due<=? ORDER BY due,seq LIMIT ?",Date.now(),limit).toArray();
   }
   if(action==='claim'){
    const row=this.job(id);if(!row||!['pending','retry','processing'].includes(row.state)||row.due>Date.now()||row.state==='processing'&&row.claim_until>Date.now())return false;

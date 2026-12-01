@@ -1466,8 +1466,14 @@ function VS_managedHandle(e) {
     else if(b.action==='managed_attendance_batch'){result=VS_managedAttendanceBatch(b);}
     else if(b.action==='managed_summary'){result=VS_managedSummary();}
     else if(['managed_import_sheet_setup','managed_import_sheet_read'].indexOf(b.action)>=0){result=VS_importSheet(b);}
-    else if(b.action==='managed_records_batch'){result=VS_managedRecordBatch(b);}
-    else if(b.action==='managed_records'){result=VS_managedRecord(b);}
+    else if(b.action==='managed_records_batch'){
+      if(Array.isArray(b.operations)&&b.operations.some(op=>op&&op.collection==='school_settings'&&String(op.id||'').startsWith('attendance_class_receipt_')))throw new Error('Class receipt is managed by the attendance delivery owner');
+      result=VS_managedRecordBatch(b);
+    }
+    else if(b.action==='managed_records'){
+      if(b.collection==='school_settings'&&b.operation!=='read'&&String(b.id||'').startsWith('attendance_class_receipt_'))throw new Error('Class receipt is managed by the attendance delivery owner');
+      result=VS_managedRecord(b);
+    }
     else if(b.action==='managed_upload_resumable'){result=VS_managedResumableUpload(b);}
     else if(b.action==='managed_upload_receipt'){result=VS_managedPhotoReceipt(b);}
     else if(b.action==='managed_upload'){

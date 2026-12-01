@@ -146,7 +146,7 @@ function VS_classCaptureAllowed(session,b,day){
  const loc=VS_get('school_settings','school_location')||{},lat=b.latitude,lng=b.longitude,accuracy=b.accuracy;
  const radius=Number(loc.radiusMeters||200);
  if(![lat,lng,accuracy,loc.latitude,loc.longitude].every(v=>typeof v==='number'&&Number.isFinite(v))||
-  Math.abs(lat)>90||Math.abs(lng)>180||Math.abs(loc.latitude)>90||Math.abs(loc.longitude)>180||radius<25||radius>200||
+  Math.abs(lat)>90||Math.abs(lng)>180||Math.abs(loc.latitude)>90||Math.abs(loc.longitude)>180||!Number.isFinite(radius)||radius<25||radius>200||
   accuracy<0||accuracy>radius||VS_distance(lat,lng,loc.latitude,loc.longitude)>radius)return false;
  const at=b.clientCapturedAt,now=Date.now();
  if(!Number.isSafeInteger(at)||at<=0||at>now+120000||Utilities.formatDate(new Date(at),'Asia/Kolkata','yyyy-MM-dd')!==day)return false;
@@ -185,7 +185,7 @@ function VS_classAdmission(session,b){
  const manifest=VS_get('school_settings','attendance_class_receipt_'+operationId);
  if(manifest&&manifest.submissionHash!==VS_hash(JSON.stringify(marks)))return {classAdmissionDenied:true};
  return {classAdmission:{version:1,schoolId:school,day:day,classId:cls,kind:info.kind,
-  actorPersonId:session.personId,actorDocumentId:session.person.id,rosterHash:info.rosterHash,
+  actorPersonId:session.personId,actorDocumentId:session.person.id,actorName:String(session.person.name||session.person.teacherName||session.person.id).slice(0,160),rosterHash:info.rosterHash,
   submissionHash:VS_hash(JSON.stringify(marks)),roster:info.roster,marks:marks,
   capturedAt:b.clientCapturedAt,approvedAt:Date.now(),operationId:operationId}};
 }
@@ -212,7 +212,19 @@ function VS_commitClassAttendance(session,b){
  if(prior&&(prior.submissionHash!==a.submissionHash||prior.actorPersonId!==a.actorPersonId||prior.rosterHash!==a.rosterHash||
     prior.classId!==a.classId||prior.day!==a.day||!Number.isInteger(prior.completedCount)||prior.completedCount<0||prior.completedCount>marks.length))
   throw new Error('Class attendance receipt conflict; school review required');
+ function persistReceipt(count){
+  const receipt={schoolId:school,kind:'attendance_class_receipt',classId:a.classId,day:a.day,actorPersonId:a.actorPersonId,
+   actorDocumentId:a.actorDocumentId,assignmentKind:a.kind,submissionHash:a.submissionHash,rosterHash:a.rosterHash,
+   completedCount:count,totalCount:marks.length,operationId:op,approvedAt:a.approvedAt};
+  const saved=VS_managedRecordUnlocked({operation:'write',collection:'school_settings',id:receiptId,data:receipt,
+   syncProtocol:2,operationId:VS_hash(op+'/receipt/'+count),expectedRecordRevision:prior&&prior._syncRevision||''},readContext);
+  if(!saved||saved.syncProtocol!==2||typeof saved.recordRevision!=='string'||!saved.recordRevision)
+   throw new Error('Class attendance receipt verification pending');
+ }
  let offset=prior?prior.completedCount:0;
+ // Replay the original progress receipt through the existing verified writer.
+ // A crash between the Sheet commit and backup cannot fabricate completion.
+ if(prior)persistReceipt(offset);
  if(prior&&offset===marks.length)return {classComplete:true,verifiedCount:offset,submissionHash:a.submissionHash};
  // Preflight the uncommitted student generation and conflicts before a write.
  // A retired/deleted person is never recreated by an old queued class list.
@@ -232,7 +244,7 @@ function VS_commitClassAttendance(session,b){
   const data={schoolId:school,personId:p.personId,documentId:p.documentId,studentId:p.documentId,role:'student',ownerRole:'student',
    name:p.name,studentClass:'Class '+a.classId,rollNo:p.rollNo,date:a.day,source:'CLASS_TEACHER',
    attendanceStatus:status,verifiedAbsent:status==='absent',markedByPersonId:a.actorPersonId,markedByDocumentId:a.actorDocumentId,
-   markedByKind:a.kind,classOperationId:op,classSubmissionHash:a.submissionHash,markedAt:a.capturedAt,updatedAt:a.approvedAt};
+   markedByKind:a.kind,markedByName:a.actorName,classOperationId:op,classSubmissionHash:a.submissionHash,markedAt:a.capturedAt,updatedAt:a.approvedAt};
   const ack=VS_managedRecordUnlocked({operation:'write',collection:'attendance_records',id:item.id,data:data,
     syncProtocol:2,operationId:VS_hash(op+'/'+p.personId),expectedRecordRevision:''},readContext);
   if(!ack||ack.syncProtocol!==2||typeof ack.recordRevision!=='string'||!ack.recordRevision)
@@ -242,13 +254,7 @@ function VS_commitClassAttendance(session,b){
  // Receipt is written only after every preceding original row has a verified
  // existing storage/backup ACK. Replaying a lost response preserves the same
  // deterministic record write; no replacement record or fake check-in.
- const receipt={schoolId:school,kind:'attendance_class_receipt',classId:a.classId,day:a.day,actorPersonId:a.actorPersonId,
-  actorDocumentId:a.actorDocumentId,assignmentKind:a.kind,submissionHash:a.submissionHash,rosterHash:a.rosterHash,
-  completedCount:offset,totalCount:marks.length,operationId:op,approvedAt:a.approvedAt};
- const saved=VS_managedRecordUnlocked({operation:'write',collection:'school_settings',id:receiptId,data:receipt,
-  syncProtocol:2,operationId:VS_hash(op+'/receipt/'+offset),expectedRecordRevision:prior&&prior._syncRevision||''},readContext);
- if(!saved||saved.syncProtocol!==2||typeof saved.recordRevision!=='string'||!saved.recordRevision)
-  throw new Error('Class attendance receipt verification pending');
+ persistReceipt(offset);
  return {classComplete:offset===marks.length,verifiedCount:offset,submissionHash:a.submissionHash};
 }
 

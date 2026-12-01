@@ -1046,8 +1046,13 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
    const found=await attendanceRow(b.schoolId,ids[0]),row=found.exists?found.data():null;
    if(!row||row.mode!=='class'||row.schoolId!==b.schoolId||row.actorPersonId!==permit.personId||row.actorDocumentId!==permit.documentId)
      fail(409,'Class attendance receipt unavailable; school review required','CLASS_ATTENDANCE_REVIEW');
+   const proof=row.attendanceOwnerReceipt;
+   const verified=row.state==='completed'&&row.attendancePayloadPurged===true&&proof?.driveVerified===true&&
+     proof.schoolId===b.schoolId&&proof.operationId===ids[0]&&proof.mode==='class'&&proof.classId===row.classId&&
+     proof.personId===row.actorPersonId&&proof.documentId===row.actorDocumentId&&proof.submissionHash===row.submissionHash&&proof.rosterCount===row.rosterCount;
    return {success:true,schoolId:b.schoolId,projectId:b.schoolId,syncProtocol:2,operations:[{operationId:ids[0],
-     state:row.state,createdAt:row.createdAt,...(row.state==='completed'?{completedAt:row.completedAt}:{})}],...cardContext};
+     state:row.state==='completed'&&!verified?'needsAttention':row.state,createdAt:row.createdAt,
+     totalCount:row.rosterCount,verifiedCount:row.verifiedCount||0,...(verified?{completedAt:row.completedAt}:{})}],...cardContext};
   }
   if(b.request.action==='mobile_class_submit'){
    const request=b.request,permit=verifyAttendanceIdentity(b.schoolId,request);
@@ -1067,7 +1072,14 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
     if(row.mode!=='class'||row.schoolId!==b.schoolId||row.actorPersonId!==permit.personId||row.actorDocumentId!==permit.documentId||
        row.submissionHash!==submissionHash||row.rosterCount!==marks.length)
      fail(409,'Class already submitted; school review required','CLASS_ATTENDANCE_CONFLICT');
-    return {success:true,schoolId:b.schoolId,projectId:b.schoolId,syncProtocol:2,accepted:true,duplicate:true,operationId,cloudflareAccepted:previous.source==='cloudflare',...cardContext};
+    if(previous.source!=='cloudflare')fail(409,'Class attendance receipt needs school review','CLASS_ATTENDANCE_REVIEW');
+    if(row.state!=='staging')
+      return {success:true,schoolId:b.schoolId,projectId:b.schoolId,syncProtocol:2,accepted:true,duplicate:true,operationId,cloudflareAccepted:true,...cardContext};
+    // R2 staging is not a durable admission ACK. Resume the exact staged
+    // original envelope instead of substituting a new encrypted request.
+    const resumed=await edgeQueue(b.schoolId).enqueue({schoolId:b.schoolId,role:'teacher',personId:'class:'+row.classId,day:row.day,mode:'class',
+      classAdmission:{...row,rosterCount:row.rosterCount},payload:row.payload});
+    return {success:true,schoolId:b.schoolId,projectId:b.schoolId,syncProtocol:2,...resumed,cloudflareAccepted:true,driveState:'pending',...cardContext};
    }
    if(request.day!==permit.day||request.day!==new Date(now()+19800000).toISOString().slice(0,10))
     fail(409,'Class attendance date expired; school review required','CLASS_ATTENDANCE_REVIEW');
@@ -1104,6 +1116,15 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
    ?await signed(m,{...body,request:{...b.request,action:'mobile_session_verify'}})
    :b.request.action==='mobile_dashboard'&&b.request.afterSignal!==true
    ?await readView(m.schoolId,body,()=>signed(m,body),true):await signed(m,body);
+  if(b.request.action==='mobile_class_roster'&&result.classAttendance&&edgeEnabled(b.schoolId)){
+   const info=result.classAttendance;
+   if(/^(?:[1-9]|1[0-2])$/.test(info.classId||'')&&/^\d{4}-\d{2}-\d{2}$/.test(info.day||'')){
+    const id=hash(JSON.stringify([b.schoolId,'teacher','class:'+info.classId,info.day,'class']));
+    const found=await attendanceRow(b.schoolId,id);
+    if(found.exists){const row=found.data();if(row.schoolId!==b.schoolId||row.classId!==info.classId||row.day!==info.day||row.mode!=='class')fail(409,'Class receipt needs review','CLASS_ATTENDANCE_REVIEW');
+      result={...result,classAttendance:{...info,submissionState:row.state}};}
+   }
+  }
   if(edgeEnabled(b.schoolId)&&['mobile_dashboard','mobile_notice'].includes(b.request.action)){
    if(noticeMigrationState==='rolling_back')fail(503,'Verified rollback pending; notices retained','LIVE_ROLLBACK_PENDING');
    const state=liveNotices?await (async()=>{
@@ -1877,7 +1898,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
    if(row.exists&&row.data().schoolId!==m.schoolId)fail(403,'Another school is not accessible');
    const value=row.data()||{},operationId=b.operationIds[index],receipt=value.attendanceOwnerReceipt;
    const verified=value.state==='completed'&&value.attendancePayloadPurged===true&&receipt?.version===1&&receipt.schoolId===m.schoolId&&receipt.operationId===operationId&&receipt.driveVerified===true&&/^[a-f0-9]{64}$/.test(receipt.payloadHash||'')&&/^[a-f0-9]{64}$/.test(receipt.requestHash||'');
-   return {operationId,state:row.exists?value.state:'unknown',source:row.exists?row.source:null,createdAt:value.createdAt||null,cloudflareAcceptedAt:row.exists&&row.source==='cloudflare'?value.createdAt||null:null,completedAt:value.state==='completed'?value.completedAt:null,driveProofVerified:verified===true};
+   return {operationId,state:row.exists?value.state:'unknown',source:row.exists?row.source:null,createdAt:value.createdAt||null,cloudflareAcceptedAt:row.exists&&row.source==='cloudflare'&&value.state!=='staging'?value.createdAt||null:null,completedAt:value.state==='completed'?value.completedAt:null,driveProofVerified:verified===true,...(value.mode==='class'?{totalCount:value.rosterCount,verifiedCount:value.verifiedCount||0}: {})};
   });
   return {success:true,schoolId:m.schoolId,operations};
  }

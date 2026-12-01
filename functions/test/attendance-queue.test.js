@@ -304,3 +304,30 @@ test('verified Office Staff and Other Staff captures are accepted as distinct at
  await q.drain();
  assert([...s.rows.values()].every(row=>row.state==='completed'));
 });
+
+test('class submission uses one original operation across retry and rejects a different proxy or marks',async()=>{
+ const s=store();s.get=async id=>s.rows.get(id)||null;
+ const cls='6',day='2026-10-07',operationId=require('node:crypto').createHash('sha256').update(JSON.stringify([A,'teacher','class:'+cls,day,'class'])).digest('hex');
+ const classAdmission={operationId,schoolId:A,day,classId:cls,actorPersonId:'teacher-stable',actorDocumentId:'teacher-doc',submissionHash:'a'.repeat(64),rosterCount:50};
+ const event={schoolId:A,role:'teacher',personId:'class:'+cls,day,mode:'class',payload:{encrypted:'original'},classAdmission};
+ const q=createAttendanceQueue({store:s,deliver:async()=>[]});
+ assert.equal((await q.enqueue(event)).operationId,operationId);
+ assert.equal((await q.enqueue(event)).duplicate,true);
+ await assert.rejects(q.enqueue({...event,classAdmission:{...classAdmission,actorPersonId:'different'}}),e=>e.status===409);
+ await assert.rejects(q.enqueue({...event,classAdmission:{...classAdmission,submissionHash:'b'.repeat(64)}}),e=>e.status===409);
+ assert.equal(s.rows.size,1);assert.equal(s.rows.get(operationId).payload.encrypted,'original');
+});
+test('class queue preserves partial confirmed count and does not finish before exact class ACK',async()=>{
+ const s=store();s.get=async id=>s.rows.get(id)||null;
+ let time=1000,turn=0;
+ const day='2026-10-07',cls='1',operationId=require('node:crypto').createHash('sha256').update(JSON.stringify([A,'teacher','class:'+cls,day,'class'])).digest('hex');
+ const submissionHash='c'.repeat(64);
+ const q=createAttendanceQueue({store:s,now:()=>time,deliver:async(_,items)=>{
+  assert.equal(items.length,1);turn++;
+  return [{operationId,submissionHash,success:turn===2,progress:turn===1,verifiedCount:turn===1?20:40}];
+ }});
+ await q.enqueue({schoolId:A,role:'teacher',personId:'class:'+cls,day,mode:'class',payload:{encrypted:'original'},
+  classAdmission:{operationId,schoolId:A,day,classId:cls,actorPersonId:'teacher',actorDocumentId:'doc',submissionHash,rosterCount:40}});
+ await q.drain();assert.equal(s.rows.get(operationId).state,'retry');assert.equal(s.rows.get(operationId).verifiedCount,20);
+ time=3000;await q.drain();assert.equal(s.rows.get(operationId).state,'completed');assert.equal(s.rows.get(operationId).verifiedCount,40);
+});
