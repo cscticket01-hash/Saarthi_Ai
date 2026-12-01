@@ -265,6 +265,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     _pendingClassLoading=true;
     try{
       final rows=<Map<String,dynamic>>[],seen=<String>{};
+      final completed=<String,String>{};
       for(var start=0;start<classes.length;start+=4){
         if(!current())return;
         final chunk=classes.skip(start).take(4).toList();
@@ -276,6 +277,25 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           result['classes'] is! List||!(result['classes'] as List).every(chunk.contains)||
           (result['classes'] as List).length!=chunk.length||result['rows'] is! List||
           result['available'] is! bool)throw StateError('Class receipt response could not be verified.');
+        if(result['available']==true){
+          final receipts=result['receipts'];
+          if(receipts is! List||receipts.length!=chunk.length)throw StateError('Incomplete class receipt inventory.');
+          final receiptClasses=<String>{};
+          for(final receipt in receipts){
+            if(receipt is! Map||receipt['classId'] is! String||
+              !chunk.contains(receipt['classId'])||!receiptClasses.add(receipt['classId'] as String)||
+              !['notSubmitted','staging','pending','processing','retry','needsAttention','completed'].contains(receipt['state']))
+              throw StateError('Class receipt inventory mismatch.');
+            if(receipt['state']=='completed'){
+              final op=sha256.convert(utf8.encode(jsonEncode([school,'teacher','class:${receipt['classId']}',day,'class']))).toString();
+              if(receipt['operationId']!=op||!RegExp(r'^[a-f0-9]{64}$').hasMatch(receipt['submissionHash']?.toString()??''))
+                throw StateError('Class completion identity mismatch.');
+              completed[op]=receipt['submissionHash'] as String;
+            }
+          }
+        }else if(_pendingClassRecords.isNotEmpty){
+          throw StateError('Cloudflare class receipts unavailable.');
+        }
         final values=result['rows'] as List;
         if(values.length>chunk.length*500)throw StateError('Class receipt response exceeds its limit.');
         for(final value in values){
@@ -294,6 +314,18 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         }
       }
       if(!current())return;
+      // Preserve a previously verified view during the short handover from
+      // a purged Cloudflare payload to the local Drive-backed record.
+      if(_pendingClassDay==day){
+        final localIds=_records.map(attendanceReportIdentity).toSet();
+        for(final prior in _pendingClassRecords){
+          final op=prior['classOperationId']?.toString()??'',id=attendanceReportIdentity(prior);
+          if(completed[op]!=null&&completed[op]==prior['classSubmissionHash']&&
+            !localIds.contains(id)&&seen.add(id)){
+            rows.add({...prior,'cloudflareState':'completed'});
+          }
+        }
+      }
       setState((){
         _pendingClassDay=day;
         _pendingClassRecords=rows;
@@ -976,7 +1008,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     if(r['_cloudflarePending']==true){
       final status=r['attendanceStatus'];
       final label=status=='present'?'Present':status=='absent'?'Absent':'Leave';
-      return r['cloudflareState']=='needsAttention'?'$label · school review':'$label · Cloudflare saved';
+      return r['cloudflareState']=='needsAttention'?'$label · school review':r['cloudflareState']=='completed'?'$label · Drive verified, local pending':'$label · Cloudflare saved';
     }
     if (r['source']=='CLASS_TEACHER') {
       switch(r['attendanceStatus']){
@@ -1552,7 +1584,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             if(_role=='student'&&_todayView) ...[
               if(_pendingClassError!=null) Text(_pendingClassError!),
               if(allRows.any((r)=>r['_cloudflarePending']==true))
-                Text('${allRows.where((r)=>r['_cloudflarePending']==true).length} Cloudflare-accepted rows · school delivery pending. Official reports exclude pending rows.'),
+                Text('${allRows.where((r)=>r['_cloudflarePending']==true).length} verified Cloudflare rows awaiting local records. Official reports exclude these rows.'),
             ],
             const Text('Mobile attendance • local school records • India time (IST)'),
             const Text('Missing records do not confirm absence.'),
