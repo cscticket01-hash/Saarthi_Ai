@@ -280,6 +280,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     final school=FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']?.toString()??'';
     if (!_sameProfile || !RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(school)) return;
     final ids=<String,String>{};
+    final classOperation=row['classOperationId']?.toString()??'';
+    if(RegExp(r'^[a-f0-9]{64}$').hasMatch(classOperation))ids['class']=classOperation;
     for(final mode in ['entry','exit']){
       final id=row['${mode}OperationId']?.toString()??'';
       if(RegExp(r'^[a-f0-9]{64}$').hasMatch(id))ids[mode]=id;
@@ -300,7 +302,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         final r=matches.single,state=r['state']?.toString()??'unknown';
         final ack=r['source']=='cloudflare'&&r['cloudflareAcceptedAt'] is num?'Cloudflare accepted':r['source']=='firebase'?'Legacy server queue':'Cloudflare receipt unavailable';
         final drive=r['driveProofVerified']==true?'Verified Drive receipt':state=='completed'?'School storage ACK; separate Drive proof unavailable':'Drive completion not verified';
-        labels.add('${entry.key=='entry'?'Check-in':'Check-out'}: $state\n$ack\n$drive');
+        labels.add('${entry.key=='class'?'Class submission':entry.key=='entry'?'Check-in':'Check-out'}: $state\n$ack\n$drive');
       }
       await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Mobile operation sync status'),content:SingleChildScrollView(child:Text(labels.join('\n\n'))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
     }catch(e){
@@ -402,6 +404,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
 
   Future<void> _correctAttendance(Map<String,dynamic> row) async {
     if(_correctionSaving||!_sameProfile||row['_localUnrecorded']==true)return;
+    if(row['source']=='CLASS_TEACHER'){
+      await _correctClassAttendance(row);
+      return;
+    }
     final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
     if(personId.isEmpty||date.isEmpty) return;
     final day=DateTime.tryParse(date);if(day==null) return;
@@ -483,7 +489,62 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     }
   }
 
+  Future<void> _correctClassAttendance(Map<String,dynamic> row) async {
+    final db=FirebaseFirestore.instance,school=db.activeProfileIdentity['schoolSyncId']?.toString()??'';
+    final person=attendanceReportIdentity(row),date=_value(row,'date'),op=_value(row,'classOperationId');
+    if(!_sameProfile||!RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(school)||
+       !RegExp(r'^[a-f0-9]{64}$').hasMatch(op)||person.isEmpty||date.isEmpty)return;
+    final reason=TextEditingController();
+    setState(()=>_correctionSaving=true);
+    try{
+      final result=await ManagedSchoolSession.callForSchool(school,'managed/attendance/status',{'operationIds':[op]});
+      if(!mounted||!_sameProfile||db.activeProfileIdentity['schoolSyncId']!=school)return;
+      final operations=result['operations'];
+      if(result['schoolId']!=school||operations is! List||operations.length!=1||operations.single is! Map||
+         operations.single['operationId']!=op||operations.single['state']!='completed'||operations.single['driveProofVerified']!=true)
+        throw StateError('Wait for the verified original class receipt before correcting it.');
+      final id=sha256.convert(utf8.encode('student/$person/$date')).toString(),ref=db.collection('attendance_records').doc(id);
+      final before=(await ref.get()).data();
+      if(!mounted||!_sameProfile)return;
+      if(before==null||before['schoolId']!=school||before['personId']!=person||before['date']!=date||
+         before['classOperationId']!=op||before['source']!='CLASS_TEACHER')throw StateError('Attendance identity changed.');
+      var status=before['attendanceStatus']?.toString()??'';
+      if(!['present','absent','leave'].contains(status))throw StateError('Original status needs review.');
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+        title:const Text('Correct class attendance'),
+        content:SizedBox(width:400,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Text('${row['name']} • $date'),
+          DropdownButtonFormField<String>(value:status,items:const [
+            DropdownMenuItem(value:'present',child:Text('Present')),
+            DropdownMenuItem(value:'absent',child:Text('Absent')),
+            DropdownMenuItem(value:'leave',child:Text('Leave')),
+          ],onChanged:(v){if(v!=null)update(()=>status=v);}),
+          TextField(controller:reason,maxLength:250,minLines:2,maxLines:4,decoration:const InputDecoration(labelText:'Correction reason')),
+        ]),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save correction'))],
+      ))));
+      if(confirmed!=true||!mounted||!_sameProfile||status==before['attendanceStatus'])return;
+      final note=reason.text.trim();
+      if(note.length<3||note.length>250)throw StateError('Enter a correction reason.');
+      if(!await _authorizeAttendanceSetting('attendance_records/$id')||!mounted||!_sameProfile)return;
+      final history=(before['auditHistory'] as List? ?? []).whereType<Map>().map((v)=>Map<String,dynamic>.from(v)).toList();
+      if(history.length>=1000)throw StateError('Audit history limit reached.');
+      history.add({'action':'class_status_corrected','previousStatus':before['attendanceStatus'],'status':status,
+        'reason':note,'by':FirebaseAuth.instance.currentUser?.email??'Admin','at':DateTime.now().millisecondsSinceEpoch});
+      final batch=db.batch();batch.requireUnchanged(ref,before);
+      batch.set(ref,{'attendanceStatus':status,'verifiedAbsent':status=='absent','auditHistory':history,
+        'lastCorrectionReason':note,'updatedAt':FieldValue.serverTimestamp()},const SetOptions(merge:true));
+      await batch.commit();
+      if(!mounted||!_sameProfile)return;
+      await _load();
+      await WindowsConnectionCenter.refreshProfileAndSync();
+    }catch(e){if(mounted&&_sameProfile)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Correction needs review: $e')));}
+    finally{reason.dispose();if(mounted)setState(()=>_correctionSaving=false);}
+  }
+
   Future<void> _markVerifiedAbsent(Map<String,dynamic> row) async {
+    if (_role=='student') return;
     if (_absenceSaving || !_sameProfile || !_todayView || !_schoolOpen || row['_localUnrecorded']!=true) return;
     final reasonController=TextEditingController();
     var busy=false;
@@ -837,6 +898,14 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   }
 
   String _rowStatus(Map<String, dynamic> r) {
+    if (r['source']=='CLASS_TEACHER') {
+      switch(r['attendanceStatus']){
+        case 'present': return 'Present';
+        case 'absent': return 'Absent';
+        case 'leave': return 'Leave';
+        default: return 'Review record';
+      }
+    }
     if (r['verifiedAbsent'] == true) return 'Verified absent';
     if (r['halfDayVerified'] == true) return r['halfDayDecision']=='approved'?'Half-day verified':'Half-day not approved';
     if (r['shortScanInterval'] == true) return 'Half-day review';
@@ -855,7 +924,19 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     return _timestampMillis(r['checkOut']) > 0 ? 'Checked out' : 'Checked in';
   }
 
-  String _value(Map<String, dynamic> r, String key) => r[key]?.toString().trim() ?? '';
+  String _value(Map<String, dynamic> r, String key) {
+    final raw=r[key]?.toString().trim() ?? '';
+    if(key!='studentClass')return raw;
+    final text=raw.toUpperCase().replaceFirst(RegExp(r'^CLASS\s*'),'');
+    final romans=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+    final number=romans.contains(text)?romans.indexOf(text)+1:int.tryParse(text);
+    return number!=null&&number>=1&&number<=12?'Class $number':raw;
+  }
+  String _markedBy(Map<String,dynamic> r) {
+    if(r['source']!='CLASS_TEACHER')return '—';
+    final name=_value(r,'markedByName').isNotEmpty?_value(r,'markedByName'):_value(r,'markedByPersonId');
+    return '$name · ${r['markedByKind']=='proxy'?'Proxy':'Class Teacher'}';
+  }
   List<Map<String, dynamic>> get _visibleRecords => _displayRows.where((r) {
     return (_search.isEmpty || ['name','studentClass','section','rollNo','personId','documentId','displayId']
       .any((key) => _value(r,key).toLowerCase().contains(_search))) &&
@@ -896,13 +977,13 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     return '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2,'0')}m';
   }
 
-  static const _reportHeaders = ['Name','Class / Designation','Section','Roll / Employee ID','Date','Check-in IST','Check-out IST','Status'];
+  static const _reportHeaders = ['Name','Class / Designation','Roll / Employee ID','Date','Check-in IST','Check-out IST','Status','Marked by','Marked at IST'];
   List<String> _reportRow(Map<String, dynamic> r) => [
-    _value(r,'name'), _value(r,'studentClass').isNotEmpty ? _value(r,'studentClass') : _value(r,'designation'), _value(r,'section'),
+    _value(r,'name'), _value(r,'studentClass').isNotEmpty ? _value(r,'studentClass') : _value(r,'designation'),
     _value(r,'displayId').isNotEmpty ? _value(r,'displayId') :
       (_role == 'student' && _value(r,'rollNo').isNotEmpty ? _value(r,'rollNo') : attendanceReportIdentity(r)),
     _value(r,'date'), _time(r['entryCapturedAt'] ?? r['checkIn']),
-    _time(r['exitCapturedAt'] ?? r['checkOut']), _rowStatus(r),
+    _time(r['exitCapturedAt'] ?? r['checkOut']), _rowStatus(r), _markedBy(r), _time(r['markedAt']),
   ];
 
   Future<void> _export(bool csv, {bool xlsx = false}) async {
@@ -1167,15 +1248,17 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         final recordsTable = SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: DataTable(
-                columns: const [
-                  DataColumn(label: Text('Name')),
+                columns: [
+                  const DataColumn(label: Text('Name')),
                   DataColumn(label: Text('Class / ID')),
                   DataColumn(label: Text('Check-in')),
                   DataColumn(label: Text('Check-out')),
                   DataColumn(label: Text('Date')),
                   DataColumn(label: Text('Status')),
-                  DataColumn(label: Text('Scan interval')),
-                  DataColumn(label: Text('History')),
+                  if(_role=='student') const DataColumn(label: Text('Marked by')),
+                  if(_role=='student') const DataColumn(label: Text('Marked at IST')),
+                  const DataColumn(label: Text('Scan interval')),
+                  const DataColumn(label: Text('History')),
                 ],
                 rows: pageRows
                     .map(
@@ -1193,6 +1276,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                           DataCell(Text(_time(r['exitCapturedAt'] ?? r['checkOut']))),
                           DataCell(Text(r['date'].toString())),
                           DataCell(Text(_rowStatus(r))),
+                          if(_role=='student') DataCell(Text(_markedBy(r))),
+                          if(_role=='student') DataCell(Text(_time(r['markedAt']))),
                           DataCell(Tooltip(message: 'Time between device-reported captures; not payroll working hours.', child: Text(_capturedDuration(r)))),
                           DataCell(PopupMenuButton<String>(
                             tooltip:'Attendance actions',
@@ -1211,7 +1296,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                               const PopupMenuItem(value:'mobile_sync',child:Text('Mobile operation sync status')),
                               if(r['_localUnrecorded']!=true)
                                 const PopupMenuItem(value:'correct',child:Text('Correct attendance')),
-                              if(r['_localUnrecorded']==true&&_rowStatus(r)=='Not marked locally')
+                              if(_role!='student'&&r['_localUnrecorded']==true&&_rowStatus(r)=='Not marked locally')
                                 const PopupMenuItem(value:'absent',child:Text('Mark verified absent')),
                               if(r['shortScanInterval']==true&&r['halfDayVerified']!=true) ...[
                                 const PopupMenuItem(value:'half_day_approved',child:Text('Approve half-day')),
@@ -1308,8 +1393,14 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             ),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              metric('Recorded check-ins', _uniqueCount('checkIn'), Icons.login),
-              metric('Recorded check-outs', _uniqueCount('checkOut'), Icons.logout),
+              if(_role=='student') ...[
+                metric('Present',attendanceStatusCount(allRows,'present'),Icons.check_circle_outline),
+                metric('Absent',attendanceStatusCount(allRows,'absent'),Icons.person_off_outlined),
+                metric('Leave',attendanceStatusCount(allRows,'leave'),Icons.event_available),
+              ]else ...[
+                metric('Recorded check-ins', _uniqueCount('checkIn'), Icons.login),
+                metric('Recorded check-outs', _uniqueCount('checkOut'), Icons.logout),
+              ],
               if (allRows.any((r) => r['lateArrival'] is bool)) metric('Late', allRows.where((r) => r['lateArrival'] == true).length, Icons.schedule),
               if (allRows.any((r) => r['shortScanInterval'] is bool)) metric('Half-day review', allRows.where((r) => r['shortScanInterval'] == true).length, Icons.timelapse),
               if (_todayView && _rosterReady) ...[

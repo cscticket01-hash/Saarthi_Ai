@@ -26,7 +26,7 @@ class TeacherClassAttendanceSection extends StatelessWidget {
             title:Text('Class $cls'),
             subtitle:Text('${item['kind']=='proxy'?'Proxy · today only':'Class Teacher'} • $label'),
             trailing:const Icon(Icons.chevron_right),
-            onTap:snapshot.connectionState!=ConnectionState.done||state!=null?null:() async {
+            onTap:snapshot.connectionState!=ConnectionState.done||snapshot.hasError||state!=null?null:() async {
               await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>
                 TeacherClassAttendanceScreen(session:session,classId:cls)));
             },
@@ -48,15 +48,19 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
   final Map<String,String> _marks={};
   String? _error;
   bool _loading=true,_saving=false;
-  late final _origin=widget.session.link;
+  late final SchoolLink? _origin;
   bool get _current=>mounted&&identical(_origin,widget.session.link)&&
     widget.session.classAttendanceAssignments.any((a)=>a['classId']==widget.classId);
-  @override void initState(){super.initState();_load();}
+  @override void initState(){super.initState();_origin=widget.session.link;_load();}
   Future<void> _load() async {
     setState((){_loading=true;_error=null;});
     try{
       final roster=await widget.session.classAttendanceRoster(widget.classId);
       if(!_current)return;
+      if(roster['submissionState']!=null&&roster['submissionState']!='staging'){
+        setState(()=>_error='This class already has an accepted submission. Check with the school administrator.');
+        return;
+      }
       final students=(roster['roster'] as List).map((r)=>Map<String,dynamic>.from(r as Map)).toList()
         ..sort((a,b){
           final ar=a['rollNo']?.toString()??'',br=b['rollNo']?.toString()??'';

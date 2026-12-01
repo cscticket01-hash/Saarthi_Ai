@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'attendance_schedule.dart';
 import 'windows_local_firestore.dart';
+import 'windows_local_auth.dart';
 import 'windows_connection_center.dart';
 
 /// Uses the existing school_settings record transport and admin approval.
@@ -150,11 +151,20 @@ Future<void> showWindowsClassTeacherAssignment(BuildContext context, {
       assignments[cls] = {'documentId': chosen, 'personId': stable.isEmpty ? chosen : stable};
     }
     if (!current()) return;
+    final actor=FirebaseAuth.instance.currentUser?.email??'Admin';
+    final audit=(prior?['auditHistory'] as List? ?? []).whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList();
+    if(audit.length+changed.length>1000)throw StateError('Assignment audit history limit reached; school review required.');
+    for(final cls in changed){
+      audit.add({'classId':cls,'action':assignments[cls]==null?'revoked':'assigned',
+        'previous':raw is Map?raw[cls]:null,'next':assignments[cls],
+        'by':actor,'at':DateTime.now().millisecondsSinceEpoch});
+    }
     final batch = db.batch();
     batch.requireUnchanged(ref, prior);
     batch.set(ref, {
       'version': 1, 'kind': proxy ? 'attendance_proxy' : 'attendance_class_teachers',
       if (proxy) 'day': day, 'assignments': assignments,
+      'auditHistory':audit,'updatedBy':actor,
       'updatedAt': FieldValue.serverTimestamp(),
     });
     await batch.commit();

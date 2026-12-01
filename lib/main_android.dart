@@ -1229,6 +1229,20 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       ),
     ],
   );
+  Widget _studentLeavePanel() {
+    final leaveRequests=_list(_s.dashboard['leaveRequests']);
+    return _card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[
+        const Expanded(child:Text('Student leave requests',style:TextStyle(fontWeight:FontWeight.bold))),
+        TextButton.icon(onPressed:_busy?null:_requestStudentLeave,icon:const Icon(Icons.event_available),label:const Text('Apply')),
+      ]),
+      if(leaveRequests.isEmpty) const Text('No leave requests submitted.')
+      else for(final leave in leaveRequests.take(5)) ListTile(contentPadding:EdgeInsets.zero,
+        title:Text('${leave['startDate']} – ${leave['endDate']}'),
+        subtitle:Text(leave['reason']?.toString()??''),
+        trailing:Text(leave['status']?.toString().toUpperCase()??'PENDING')),
+    ]));
+  }
   Future<void> _requestStudentLeave() async {
     if (_s.link?.role != 'student' || _busy) return;
     final today = attendanceIndiaTime(DateTime.now());
@@ -1459,22 +1473,6 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           _card(Text('Admin-approved half days: ${halfDayDays.length}. Each contributes 50% attendance credit.')),
         const Text('Missing records do not confirm absence.', style: TextStyle(fontSize: 12)),
         const SizedBox(height: 12),
-        if (_s.link?.role == 'student')
-          _card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Row(children:[
-              const Expanded(child:Text('Student leave requests',style:TextStyle(fontWeight:FontWeight.bold))),
-              TextButton.icon(onPressed:_busy?null:_requestStudentLeave,
-                icon:const Icon(Icons.event_available),label:const Text('Apply')),
-            ]),
-            if(leaveRequests.isEmpty) const Text('No leave requests submitted.')
-            else for(final leave in leaveRequests.take(5))
-              ListTile(contentPadding:EdgeInsets.zero,
-                title:Text('${leave['startDate']} – ${leave['endDate']}'),
-                subtitle:Text(leave['reason']?.toString() ?? ''),
-                trailing:Text(leave['status']?.toString().toUpperCase() ?? 'PENDING')),
-            if(approvedLeaveDays.isNotEmpty)
-              Text('${approvedLeaveDays.length} approved leave day(s) excluded from this month’s attendance percentage.'),
-          ])),
         if (_s.attendanceScheduleLabel.isNotEmpty)
           _card(Row(children: [
             const Icon(Icons.schedule, color: Colors.tealAccent),
@@ -1805,6 +1803,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _heading('School calendar', 'Open days, holidays and school closures'),
+      if (_s.link?.role == 'student') _studentLeavePanel(),
       _card(
         CalendarDatePicker(
           initialDate: _selectedDay,

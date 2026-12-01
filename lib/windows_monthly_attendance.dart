@@ -34,13 +34,24 @@ List<double> windowsMonthlyAttendance({
   }
   final present = List<Set<String>>.generate(12, (_) => <String>{});
   final halfDays = List<Set<String>>.generate(12, (_) => <String>{});
+  final explicitAbsent = List<Set<String>>.generate(12, (_) => <String>{});
+  final classModeMonths = <int>{};
   for (final row in records) {
-    if (row['role'] != role || row['_syncDeleted'] == true || row['verifiedAbsent'] == true || row['checkIn'] == null || row['checkIn'] == 0) continue;
+    if (row['role'] != role || row['_syncDeleted'] == true) continue;
     final day = DateTime.tryParse(row['date']?.toString() ?? '');
     final id = row['personId']?.toString() ?? row['documentId']?.toString() ?? '';
     if (day == null || id.isEmpty || day.isAfter(until) || !open(day)) continue;
     if ((day.month >= rolloverMonth ? day.year : day.year - 1) != startYear) continue;
     final personDay='$id/${key(day)}';
+    if(role=='student'&&row['source']=='CLASS_TEACHER'){
+      classModeMonths.add(day.month-1);
+      if(row['attendanceStatus']=='leave'){leaveDays.add(personDay);continue;}
+      if(row['attendanceStatus']=='absent'){explicitAbsent[day.month-1].add(personDay);continue;}
+      if(row['attendanceStatus']!='present')continue;
+    }else {
+      if(row['verifiedAbsent']==true){explicitAbsent[day.month-1].add(personDay);continue;}
+      if(row['checkIn']==null||row['checkIn']==0)continue;
+    }
     present[day.month - 1].add(personDay);
     if(row['halfDayVerified']==true&&row['halfDayDecision']=='approved')halfDays[day.month-1].add(personDay);
   }
@@ -52,7 +63,11 @@ List<double> windowsMonthlyAttendance({
   final leaveCounts = List<int>.filled(12,0);
   for (final item in leaveDays) { final day=DateTime.tryParse(item.substring(item.indexOf('/')+1)); if(day!=null)leaveCounts[day.month-1]++; }
   for (var i = 0; i < 12; i++) {
-    final possible = people * days[i] - leaveCounts[i];
+    // Class-mode months use recorded person-day evidence only. No missing
+    // attendance, enrollment changes or unsubmitted class are counted absent.
+    final possible = classModeMonths.contains(i)
+      ? present[i].union(explicitAbsent[i]).length
+      : people * days[i] - leaveCounts[i];
     final credit = present[i].length - halfDays[i].length * 0.5;
     if (possible > 0) result[i] = (credit * 100 / possible).clamp(0, 100).toDouble();
   }

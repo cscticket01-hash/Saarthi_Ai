@@ -45,6 +45,21 @@ int attendanceReportCount(Iterable<Map<String, dynamic>> rows, String field,
   return seen.length;
 }
 
+/// Class marks are explicit statuses, not manufactured check-in timestamps.
+int attendanceStatusCount(Iterable<Map<String,dynamic>> rows,String status) {
+  final seen=<String>{};
+  for(final row in rows){
+    if(row['_syncDeleted']==true||row['_localUnrecorded']==true)continue;
+    final id=attendanceReportIdentity(row),day=row['date'];
+    if(id.isEmpty||day is! String)continue;
+    final marked=row['source']=='CLASS_TEACHER'?row['attendanceStatus']:
+      row['verifiedAbsent']==true?'absent':
+      row['checkIn']!=null&&row['checkIn']!=0?'present':null;
+    if(marked==status)seen.add('$id/$day');
+  }
+  return seen.length;
+}
+
 String attendanceCsvCell(Object? value) {
   var text = value?.toString() ?? '';
   // Spreadsheet formula injection protection, including leading whitespace.
