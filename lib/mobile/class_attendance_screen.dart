@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../attendance_schedule.dart';
 import 'attendance_location.dart';
@@ -59,7 +60,7 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
   List<Map<String,dynamic>> _students=[];
   final Map<String,String> _marks={};
   String? _error;
-  bool _loading=true,_saving=false,_rosterVerified=false;
+  bool _loading=true,_saving=false,_rosterVerified=false,_allowPop=false,_leaving=false;
   String _search='',_notice='';
   Future<void> _draftWrite=Future<void>.value();
   late final SchoolLink? _origin;
@@ -116,6 +117,15 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
       if(mounted)setState(()=>_notice='Local draft save needs attention. Keep this screen open and retry.');
     }));
   }
+  Future<void> _leaveAfterDraftSave() async {
+    if(_leaving||_saving)return;
+    _leaving=true;
+    try{await _draftWrite;}catch(_){}
+    if(!mounted)return;
+    setState(()=>_allowPop=true);
+    await WidgetsBinding.instance.endOfFrame;
+    if(mounted)Navigator.of(context).pop();
+  }
   Future<void> _submit() async {
     if(_saving||!_rosterVerified||!_current||_roster==null||_roster?['day']!=attendanceDay(DateTime.now())||_students.isEmpty||_marks.length!=_students.length)return;
     final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
@@ -137,7 +147,9 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
       try{await widget.session.clearClassAttendanceDraft(_roster!);}catch(_){}
       if(mounted){
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Class attendance saved locally. School confirmation pending.')));
-        Navigator.of(context).pop();
+        setState(()=>_allowPop=true);
+        await WidgetsBinding.instance.endOfFrame;
+        if(mounted)Navigator.of(context).pop();
       }
     }catch(e){if(mounted)setState(()=>_error=e.toString());}
     finally{if(mounted)setState(()=>_saving=false);}
@@ -145,7 +157,10 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
   @override Widget build(BuildContext context){
     final valid=_rosterVerified&&_current&&_roster?['day']==attendanceDay(DateTime.now());
     final visibleStudents=_students.where((p)=>classAttendanceMatchesSearch(p,_search)).toList();
-    return Scaffold(appBar:AppBar(title:Text('Class ${widget.classId} Attendance'),
+    return PopScope(
+      canPop:_allowPop,
+      onPopInvokedWithResult:(didPop,result){if(!didPop)unawaited(_leaveAfterDraftSave());},
+      child:Scaffold(appBar:AppBar(title:Text('Class ${widget.classId} Attendance'),
       actions:[IconButton(onPressed:_loading||_saving?null:_load,icon:const Icon(Icons.refresh),tooltip:'Refresh roster')]),
       body:_loading?const Center(child:CircularProgressIndicator()):
       SafeArea(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -190,6 +205,6 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
           onPressed:valid&&!_saving&&_students.isNotEmpty&&_marks.length==_students.length?_submit:null,
           icon:_saving?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.send),
           label:Text(_saving?'Saving…':'Submit Attendance (${_marks.length}/${_students.length})'))),
-      ])));
+      ]))));
   }
 }
