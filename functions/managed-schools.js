@@ -884,7 +884,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   if(!lease(m).allowed||e.status!=='trial'&&e.activated!==true)fail(403,'Unable to connect: school trial or licence has ended');
   // Windows presence is monitoring only. Signed school storage and current licence
   // authorize mobile access independently of the management PC's availability.
-  if(!b.request||typeof b.request!=='object'||JSON.stringify(b.request).length>(b.request.action==='mobile_dashboard'?220000:b.request.action==='mobile_class_submit'?96000:16000)||!['mobile_login','mobile_refresh','mobile_logout','mobile_heartbeat','mobile_dashboard','mobile_notice','mobile_attendance_list','mobile_leave_request','mobile_mark_attendance','mobile_attendance_status','mobile_class_roster','mobile_class_submit','mobile_class_attendance_status','mobile_asset','mobile_document','mobile_atomic_idcard','mobile_atomic_portrait','mobile_atomic_document','mobile_complaint','mobile_complaints'].includes(b.request.action))fail(400,'Invalid mobile operation');
+  if(!b.request||typeof b.request!=='object'||JSON.stringify(b.request).length>(b.request.action==='mobile_dashboard'?220000:b.request.action==='mobile_class_submit'?150000:16000)||!['mobile_login','mobile_refresh','mobile_logout','mobile_heartbeat','mobile_dashboard','mobile_notice','mobile_attendance_list','mobile_leave_request','mobile_mark_attendance','mobile_attendance_status','mobile_class_roster','mobile_class_submit','mobile_class_attendance_status','mobile_asset','mobile_document','mobile_atomic_idcard','mobile_atomic_portrait','mobile_atomic_document','mobile_complaint','mobile_complaints'].includes(b.request.action))fail(400,'Invalid mobile operation');
   if(b.request.action==='mobile_login'&&b.request.cardIssueId&&!cardReaderEnforced)fail(503,'Issued card readers are not enabled','CARD_READER_DISABLED');
   const cardContext=b.request.action==='mobile_login'?null:await readCard(b.schoolId,b.request);
   if(['mobile_atomic_idcard','mobile_atomic_portrait'].includes(b.request.action)){
@@ -1058,7 +1058,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
    const request=b.request,permit=verifyAttendanceIdentity(b.schoolId,request);
    if(permit.role!=='teacher'||!edgeEnabled(b.schoolId))fail(409,'Verified Cloudflare class attendance is unavailable','CLASS_ATTENDANCE_REVIEW');
    if(!/^(?:[1-9]|1[0-2])$/.test(request.classId)||!/^\d{4}-\d{2}-\d{2}$/.test(request.day)||
-      !Array.isArray(request.marks)||request.marks.length<1||request.marks.length>200)fail(400,'Invalid class attendance');
+      !Array.isArray(request.marks)||request.marks.length<1||request.marks.length>500)fail(400,'Invalid class attendance');
    const marks=request.marks.slice().sort((a,b)=>String(a?.[0])<String(b?.[0])?-1:String(a?.[0])>String(b?.[0])?1:0);
    if(marks.some(mark=>!Array.isArray(mark)||mark.length!==3||typeof mark[0]!=='string'||typeof mark[1]!=='string'||
      !['present','absent','leave'].includes(mark[2]))||new Set(marks.map(mark=>mark[0])).size!==marks.length)
@@ -1092,11 +1092,16 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
      !Array.isArray(a.marks)||hash(JSON.stringify(a.marks))!==submissionHash||!Number.isSafeInteger(a.approvedAt)||
      a.approvedAt>now()+120000||now()-a.approvedAt>120000)
     fail(409,'Class permission, roster, check-in, GPS or schedule needs school review','CLASS_ATTENDANCE_REVIEW');
+   // The signed admission is sufficient for the trusted delivery owner.
+   // Never retain raw QR, session or device credentials in a class payload.
+   const original=JSON.stringify({action:'mobile_class_commit',role:'teacher',
+     personId:permit.personId,documentId:permit.documentId,classAdmission:a,clientCapturedAt:a.capturedAt});
+   if(Buffer.byteLength(original)>175000)fail(413,'Class attendance exceeds verified payload size; original capture retained','CLASS_ATTENDANCE_REVIEW');
    const result=await edgeQueue(b.schoolId).enqueue({schoolId:b.schoolId,role:'teacher',personId:'class:'+a.classId,day:a.day,mode:'class',
-     classAdmission:{...a,rosterCount:marks.length},payload:protect(JSON.stringify({
-      action:'mobile_class_commit',role:'teacher',personId:permit.personId,documentId:permit.documentId,
-      sessionToken:request.sessionToken,linkToken:request.linkToken,deviceId:request.deviceId,cardIssueId:request.cardIssueId,
-      classAdmission:a,clientCapturedAt:a.capturedAt}),encryptionKey)});
+     classAdmission:{...a,rosterCount:marks.length},payload:protect(original,encryptionKey)});
+   // Discovery is independent of durable admission. Windows also performs
+   // bounded receipt lookup, so loss of a notification cannot lose a class.
+   void notifyChanged(b.schoolId,operationId,false).catch(()=>{});
    return {success:true,schoolId:b.schoolId,projectId:b.schoolId,syncProtocol:2,...result,cloudflareAccepted:true,driveState:'pending',...cardContext};
   }
   if(b.request.action==='mobile_mark_attendance'&&b.request.attendancePermit){
@@ -1890,6 +1895,42 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
    statusScope:'records_notices_delivery',observedAt:now(),
    notices,records:{pending:records.pending,needsAttention:records.needsAttention,
     ...(Number.isSafeInteger(records.due)&&records.due>=0?{due:records.due}:{})},delivery};
+ }
+ if(action==='managed/attendance/classPending'){
+  // Admin membership and device access were checked before this branch.
+  const day=b.day,classes=b.classes;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day||'')||day!==new Date(now()+19800000).toISOString().slice(0,10)||
+     !Array.isArray(classes)||classes.length<1||classes.length>4||
+     classes.some(c=>typeof c!=='string'||!/^(?:[1-9]|1[0-2])$/.test(c))||new Set(classes).size!==classes.length)
+    fail(400,'Invalid class receipt lookup');
+  if(!edgeEnabled(m.schoolId))return {success:true,schoolId:m.schoolId,day,classes,available:false,rows:[]};
+  const results=await Promise.all(classes.map(async cls=>{
+   const op=hash(JSON.stringify([m.schoolId,'teacher','class:'+cls,day,'class']));
+   // Read only the Cloudflare owner; no Firestore fallback or full collection scan.
+   const row=await cloudflareSync.attendanceStore(m.schoolId).get(op);
+   if(!row||row.state==='staging'||row.state==='completed'||row.attendancePayloadPurged===true)return [];
+   if(row.schoolId!==m.schoolId||row.operationId!==op||row.classId!==cls||row.day!==day||row.mode!=='class'||
+      !['pending','retry','processing','needsAttention'].includes(row.state))
+    fail(502,'Class receipt identity needs review');
+   const request=JSON.parse(unprotect(row.payload,encryptionKey)),a=request.classAdmission;
+   if(request.action!=='mobile_class_commit'||!a||a.schoolId!==m.schoolId||a.day!==day||a.operationId!==op||
+      a.classId!==cls||a.actorPersonId!==row.actorPersonId||a.actorDocumentId!==row.actorDocumentId||
+      a.submissionHash!==row.submissionHash||!Array.isArray(a.marks)||!Array.isArray(a.roster)||
+      a.marks.length!==row.rosterCount||a.roster.length!==row.rosterCount||
+      hash(JSON.stringify(a.marks))!==a.submissionHash||hash(JSON.stringify(a.roster.map(p=>[p.documentId,p.personId])))!==a.rosterHash)
+     fail(502,'Class original proof mismatch');
+   return a.roster.map((p,i)=>{
+    const mark=a.marks[i];
+    if(!Array.isArray(mark)||mark[0]!==p.documentId||mark[1]!==p.personId||!['present','absent','leave'].includes(mark[2]))
+      fail(502,'Class original roster mismatch');
+    return {schoolId:m.schoolId,role:'student',personId:p.personId,documentId:p.documentId,
+      name:p.name,studentClass:'Class '+cls,rollNo:p.rollNo,date:day,source:'CLASS_TEACHER',
+      attendanceStatus:mark[2],markedByPersonId:a.actorPersonId,markedByDocumentId:a.actorDocumentId,markedByName:a.actorName,
+      markedByKind:a.kind,markedAt:a.capturedAt,classOperationId:op,classSubmissionHash:a.submissionHash,
+      cloudflareState:row.state,cloudflareAcceptedAt:row.createdAt};
+   });
+  }));
+  return {success:true,schoolId:m.schoolId,day,classes,available:true,rows:results.flat()};
  }
  if(action==='managed/attendance/status'){
   if(!Array.isArray(b.operationIds)||b.operationIds.length>25||b.operationIds.some(id=>!/^[a-f0-9]{64}$/.test(id))||new Set(b.operationIds).size!==b.operationIds.length)fail(400,'Invalid attendance status batch');

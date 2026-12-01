@@ -29,7 +29,7 @@ function createAttendanceQueue({store,deliver,now=Date.now,batchSize=100,minBatc
      classAdmission.operationId!==operationId||classAdmission.schoolId!==schoolId||classAdmission.day!==day||
      !/^(?:[1-9]|1[0-2])$/.test(classAdmission.classId)||!/^[a-f0-9]{64}$/.test(classAdmission.submissionHash)||
      typeof classAdmission.actorPersonId!=='string'||typeof classAdmission.actorDocumentId!=='string'||
-     !Number.isInteger(classAdmission.rosterCount)||classAdmission.rosterCount<1||classAdmission.rosterCount>200))
+     !Number.isInteger(classAdmission.rosterCount)||classAdmission.rosterCount<1||classAdmission.rosterCount>500))
     throw Object.assign(Error('Invalid class attendance operation'),{status:400});
   const row={operationId,schoolId,day,mode,payload,state:'pending',attempts:0,createdAt:now(),nextAttemptAt:now(),
     ...(mode==='class'?{classId:classAdmission.classId,actorPersonId:classAdmission.actorPersonId,
@@ -100,7 +100,8 @@ function createAttendanceQueue({store,deliver,now=Date.now,batchSize=100,minBatc
     const finishes=await boundedResults(items,async item=>{
      const ack=duplicates.has(item.operationId)?null:receipts.get(item.operationId);
      const definitive=ack?.success===false&&ack.authoritative===true;
-     const state=ack?.success===true?'completed':definitive?'needsAttention':'retry';
+     const exactClass=item.mode!=='class'||ack?.verifiedCount===item.rosterCount&&ack?.submissionHash===item.submissionHash;
+     const state=ack?.success===true&&exactClass?'completed':definitive?'needsAttention':'retry';
      const progress=item.mode==='class'&&ack?.submissionHash===item.submissionHash&&
       Number.isSafeInteger(ack.verifiedCount)&&ack.verifiedCount>(item.verifiedCount||0)&&ack.verifiedCount<=item.rosterCount;
      const attempts=item.attempts+1;

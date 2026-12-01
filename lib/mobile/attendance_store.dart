@@ -73,8 +73,8 @@ class AttendanceStore {
       if (!RegExp(r'^(?:[1-9]|1[0-2])$').hasMatch(cls) ||
           gps['classId'] != cls || gps['day'] != day ||
           !RegExp(r'^[a-f0-9]{64}$').hasMatch(gps['rosterHash']?.toString() ?? '') ||
-          marks is! List || marks.isEmpty || marks.length > 200 ||
-          utf8.encode(jsonEncode(marks)).length > 75000) {
+          marks is! List || marks.isEmpty || marks.length > 500 ||
+          utf8.encode(jsonEncode(marks)).length > 130000) {
         throw StateError('Invalid class attendance capture.');
       }
     }

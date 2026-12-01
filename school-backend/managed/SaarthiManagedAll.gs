@@ -9372,7 +9372,7 @@ function VS_classRoster(session,cls,day){
  if(!assignment)return null;
  const roster=VS_query('students_directory').filter(p=>VS_activeAttendancePerson(p)&&VS_classNumber(p.class||p.studentClass)===cls)
   .map(p=>({documentId:p.id,personId:p.mobileStableId||p.id,name:String(p.name||p.studentName||p.id).slice(0,160),rollNo:String(p.rollNo||'').slice(0,40)}));
- if(roster.length>200||new Set(roster.map(p=>p.personId)).size!==roster.length||
+ if(roster.length>500||new Set(roster.map(p=>p.personId)).size!==roster.length||
     roster.some(p=>typeof p.documentId!=='string'||typeof p.personId!=='string'||!p.documentId||!p.personId||p.documentId.length>200||p.personId.length>200||p.documentId.indexOf('/')>=0||p.personId.indexOf('/')>=0))
   throw new Error('Class roster needs school review');
  roster.sort((a,b)=>a.documentId<b.documentId?-1:a.documentId>b.documentId?1:0);
@@ -9398,7 +9398,7 @@ function VS_classCaptureAllowed(session,b,day){
  return true;
 }
 function VS_classMarks(b,roster){
- if(!Array.isArray(b.marks)||b.marks.length!==roster.length||!roster.length||roster.length>200)return null;
+ if(!Array.isArray(b.marks)||b.marks.length!==roster.length||!roster.length||roster.length>500)return null;
  const byId=new Map();
  for(const mark of b.marks){
   if(!Array.isArray(mark)||mark.length!==3||typeof mark[0]!=='string'||typeof mark[1]!=='string'||['present','absent','leave'].indexOf(mark[2])<0||byId.has(mark[0]))return null;
@@ -9420,6 +9420,13 @@ function VS_classAdmission(session,b){
  if(!info||b.rosterHash!==info.rosterHash)return {classAdmissionDenied:true};
  const marks=VS_classMarks(b,info.roster);
  if(!marks)return {classAdmissionDenied:true};
+ // Reject conflicting prior records before any immutable class is admitted.
+ // Re-check each original row at delivery to fence concurrent changes.
+ const priorOp=VS_hash(JSON.stringify([school,'teacher','class:'+cls,day,'class']));
+ // Existing record identity is checked again on bounded delivery; do not
+ // scan all historical records at admission.
+ const manifestOwner=VS_get('school_settings','attendance_class_receipt_'+priorOp);
+ if(manifestOwner&&manifestOwner.actorPersonId!==session.personId)return {classAdmissionDenied:true};
  const operationId=VS_hash(JSON.stringify([school,'teacher','class:'+cls,day,'class']));
  // A committed legacy student scan must not silently become a class mark.
  const manifest=VS_get('school_settings','attendance_class_receipt_'+operationId);
@@ -9433,15 +9440,17 @@ function VS_classAdmission(session,b){
 // one durable queue operation; its existing attendance_records rows use
 // deterministic per-student operation IDs and the existing CAS/backup writer.
 // A durable progress receipt permits bounded retries after a partial batch.
-function VS_commitClassAttendance(session,b){
+function VS_commitClassAttendance(b){
  const a=b.classAdmission,op=b.operationId;
- if(!delivery||session.role!=='teacher'||!a||a.version!==1||a.schoolId!==school||
-    a.actorPersonId!==session.personId||a.actorDocumentId!==session.person.id||
+ if(!delivery||b.role!=='teacher'||!a||a.version!==1||a.schoolId!==school||
+    a.actorPersonId!==b.personId||a.actorDocumentId!==b.documentId||
+    typeof a.actorPersonId!=='string'||!a.actorPersonId||a.actorPersonId.length>200||a.actorPersonId.indexOf('/')>=0||
+    typeof a.actorDocumentId!=='string'||!a.actorDocumentId||a.actorDocumentId.length>200||a.actorDocumentId.indexOf('/')>=0||
     !/^(?:[1-9]|1[0-2])$/.test(a.classId||'')||!/^(\d{4})-(\d{2})-(\d{2})$/.test(a.day||'')||
     !['proxy','permanent'].includes(a.kind)||!Number.isSafeInteger(a.approvedAt)||
-    !Number.isSafeInteger(b.submittedAt)||a.approvedAt>b.submittedAt+120000||
+    !Number.isSafeInteger(b.submittedAt)||a.approvedAt>b.submittedAt+120000||b.submittedAt-a.approvedAt>120000||
     a.operationId!==op||op!==VS_hash(JSON.stringify([school,'teacher','class:'+a.classId,a.day,'class']))||
-    !Array.isArray(a.roster)||a.roster.length<1||a.roster.length>200||
+    !Array.isArray(a.roster)||a.roster.length<1||a.roster.length>500||
     VS_hash(JSON.stringify(a.roster.map(p=>[p.documentId,p.personId])))!==a.rosterHash)
   throw new Error('Class attendance identity needs school review');
  const marks=VS_classMarks({marks:a.marks},a.roster);
@@ -9516,6 +9525,14 @@ function VS_mobileAction(b){
   return {sessionToken:token,personId:stable,role:verified.role,expiresAt:expires,person:VS_safePerson(p),messaging:VS_messagingOptions(),schoolName:VS_mobileSchoolProfile().schoolName||'School'};
  }
  if(b.projectId && b.projectId!==VS_project())throw new Error('School identity mismatch');
+ // This branch is reachable only through the signed broker's durable
+ // delivery adapter. The original approval, not an expired mobile session,
+ // authorizes replay of the exact admitted class submission.
+ if(action==='mobile_class_commit'){
+  if(!delivery)throw new Error('Class attendance delivery authorization required');
+  VS_requireLicense();
+  return VS_commitClassAttendance(b);
+ }
  const session=VS_session(b);
  if(action!=='mobile_session_verify'&&action!=='mobile_logout')VS_requireLicense();
  if(action==='mobile_refresh'){VS_requireLicense();const expires=Date.now()+30*86400000;VS_set('mobile_sessions',VS_hash(b.sessionToken),Object.assign({},session.doc,{expiresAt:expires}));return {personId:session.personId,role:session.role,expiresAt:expires,attendancePolicy:VS_attendancePolicy(session)};}
@@ -9525,7 +9542,6 @@ function VS_mobileAction(b){
   return {classAttendance:info};
  }
  if(action==='mobile_class_validate')return VS_classAdmission(session,b);
- if(action==='mobile_class_commit')return VS_commitClassAttendance(session,b);
  if(action==='mobile_session_verify')return {personId:session.personId,role:session.role,expiresAt:session.doc.expiresAt};
  if(action==='mobile_logout'){VS_firestore('DELETE','mobile_sessions/'+VS_hash(b.sessionToken));return {loggedOut:true};}
  if(action==='mobile_heartbeat'){VS_touchPresence(session,b.version);return {allowed:true};}

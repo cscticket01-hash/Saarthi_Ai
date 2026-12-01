@@ -645,7 +645,7 @@ class SchoolSession {
       throw StateError('Class roster needs school review.');
     final rows = raw['roster'] as List;
     final seen = <String>{};
-    if (rows.length > 200 || rows.any((r) => r is! Map ||
+    if (rows.length > 500 || rows.any((r) => r is! Map ||
         r['documentId'] is! String || r['personId'] is! String ||
         (r['documentId'] as String).isEmpty || (r['personId'] as String).isEmpty ||
         !seen.add(r['documentId'] as String))) {
@@ -666,7 +666,7 @@ class SchoolSession {
         roster['day'] != day || attendanceDay(DateTime.fromMillisecondsSinceEpoch(capturedAt)) != day)
       throw StateError('Class permission or school date changed; school review required.');
     final raw=roster['roster'];
-    if(raw is! List || raw.isEmpty || raw.length>200 || marks.length!=raw.length)
+    if(raw is! List || raw.isEmpty || raw.length>500 || marks.length!=raw.length)
       throw StateError('Mark every student in the verified roster.');
     final expected=<String,String>{for(final r in raw.whereType<Map>())
       r['documentId'].toString():r['personId'].toString()};
