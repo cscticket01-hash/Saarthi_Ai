@@ -26,6 +26,9 @@ import '../lib/windows_local_settings.dart';
 import '../lib/windows_local_session.dart';
 import '../lib/windows_sync_engine.dart';
 import '../lib/windows_school_operations.dart';
+import '../lib/windows_attendance_report.dart';
+import 'package:archive/archive.dart';
+import 'dart:convert';
 import '../lib/promotion_session_policy.dart';
 
 void main() {
@@ -972,8 +975,93 @@ void main() {
       image.dispose();
     });
   });
+  test('attendance XLSX stores formula-like strings as text and preserves Unicode and IDs', () {
+    final bytes = attendanceXlsx([['Name','ID'],['বাংলা & <name>','=1+1'],['Hindi','0012']]);
+    final zip = ZipDecoder().decodeBytes(bytes);
+    final names = zip.files.map((f)=>f.name).toSet();
+    expect(names,containsAll(['[Content_Types].xml','xl/workbook.xml','xl/worksheets/sheet1.xml']));
+    final sheet = utf8.decode(zip.files.singleWhere((f)=>f.name=='xl/worksheets/sheet1.xml').content);
+    expect(sheet,contains('বাংলা &amp; &lt;name&gt;'));
+    expect(sheet,contains('=1+1'));
+    expect(sheet,contains('0012'));
+    expect(sheet,contains('t="inlineStr"'));
+    expect(sheet,isNot(contains('<f>')));
+  });
+  test('Attendance register uses exact IST dates and unique person-days', () {
+    final now = DateTime.utc(2026,11,29,19); // 30 Nov in India.
+    final day = DateTime(2026,11,30);
+    expect(attendanceReportIncludes('2026-11-30',day,'day',now),true);
+    expect(attendanceReportIncludes('2026-12-01',day,'year',now),false);
+    expect(attendanceReportIncludes('2026-02-30',day,'year',now),false);
+    expect(attendanceReportIncludes('2026-10-01',day,'month',now),false);
+    final rows = <Map<String,dynamic>>[
+      {'personId':'p','date':'2026-11-29','checkIn':1},
+      {'personId':'p','date':'2026-11-29','checkIn':2},
+      {'personId':'p','date':'2026-11-30','checkIn':3},
+      {'personId':'q','date':'2026-11-30','checkIn':0},
+    ];
+    expect(attendanceReportCount(rows,'checkIn',(v)=>v is num && v>0),2);
+    expect(attendanceCsvCell('=1+1'), '"\'=1+1"');
+    expect(attendanceCsvCell('a"b'), '"a""b"');
+  });
+
+  test('attendance summaries never double count conflicting or unverified person-days', () {
+    final rows=<Map<String,dynamic>>[
+      {'personId':'p','date':'2026-11-30','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'personId':'p','date':'2026-11-30','source':'CLASS_TEACHER','attendanceStatus':'absent'},
+      {'personId':'q','date':'2026-11-30','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'personId':'q','date':'2026-11-30','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'personId':'bad','date':'2026-02-30','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'personId':'pending','date':'2026-11-30','source':'CLASS_TEACHER','attendanceStatus':'present','_cloudflarePending':true},
+    ];
+    expect(attendanceStatusCount(rows,'present'),1);
+    expect(attendanceStatusCount(rows,'absent'),0);
+  });
+
+  // Widget tests use a fake clock, while the local store reads its runtime
+  // flags from real files even in RAM-only mode. Seed and mutate it in
+  // runAsync, and advance frames separately while waiting for visible evidence.
+  Future<void> pumpAttendanceUntil(WidgetTester tester, Finder target) async {
+    for (var i = 0; i < 200; i++) {
+      if (target.evaluate().isNotEmpty) return;
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await tester.pump(const Duration(milliseconds: 30));
+      final error = tester.takeException();
+      if (error != null) throw error;
+    }
+    expect(target, findsOneWidget, reason: 'Attendance UI did not reach the expected state');
+  }
+
+  testWidgets('Attendance overview refreshes committed mobile records and configured school closure', (tester) async {
+    tester.view.physicalSize = const Size(1500, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+    final day = schoolDateKey(now);
+    await tester.runAsync(() async {
+      await db.collection('school_settings').doc('calendar').set({'closedWeekdays': [now.weekday % 7]});
+    });
+    try {
+      await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
+      await pumpAttendanceUntil(tester, find.text('School closed'));
+      expect(find.text('School closed'), findsOneWidget);
+      await tester.runAsync(() => db.collection('attendance_records').doc('mobile-fixture').set({
+        'role': 'student', 'date': day, 'personId': 'fixture-1', 'name': 'Mobile Fixture',
+        'studentClass': 'VI', 'rollNo': '1', 'checkIn': 1, 'source': 'ANDROID_QR',
+      }));
+      // No manual refresh: the local commit notification must reload the view.
+      await pumpAttendanceUntil(tester, find.text('Mobile Fixture'));
+      expect(find.text('Mobile Fixture'), findsOneWidget);
+      expect(find.text('1 recorded check-ins • 0 recorded check-outs'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
   testWidgets('attendance Schedule belongs to the active school and cannot save across a profile switch', (tester) async {
-    tester.view.resetPhysicalSize();
     tester.view.physicalSize = const Size(1500, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -984,36 +1072,35 @@ void main() {
         'enabled': true, 'startMinute': 480, 'endMinute': 600,
       });
     });
-    await tester.runAsync(() async {
+    try {
       await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-    });
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Attendance options'));
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
+      await pumpAttendanceUntil(tester, find.text('0 recorded check-ins • 0 recorded check-outs'));
+      await tester.tap(find.byTooltip('Attendance options'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Schedule'));
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-    });
-    await tester.pumpAndSettle();
-    for (var i = 0; i < 20 && find.text('Student attendance schedule').evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump();
+      await pumpAttendanceUntil(tester, find.text('Student attendance schedule'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Student attendance schedule'), findsOneWidget);
+      expect(find.text('Opens at'), findsOneWidget);
+      expect(find.text('Locks at'), findsOneWidget);
+      final schoolB = '$schoolA-other';
+      await tester.runAsync(() => db.switchProfile(schoolB));
+      await tester.tap(find.text('Save schedule'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Student attendance schedule'), findsNothing);
+      await tester.runAsync(() async {
+        expect((await db.collection('school_settings').doc('attendance_schedule').get()).exists, false);
+        await db.switchProfile(schoolA);
+        expect((await db.collection('school_settings').doc('attendance_schedule').get()).data()?['startMinute'], 480);
+      });
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
       await tester.pump();
     }
-    await tester.pumpAndSettle();
-    expect(find.text('Student attendance schedule'), findsOneWidget);
-    expect(find.text('Opens at'), findsOneWidget);
-    expect(find.text('Locks at'), findsOneWidget);
-    final schoolB = '$schoolA-other';
-    await tester.runAsync(() => db.switchProfile(schoolB));
-    await tester.tap(find.text('Save schedule'));
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      expect((await db.collection('school_settings').doc('attendance_schedule').get()).exists, false);
-      await db.switchProfile(schoolA);
-      expect((await db.collection('school_settings').doc('attendance_schedule').get()).data()?['startMinute'], 480);
-    });
-    expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 30)));
 
 }

@@ -1,4 +1,15 @@
 import 'windows_support_history.dart';
+import 'cloud_transfer_status.dart';
+import 'windows_sync_engine.dart';
+import 'attendance_schedule.dart';
+import 'windows_class_teacher_assignment.dart';
+import 'windows_attendance_report.dart';
+import 'windows_staff_payroll.dart' show StaffPayroll;
+import 'windows_save_pdf.dart';
+import 'windows_receipt_print_dialog.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:flutter/services.dart' show rootBundle;
 import 'windows_firebase_sync.dart';
 import 'dart:io' show Platform;
 import 'dart:typed_data';
@@ -9,6 +20,7 @@ import 'windows_appearance.dart';
 import 'promotion_session_policy.dart';
 import 'windows_admin_security.dart';
 import 'windows_connect/central_school_cloud.dart';
+import 'windows_connect/managed_school_session.dart';
 import 'windows_ui_localization.dart';
 
 import 'dart:convert';
@@ -16,6 +28,7 @@ import 'dart:async';
 import 'windows_developer_notifications.dart';
 
 import 'package:flutter/material.dart' hide Text, InputDecoration;
+import 'package:crypto/crypto.dart';
 
 import 'windows_local_firestore.dart';
 import 'windows_local_auth.dart';
@@ -37,43 +50,207 @@ class SchoolAttendanceOverview extends StatefulWidget {
 
 class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   late final String _profileId;
-  DateTime _day = DateTime.now();
+  DateTime _day = DateTime.parse(attendanceDay(DateTime.now()));
   String _role = 'student';
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _records = [];
   Map<String, dynamic> _calendar = {};
+  List<int> _closedWeekdays = [0];
+  final _attendanceSubscriptions = <StreamSubscription<void>>[];
+  Timer? _attendanceReload, _classReceiptTimer;
+  List<Map<String,dynamic>> _pendingClassRecords = [];
+  String? _pendingClassDay, _pendingClassError;
+  bool _pendingClassLoading=false;
+  int _loadGeneration = 0;
+  bool _calendarSaving = false, _scheduleSaving = false, _weekSaving = false;
+  String _search = '';
+  String _period = 'day', _classFilter = '', _sectionFilter = '', _statusFilter = '', _personFilter = '';
+  int _pageIndex = 0;
+  static const _pageSize = 50;
+  bool _exporting = false, _studentLeaveSaving = false;
+  bool _studentLeaveReady = false;
+  bool _absenceSaving = false, _correctionSaving = false;
+  List<Map<String,dynamic>> _studentLeaveRequests = [];
+  Map<String,dynamic>? _syncStatus;
+  bool _syncStatusLoading = false;
+  String? _syncStatusError;
+  List<Map<String, dynamic>> _roster = [];
+  bool _rosterReady = false;
+  bool _leaveReady = false;
+  bool get _todayView => _period == 'day' && schoolDateKey(_day) == attendanceDay(DateTime.now());
+  bool get _sameProfile => FirebaseFirestore.instance.activeProfileId == _profileId;
+  bool get _schoolOpen => _calendar['isOpen'] is bool
+      ? _calendar['isOpen'] as bool
+      : !_closedWeekdays.contains(_day.weekday % 7);
   @override
   void initState() {
     super.initState();
-    _profileId = FirebaseFirestore.instance.activeProfileId;
+    final db = FirebaseFirestore.instance;
+    _profileId = db.activeProfileId;
+    for (final collection in ['attendance_records', 'school_calendar', 'school_settings', 'students_directory', 'teachers_directory']) {
+      _attendanceSubscriptions.add(db.watchCollectionChanges(collection).listen((_) {
+        if (!mounted || !_sameProfile) return;
+        _attendanceReload?.cancel();
+        _attendanceReload = Timer(const Duration(milliseconds: 60), () {
+          if (mounted && _sameProfile) unawaited(_load());
+        });
+      }));
+    }
     _load();
+    // This is a read-only, page-local receipt poll, not another sync engine.
+    // No full attendance history download and no new local outbound writes.
+    _classReceiptTimer=Timer.periodic(const Duration(seconds:20), (_){
+      if(mounted&&_sameProfile&&_role=='student'&&_todayView&&!_loading)unawaited(_refreshPendingClasses());
+    });
+  }
+
+  @override
+  void dispose() {
+    _classReceiptTimer?.cancel();
+    _attendanceReload?.cancel();
+    for (final subscription in _attendanceSubscriptions) {
+      unawaited(subscription.cancel());
+    }
+    super.dispose();
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final origin = FirebaseFirestore.instance.activeProfileId;
-    final day = _day, role = _role;
-    bool current() => mounted && origin == FirebaseFirestore.instance.activeProfileId && day == _day && role == _role;
+    if (!mounted || !_sameProfile) return;
+    final generation = ++_loadGeneration;
+    setState(() { _loading = true; _error = null; });
+    final day = _day, role = _role, period = _period;
+    final now = DateTime.now();
+    bool current() => mounted && _sameProfile && generation == _loadGeneration;
     try {
-      final records = await FirebaseFirestore.instance
-          .collection('attendance_records')
-          .get();
+      final db = FirebaseFirestore.instance;
+      final first = period == 'year' ? DateTime(day.year)
+          : period == 'month' ? DateTime(day.year,day.month) : day;
+      final next = period == 'year' ? DateTime(day.year+1)
+          : period == 'month' ? DateTime(day.year,day.month+1)
+          : DateTime(day.year,day.month,day.day+1);
+      final records = await db.readAttendanceRange(role,schoolDateKey(first),schoolDateKey(next));
+      if (!current()) return;
       final calendar = await FirebaseFirestore.instance
           .collection('school_calendar')
           .doc(schoolDateKey(day))
           .get();
+      if (!current()) return;
+      final config = await FirebaseFirestore.instance.collection('school_settings').doc('calendar').get();
+      final closed = config.data()?['closedWeekdays'] ?? [0];
+      if (closed is! List || closed.any((v) => v is! int || v < 0 || v > 6)) {
+        throw StateError('School calendar settings require review.');
+      }
+      if (!current()) return;
+      final roster = <Map<String, dynamic>>[];
+      var leaveReady = false;
+      var studentLeaveReady = false;
+      final studentLeaveRequests = <Map<String,dynamic>>[];
+      final todayView = period == 'day' && schoolDateKey(day) == attendanceDay(now);
+      if (todayView && (role == 'student' || role == 'teacher')) {
+        final directory = await db.collection(role == 'student' ? 'students_directory' : 'teachers_directory').get();
+        if (!current()) return;
+        for (final d in directory.docs) {
+          final p = d.data();
+          if (p['_syncDeleted'] == true || p['active'] == false || p['inactive'] == true) continue;
+          final stable = p['mobileStableId']?.toString().trim() ?? '';
+          roster.add({
+            'personId': stable.isEmpty ? d.id : stable, 'documentId': d.id,
+            'name': p['name'] ?? p['studentName'] ?? p['teacherName'] ?? d.id,
+            'studentClass': p['class'] ?? p['studentClass'],
+            'section': p['section'], 'rollNo': p['rollNo'],
+            'displayId': p['uid'] ?? p['studentUid'] ?? p['teacherId'] ?? d.id,
+            'date': schoolDateKey(day), 'role': role, '_localUnrecorded': true,
+          });
+        }
+      }
+      if (todayView && (role == 'office_staff' || role == 'other_staff')) {
+        final directory = await db.collection('school_settings').doc('staff_payroll_directory').get();
+        if (!current()) return;
+        final people = (directory.data()?['staff'] as List? ?? []).whereType<Map>()
+            .map((row) => Map<String,dynamic>.from(row));
+        for (final person in people) {
+          final office = person['role'] == 'Office staff';
+          final other = const ['Other staff','Driver','Guard','Support staff','Other'].contains(person['role']);
+          if (person['active'] == false || (role == 'office_staff' ? !office : !other)) continue;
+          final stable = person['mobileStableId']?.toString().trim() ?? '';
+          roster.add({
+            'personId': stable, 'documentId': person['id'],
+            'name': person['name'] ?? person['employeeId'] ?? person['id'],
+            'employeeId': person['employeeId'], 'designation': person['designation'],
+            'displayId': person['employeeId'] ?? person['id'],
+            'date': schoolDateKey(day), 'role': role, '_localUnrecorded': true,
+          });
+        }
+      }
+      if (role == 'student') {
+        // Index once rather than scanning every pupil for each leave request.
+        final rosterByPerson=<String,List<Map<String,dynamic>>>{};
+        for(final person in roster){
+          final id=attendanceReportIdentity(person);
+          if(id.isNotEmpty)(rosterByPerson[id]??=<Map<String,dynamic>>[]).add(person);
+        }
+        final leaveDocs = await db.collection('school_settings')
+            .where('requestType', isEqualTo: 'student_leave').get();
+        if (!current()) return;
+        for (final d in leaveDocs.docs) {
+          final row = d.data();
+          if (row['_syncDeleted'] == true || row['requestType'] != 'student_leave') continue;
+          final request = {...row, 'id':d.id};
+          studentLeaveRequests.add(request);
+          if (todayView && row['personId'] is String &&
+              row['startDate'] is String && row['endDate'] is String &&
+              row['startDate'].toString().compareTo(schoolDateKey(day)) <= 0 &&
+              row['endDate'].toString().compareTo(schoolDateKey(day)) >= 0) {
+            final person=rosterByPerson[row['personId']];
+            if(person!=null&&person.length==1){
+              if (row['status'] == 'approved') person.single['_approvedLeave'] = 'approved';
+              else if (row['status'] == 'pending') person.single['_leaveReview'] = true;
+            }
+          }
+        }
+        studentLeaveRequests.sort((a,b) =>
+          _timestampMillis(b['submittedAt']).compareTo(_timestampMillis(a['submittedAt'])));
+        studentLeaveReady = true;
+      }
+      if (todayView && role != 'student') {
+        final month = schoolDateKey(day).substring(0,7);
+        // Reuse the approved payroll decision history; never infer unpaid leave from missing scans.
+        final decisions = await db.collection('school_settings').where('month', isEqualTo: month).get();
+        if (!current()) return;
+        final byId = {for (final d in decisions.docs) d.id: d.data()};
+        for (final p in roster) {
+          final staffId = role == 'teacher' ? 'teacher:${p['documentId']}' : p['documentId'].toString();
+          final row = byId[StaffPayroll.leaveId(staffId,month)];
+          if (row == null) continue;
+          try {
+            if (row['staffId'] != staffId || row['month'] != month || row['events'] is! List || row['_syncDeleted'] == true) {
+              throw StateError('Leave identity needs review.');
+            }
+            final leave = StaffPayroll.effectiveLeave(month,row['events'] as List)[schoolDateKey(day)];
+            if (leave == 'paid' || leave == 'unpaid') p['_approvedLeave'] = leave;
+          } catch (_) { p['_leaveReview'] = true; }
+        }
+        leaveReady = true;
+      }
       if (current())
         setState(() {
-          _records = records.docs
-              .map((d) => {'id': d.id, ...d.data()})
-              .where(
-                (d) => d['date'] == schoolDateKey(day) && d['role'] == role,
+          _leaveReady = leaveReady;
+          _studentLeaveReady = studentLeaveReady;
+          _studentLeaveRequests = studentLeaveRequests;
+          _roster = roster;
+          _rosterReady = todayView;
+          _records = records.where(
+                (d) => attendanceReportIncludes(d['date'], day, period, now) &&
+                    d['role'] == role && d['_syncDeleted'] != true,
               )
               .toList();
           _calendar = calendar.data() ?? {};
+          _closedWeekdays = List<int>.from(closed);
+          _pageIndex = 0;
           _error = null;
         });
+      if(current()&&role=='student'&&todayView)unawaited(_refreshPendingClasses());
     } catch (e) {
       if (current()) setState(() => _error = '$e');
     } finally {
@@ -81,13 +258,605 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     }
   }
 
+  Future<void> _refreshPendingClasses() async {
+    if(_pendingClassLoading||!mounted||!_sameProfile||_role!='student'||!_todayView)return;
+    final db=FirebaseFirestore.instance,school=db.activeProfileIdentity['schoolSyncId']?.toString()??'';
+    if(!RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(school))return;
+    final day=schoolDateKey(_day),profile=_profileId;
+    bool current()=>mounted&&_sameProfile&&db.activeProfileId==profile&&
+      db.activeProfileIdentity['schoolSyncId']==school&&_role=='student'&&_todayView&&schoolDateKey(_day)==day;
+    final classes=_roster.map((r)=>_value(r,'studentClass'))
+      .where((c)=>RegExp(r'^Class (?:[1-9]|1[0-2])$').hasMatch(c)).map((c)=>c.substring(6)).toSet().toList();
+    if(classes.isEmpty)return;
+    _pendingClassLoading=true;
+    try{
+      final rows=<Map<String,dynamic>>[],seen=<String>{};
+      final completed=<String,String>{};
+      for(var start=0;start<classes.length;start+=4){
+        if(!current())return;
+        final chunk=classes.skip(start).take(4).toList();
+        final result=await ManagedSchoolSession.callForSchool(school,'managed/attendance/classPending',{
+          'day':day,'classes':chunk,
+        });
+        if(!current())return;
+        if(result['success']!=true||result['schoolId']!=school||result['day']!=day||
+          result['classes'] is! List||!(result['classes'] as List).every(chunk.contains)||
+          (result['classes'] as List).length!=chunk.length||result['rows'] is! List||
+          result['available'] is! bool)throw StateError('Class receipt response could not be verified.');
+        if(result['available']==true){
+          final receipts=result['receipts'];
+          if(receipts is! List||receipts.length!=chunk.length)throw StateError('Incomplete class receipt inventory.');
+          final receiptClasses=<String>{};
+          for(final receipt in receipts){
+            if(receipt is! Map||receipt['classId'] is! String||
+              !chunk.contains(receipt['classId'])||!receiptClasses.add(receipt['classId'] as String)||
+              !['notSubmitted','staging','pending','processing','retry','needsAttention','completed'].contains(receipt['state']))
+              throw StateError('Class receipt inventory mismatch.');
+            if(receipt['state']=='completed'){
+              final op=sha256.convert(utf8.encode(jsonEncode([school,'teacher','class:${receipt['classId']}',day,'class']))).toString();
+              if(receipt['operationId']!=op||!RegExp(r'^[a-f0-9]{64}$').hasMatch(receipt['submissionHash']?.toString()??''))
+                throw StateError('Class completion identity mismatch.');
+              completed[op]=receipt['submissionHash'] as String;
+            }
+          }
+        }else if(_pendingClassRecords.isNotEmpty){
+          throw StateError('Cloudflare class receipts unavailable.');
+        }
+        final values=result['rows'] as List;
+        if(values.length>chunk.length*500)throw StateError('Class receipt response exceeds its limit.');
+        for(final value in values){
+          if(value is! Map||value['schoolId']!=school||value['role']!='student'||value['date']!=day||
+            value['source']!='CLASS_TEACHER'||!['present','absent','leave'].contains(value['attendanceStatus'])||
+            !['pending','retry','processing','needsAttention'].contains(value['cloudflareState'])||
+            value['personId'] is! String||(value['personId'] as String).isEmpty||
+            value['documentId'] is! String||value['cloudflareAcceptedAt'] is! num)
+            throw StateError('Class receipt row could not be verified.');
+          final cls=value['studentClass']?.toString()??'';
+          if(!chunk.any((c)=>cls=='Class $c'))throw StateError('Foreign class receipt.');
+          final op=sha256.convert(utf8.encode(jsonEncode([school,'teacher','class:${cls.substring(6)}',day,'class']))).toString();
+          if(value['classOperationId']!=op||!RegExp(r'^[a-f0-9]{64}$').hasMatch(value['classSubmissionHash']?.toString()??'')||
+              !seen.add(value['personId'] as String))throw StateError('Duplicate or mismatched class receipt.');
+          rows.add({...Map<String,dynamic>.from(value),'_cloudflarePending':true});
+        }
+      }
+      if(!current())return;
+      // Preserve a previously verified view during the short handover from
+      // a purged Cloudflare payload to the local Drive-backed record.
+      if(_pendingClassDay==day){
+        final localIds=_records.map(attendanceReportIdentity).toSet();
+        for(final prior in _pendingClassRecords){
+          final op=prior['classOperationId']?.toString()??'',id=attendanceReportIdentity(prior);
+          if(completed[op]!=null&&completed[op]==prior['classSubmissionHash']&&
+            !localIds.contains(id)&&seen.add(id)){
+            rows.add({...prior,'cloudflareState':'completed'});
+          }
+        }
+      }
+      setState((){
+        _pendingClassDay=day;
+        _pendingClassRecords=rows;
+        _pendingClassError=null;
+      });
+    }catch(_){
+      if(current())setState(()=>_pendingClassError='Class receipt refresh unavailable. Local school records retained.');
+    }finally{_pendingClassLoading=false;}
+  }
+
+  Future<bool> _authorizeAttendanceSetting(String target) async {
+    if (!mounted || !_sameProfile) return false;
+    // Reuse the independent, school-bound Admin Password, not the App Lock.
+    final token = await requestWindowsAdminApproval(context,
+        scope: 'protected-settings', target: target);
+    if (token == null || !mounted || !_sameProfile) return false;
+    await WindowsAdminSecurity.consumeApproval(token: token,
+        scope: 'protected-settings', target: target);
+    return mounted && _sameProfile;
+  }
+
+  Future<void> _showAttendanceAuditHistory(Map<String,dynamic> row) async {
+    final events=(row['auditHistory'] as List? ?? []).whereType<Map>()
+        .map((v)=>Map<String,dynamic>.from(v)).toList();
+    if(!mounted)return;
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text('Attendance audit • ${row['name'] ?? 'Person'}'),
+      content:SizedBox(width:520,child:events.isEmpty
+        ? const Text('No correction or verification events are recorded.')
+        : SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+            for(final event in events.reversed)
+              ListTile(dense:true,title:Text(event['action']?.toString() ?? 'Updated'),
+                subtitle:Text([
+                  if((event['by']??'').toString().isNotEmpty) 'By: ${event['by']}',
+                  if((event['reason']??'').toString().isNotEmpty) 'Reason: ${event['reason']}',
+                  if(event['previousStatus']!=null) 'Previous: ${event['previousStatus']}',
+                  if(event['status']!=null) 'Status: ${event['status']}',
+                ].join(' • ')),
+                trailing:Text(event['at'] is num ? _time(event['at']) : '—')),
+          ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))],
+    ));
+  }
+
+  Future<void> _showMobileOperationStatus(Map<String,dynamic> row) async {
+    final school=FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']?.toString()??'';
+    if (!_sameProfile || !RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(school)) return;
+    final ids=<String,String>{};
+    final classOperation=row['classOperationId']?.toString()??'';
+    if(RegExp(r'^[a-f0-9]{64}$').hasMatch(classOperation))ids['class']=classOperation;
+    for(final mode in ['entry','exit']){
+      final id=row['${mode}OperationId']?.toString()??'';
+      if(RegExp(r'^[a-f0-9]{64}$').hasMatch(id))ids[mode]=id;
+    }
+    if(ids.isEmpty){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No exact mobile operation receipt is linked to this record.')));
+      return;
+    }
+    try{
+      final result=await ManagedSchoolSession.callForSchool(school,'managed/attendance/status',{'operationIds':ids.values.toSet().toList()});
+      if(!mounted||!_sameProfile||FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']!=school)return;
+      if(result['schoolId']!=school||result['operations'] is! List)throw StateError('Unverified attendance response.');
+      final operations=(result['operations'] as List).whereType<Map>().toList();
+      final labels=<String>[];
+      for(final entry in ids.entries){
+        final matches=operations.where((r)=>r['operationId']==entry.value).toList();
+        if(matches.length!=1)throw StateError('Unverified operation receipt.');
+        final r=matches.single,state=r['state']?.toString()??'unknown';
+        final ack=r['source']=='cloudflare'&&r['cloudflareAcceptedAt'] is num?'Cloudflare accepted':r['source']=='firebase'?'Legacy server queue':'Cloudflare receipt unavailable';
+        final drive=r['driveProofVerified']==true?'Verified Drive receipt':state=='completed'?'School storage ACK; separate Drive proof unavailable':'Drive completion not verified';
+        labels.add('${entry.key=='class'?'Class submission':entry.key=='entry'?'Check-in':'Check-out'}: $state\n$ack\n$drive');
+      }
+      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Mobile operation sync status'),content:SingleChildScrollView(child:Text(labels.join('\n\n'))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
+    }catch(e){
+      if(mounted&&_sameProfile)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Operation status unavailable: $e')));
+    }
+  }
+
+  Future<void> _refreshSyncStatus() async {
+    if(_syncStatusLoading||!_sameProfile)return;
+    final profile=_profileId;
+    final school=FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']?.toString()??'';
+    setState(() {
+      _syncStatusLoading=true;
+      _syncStatus=null;
+      _syncStatusError=null;
+    });
+    try{
+      final engine=WindowsSyncEngine.instance;
+      final transfer=await engine.refreshTransferStatus();
+      await engine.refreshDetails();
+      if(!mounted||!_sameProfile||FirebaseFirestore.instance.activeProfileId!=profile)return;
+      final scoped=school.isNotEmpty&&engine.activeProfileId==profile&&engine.activeSchoolSyncId==school;
+      final local=scoped?Map<String,dynamic>.from(engine.details.value):<String,dynamic>{};
+      setState((){
+        _syncStatus={
+          if(transfer!=null)...transfer,
+          'scopeVerified':scoped,'statusSchoolId':school,'statusProfileId':profile,
+          'lastCloudAckMillis':local['lastCloudAckMillis']??0,
+          'cloudflareOwnedPendingDrive':local['cloudflareOwnedPendingDrive'],
+          'driveSaveHistory':transfer?['driveSaveHistory']??const [],
+        };
+        _syncStatusError=null;
+      });
+    }catch(e){
+      if(mounted&&_sameProfile)setState(()=>_syncStatusError=e.toString().replaceFirst('Bad state: ',''));
+    }finally{
+      if(mounted)setState(()=>_syncStatusLoading=false);
+    }
+  }
+
+  Future<void> _reviewHalfDay(Map<String,dynamic> row,String decision) async {
+    if(_correctionSaving||!_sameProfile||!['approved','rejected'].contains(decision)||
+        row['shortScanInterval']!=true)return;
+    final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
+    if(personId.isEmpty||date.isEmpty)return;
+    setState(()=>_correctionSaving=true);
+    final note=TextEditingController();
+    try{
+      final id=sha256.convert(utf8.encode('$role/$personId/$date')).toString();
+      final ref=FirebaseFirestore.instance.collection('attendance_records').doc(id);
+      final before=(await ref.get()).data();
+      if(before==null||before['personId']!=personId||before['role']!=role||
+          before['date']!=date||before['shortScanInterval']!=true||before['halfDayVerified']==true)
+        throw StateError('Half-day record changed. Refresh and review again.');
+      final saved=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(decision=='approved'?'Approve half-day':'Reject half-day'),
+        content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text('${row['name'] ?? 'Person'} • $date'),
+          const Text('A short scan interval is only a review flag. It does not automatically reduce attendance or salary.'),
+          TextField(controller:note,minLines:2,maxLines:4,maxLength:250,
+            decoration:const InputDecoration(labelText:'Review reason (required)')),
+        ]),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(decision=='approved'?'Approve half-day':'Reject half-day')),
+        ],
+      ));
+      if(saved!=true||!mounted||!_sameProfile)return;
+      final reason=note.text.trim();if(reason.length<3||reason.length>250)throw StateError('Enter a review reason.');
+      if(!await _authorizeAttendanceSetting('attendance_records/$id'))return;
+      if(!_sameProfile)return;
+      final email=FirebaseAuth.instance.currentUser?.email??'Admin';
+      final history=(before['auditHistory'] as List? ?? []).whereType<Map>()
+          .map((v)=>Map<String,dynamic>.from(v)).toList();
+      if(history.length>=1000)throw StateError('Audit history limit reached; archive the record before another review.');
+      history.add({'action':decision=='approved'?'half_day_approved':'half_day_rejected',
+        'previousStatus':'half_day_review','status':decision,'reason':reason,
+        'by':email,'at':DateTime.now().millisecondsSinceEpoch});
+      final batch=FirebaseFirestore.instance.batch();
+      batch.requireUnchanged(ref,before);
+      batch.set(ref,{
+        'halfDayVerified':true,'halfDayDecision':decision,'halfDayReason':reason,
+        'halfDayReviewedBy':email,'halfDayReviewedAt':FieldValue.serverTimestamp(),
+        'auditHistory':history,'updatedAt':FieldValue.serverTimestamp(),
+      },const SetOptions(merge:true));
+      await batch.commit();
+      if(!mounted||!_sameProfile)return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Half-day $decision.')));
+      await _load();
+      await WindowsConnectionCenter.refreshProfileAndSync();
+    }catch(e){
+      if(mounted&&_sameProfile)ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text('Half-day review failed: ${e.toString().replaceFirst('Bad state: ', '')}')));
+    }finally{
+      note.dispose();
+      if(mounted)setState(()=>_correctionSaving=false);
+    }
+  }
+
+  Future<void> _correctAttendance(Map<String,dynamic> row) async {
+    if(_correctionSaving||!_sameProfile||row['_localUnrecorded']==true)return;
+    if(row['source']=='CLASS_TEACHER'){
+      await _correctClassAttendance(row);
+      return;
+    }
+    final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
+    if(personId.isEmpty||date.isEmpty) return;
+    final day=DateTime.tryParse(date);if(day==null) return;
+    final oldEntry=_timestampMillis(row['entryCapturedAt']??row['checkIn']);
+    final oldExit=_timestampMillis(row['exitCapturedAt']??row['checkOut']);
+    TimeOfDay? entry=oldEntry>0?TimeOfDay.fromDateTime(attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(oldEntry))):null;
+    TimeOfDay? exit=oldExit>0?TimeOfDay.fromDateTime(attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(oldExit))):null;
+    final reason=TextEditingController();
+    setState(()=>_correctionSaving=true);
+    try{
+      final saved=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+        title:const Text('Correct attendance record'),
+        content:SizedBox(width:420,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Text('${row['name'] ?? 'Person'} • $date • $role'),
+          ListTile(title:const Text('Check-in'),subtitle:Text(entry?.format(ctx)??'Not recorded'),
+            trailing:const Icon(Icons.access_time),onTap:()async{final v=await showTimePicker(context:ctx,initialTime:entry??const TimeOfDay(hour:9,minute:0));if(v!=null&&ctx.mounted)update(()=>entry=v);}),
+          ListTile(title:const Text('Check-out'),subtitle:Text(exit?.format(ctx)??'Not recorded'),
+            trailing:const Icon(Icons.access_time),onTap:()async{final v=await showTimePicker(context:ctx,initialTime:exit??const TimeOfDay(hour:15,minute:0));if(v!=null&&ctx.mounted)update(()=>exit=v);}),
+          TextField(controller:reason,minLines:2,maxLines:4,maxLength:250,
+            decoration:const InputDecoration(labelText:'Correction reason (required)')),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save correction')),
+        ],
+      )));
+      if(saved!=true||!mounted||!_sameProfile)return;
+      final note=reason.text.trim();
+      if(entry==null||note.length<3||note.length>250)throw StateError('Check-in and a reason are required.');
+      int millis(TimeOfDay t)=>DateTime.utc(day.year,day.month,day.day,t.hour,t.minute)
+          .subtract(const Duration(hours:5,minutes:30)).millisecondsSinceEpoch;
+      final entryMs=millis(entry!),exitMs=exit==null?0:millis(exit!);
+      if(exitMs>0&&(exitMs<entryMs||exitMs-entryMs>=const Duration(days:1).inMilliseconds))
+        throw StateError('Check-out must be after check-in on the same school day.');
+      final id=sha256.convert(utf8.encode('$role/$personId/$date')).toString();
+      final ref=FirebaseFirestore.instance.collection('attendance_records').doc(id);
+      final before=(await ref.get()).data();
+      if(before==null||before['schoolId']!=FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']||
+          before['personId']!=personId||before['role']!=role||before['date']!=date)
+        throw StateError('Attendance owner changed. Refresh and review again.');
+      if(!await _authorizeAttendanceSetting('attendance_records/$id'))return;
+      if(!_sameProfile)return;
+      final email=FirebaseAuth.instance.currentUser?.email??'Admin';
+      final history=(before['auditHistory'] as List? ?? []).whereType<Map>()
+          .map((v)=>Map<String,dynamic>.from(v)).toList();
+      if(history.length>=1000)throw StateError('Audit history limit reached; archive the record before another correction.');
+      history.add({'action':'corrected','previousStatus':before['status']??(before['verifiedAbsent']==true?'verified_absent':'present'),
+        'status':exitMs>0?'checked_out':'checked_in','by':email,'at':DateTime.now().millisecondsSinceEpoch,
+        'reason':note,'previous':{'entryCapturedAt':oldEntry,'exitCapturedAt':oldExit,'verifiedAbsent':before['verifiedAbsent']==true,'halfDayVerified':before['halfDayVerified']==true,'halfDayDecision':before['halfDayDecision']},
+        'corrected':{'entryCapturedAt':entryMs,'exitCapturedAt':exitMs}});
+      final policy=before['classificationPolicy'] is Map?Map<String,dynamic>.from(before['classificationPolicy'] as Map):<String,dynamic>{};
+      final localEntry=DateTime.fromMillisecondsSinceEpoch(entryMs+19800000,isUtc:true);
+      final minute=localEntry.hour*60+localEntry.minute;
+      final short=exitMs>0&&policy['minimumFullDayMinutes'] is int&&
+          exitMs-entryMs<(policy['minimumFullDayMinutes'] as int)*60000;
+      final late=policy['lateMinute'] is int&&minute>=(policy['lateMinute'] as int);
+      final batch=FirebaseFirestore.instance.batch();
+      batch.requireUnchanged(ref,before);
+      batch.set(ref,{
+        'entryCapturedAt':entryMs,'exitCapturedAt':exitMs>0?exitMs:null,
+        'checkIn':entryMs,'checkOut':exitMs>0?exitMs:null,
+        'verifiedAbsent':false,'halfDayVerified':false,'halfDayDecision':null,'halfDayReason':null,'halfDayReviewedBy':null,'halfDayReviewedAt':null,'status':exitMs>0?'checked_out':'checked_in',
+        'lateArrival':late,'shortScanInterval':short,
+        'lastCorrectionReason':note,'lastCorrectedBy':email,
+        'lastCorrectedAt':FieldValue.serverTimestamp(),'auditHistory':history,
+        'updatedAt':FieldValue.serverTimestamp(),
+      },const SetOptions(merge:true));
+      await batch.commit();
+      if(!mounted||!_sameProfile)return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Attendance corrected. Full audit history retained.')));
+      await _load();
+      await WindowsConnectionCenter.refreshProfileAndSync();
+    }catch(e){
+      if(mounted&&_sameProfile)ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text('Attendance correction failed: ${e.toString().replaceFirst('Bad state: ', '')}')));
+    }finally{
+      reason.dispose();
+      if(mounted)setState(()=>_correctionSaving=false);
+    }
+  }
+
+  Future<void> _correctClassAttendance(Map<String,dynamic> row) async {
+    final db=FirebaseFirestore.instance,school=db.activeProfileIdentity['schoolSyncId']?.toString()??'';
+    final person=attendanceReportIdentity(row),date=_value(row,'date'),op=_value(row,'classOperationId');
+    if(!_sameProfile||!RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(school)||
+       !RegExp(r'^[a-f0-9]{64}$').hasMatch(op)||person.isEmpty||date.isEmpty)return;
+    final reason=TextEditingController();
+    setState(()=>_correctionSaving=true);
+    try{
+      final result=await ManagedSchoolSession.callForSchool(school,'managed/attendance/status',{'operationIds':[op]});
+      if(!mounted||!_sameProfile||db.activeProfileIdentity['schoolSyncId']!=school)return;
+      final operations=result['operations'];
+      if(result['schoolId']!=school||operations is! List||operations.length!=1||operations.single is! Map||
+         operations.single['operationId']!=op||operations.single['state']!='completed'||operations.single['driveProofVerified']!=true)
+        throw StateError('Wait for the verified original class receipt before correcting it.');
+      final id=sha256.convert(utf8.encode('student/$person/$date')).toString(),ref=db.collection('attendance_records').doc(id);
+      final before=(await ref.get()).data();
+      if(!mounted||!_sameProfile)return;
+      if(before==null||before['schoolId']!=school||before['personId']!=person||before['date']!=date||
+         before['classOperationId']!=op||before['source']!='CLASS_TEACHER')throw StateError('Attendance identity changed.');
+      var status=before['attendanceStatus']?.toString()??'';
+      if(!['present','absent','leave'].contains(status))throw StateError('Original status needs review.');
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
+        title:const Text('Correct class attendance'),
+        content:SizedBox(width:400,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Text('${row['name']} • $date'),
+          DropdownButtonFormField<String>(value:status,items:const [
+            DropdownMenuItem(value:'present',child:Text('Present')),
+            DropdownMenuItem(value:'absent',child:Text('Absent')),
+            DropdownMenuItem(value:'leave',child:Text('Leave')),
+          ],onChanged:(v){if(v!=null)update(()=>status=v);}),
+          TextField(controller:reason,maxLength:250,minLines:2,maxLines:4,decoration:const InputDecoration(labelText:'Correction reason')),
+        ])),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save correction'))],
+      )));
+      if(confirmed!=true||!mounted||!_sameProfile||status==before['attendanceStatus'])return;
+      final note=reason.text.trim();
+      if(note.length<3||note.length>250)throw StateError('Enter a correction reason.');
+      if(!await _authorizeAttendanceSetting('attendance_records/$id')||!mounted||!_sameProfile)return;
+      final history=(before['auditHistory'] as List? ?? []).whereType<Map>().map((v)=>Map<String,dynamic>.from(v)).toList();
+      if(history.length>=1000)throw StateError('Audit history limit reached.');
+      history.add({'action':'class_status_corrected','previousStatus':before['attendanceStatus'],'status':status,
+        'reason':note,'by':FirebaseAuth.instance.currentUser?.email??'Admin','at':DateTime.now().millisecondsSinceEpoch});
+      final batch=db.batch();batch.requireUnchanged(ref,before);
+      batch.set(ref,{'attendanceStatus':status,'verifiedAbsent':status=='absent','auditHistory':history,
+        'lastCorrectionReason':note,'updatedAt':FieldValue.serverTimestamp()},const SetOptions(merge:true));
+      await batch.commit();
+      if(!mounted||!_sameProfile)return;
+      await _load();
+      await WindowsConnectionCenter.refreshProfileAndSync();
+    }catch(e){if(mounted&&_sameProfile)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Correction needs review: $e')));}
+    finally{reason.dispose();if(mounted)setState(()=>_correctionSaving=false);}
+  }
+
+  Future<void> _markVerifiedAbsent(Map<String,dynamic> row) async {
+    if (_role=='student') return;
+    if (_absenceSaving || !_sameProfile || !_todayView || !_schoolOpen || row['_localUnrecorded']!=true) return;
+    final reasonController=TextEditingController();
+    var busy=false;
+    try{
+      final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
+      if(personId.isEmpty||date!=attendanceDay(DateTime.now()))
+        throw StateError('Select today’s school day and verify the person identity.');
+      if(row['_approvedLeave']!=null||row['_leaveReview']==true)
+        throw StateError('Resolve the leave request before recording absence.');
+      if((role=='office_staff'||role=='other_staff')&&
+          !RegExp(r'^p-[a-f0-9]{32,64}$').hasMatch(personId))
+        throw StateError('Issue the staff mobile attendance QR before verifying absence.');
+      if(date==attendanceDay(DateTime.now())){
+        final setting=role=='student'?'attendance_schedule':role=='teacher'?'teacher_attendance_schedule':
+            role=='office_staff'?'office_staff_attendance_schedule':'other_staff_attendance_schedule';
+        final policy=(await FirebaseFirestore.instance.collection('school_settings').doc(setting).get()).data();
+        if(policy?['enabled']!=true||policy?['endMinute'] is! int)
+          throw StateError('Today’s absence can only be verified after a configured attendance window closes.');
+        final india=attendanceIndiaTime(DateTime.now()),minute=india.hour*60+india.minute;
+        if(minute<(policy!['endMinute'] as int))
+          throw StateError('Attendance window is still open. Verify absence after it closes.');
+      }
+      setState(()=>_absenceSaving=true);busy=true;
+      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Verify absence'),
+        content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text('${row['name'] ?? 'School member'} • $date'),
+          const Text('This is a manual, admin-verified decision. Missing scans alone never mark a person absent.'),
+          TextField(controller:reasonController,minLines:2,maxLines:4,maxLength:250,
+            decoration:const InputDecoration(labelText:'Verification reason (required)')),
+        ]),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm absent')),
+        ],
+      ));
+      if(confirmed!=true||!mounted||!_sameProfile)return;
+      final reason=reasonController.text.trim();
+      if(reason.length<3||reason.length>250)throw StateError('Enter a verification reason.');
+      final id=sha256.convert(utf8.encode('$role/$personId/$date')).toString();
+      final ref=FirebaseFirestore.instance.collection('attendance_records').doc(id);
+      final before=(await ref.get()).data();
+      if(before!=null&&(_timestampMillis(before['checkIn'])>0||_timestampMillis(before['checkOut'])>0))
+        throw StateError('Attendance is already recorded. Use correction history instead.');
+      if(before?['verifiedAbsent']==true)throw StateError('This absence is already verified.');
+      if(!await _authorizeAttendanceSetting('attendance_records/$id'))return;
+      if(!_sameProfile)return;
+      final email=FirebaseAuth.instance.currentUser?.email??'Admin';
+      final at=DateTime.now().millisecondsSinceEpoch;
+      final history=(before?['auditHistory'] as List? ?? []).whereType<Map>()
+          .map((v)=>Map<String,dynamic>.from(v)).toList();
+      if(history.length>=1000)throw StateError('Audit history limit reached; archive the record before another change.');
+      history.add({'action':'verified_absent','previousStatus':before?['status']??'unmarked',
+        'status':'verified_absent','reason':reason,'by':email,'at':at});
+      final batch=FirebaseFirestore.instance.batch();
+      batch.requireUnchanged(ref,before);
+      batch.set(ref,{
+        'schoolId':FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'],
+        'role':role,'ownerRole':role,'personId':personId,
+        'documentId':row['documentId'],'name':row['name']??'',
+        'studentClass':row['studentClass']??'','section':row['section']??'',
+        'rollNo':row['rollNo']??'','employeeId':row['employeeId']??'',
+        'designation':row['designation']??'','date':date,
+        'status':'verified_absent','verifiedAbsent':true,'lateArrival':false,'shortScanInterval':false,'halfDayVerified':false,'halfDayDecision':null,'absenceReason':reason,
+        'verifiedBy':email,'verifiedAt':FieldValue.serverTimestamp(),
+        'source':'WINDOWS_ADMIN_VERIFIED_ABSENT','auditHistory':history,
+        'updatedAt':FieldValue.serverTimestamp(),
+      },const SetOptions(merge:true));
+      await batch.commit();
+      if(!mounted||!_sameProfile)return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Absence verified. School sync pending.')));
+      await _load();
+      await WindowsConnectionCenter.refreshProfileAndSync();
+    }catch(e){
+      if(mounted&&_sameProfile)ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text('Absence verification failed: ${e.toString().replaceFirst('Bad state: ', '')}')));
+    }finally{
+      reasonController.dispose();
+      if(busy&&mounted)setState(()=>_absenceSaving=false);
+    }
+  }
+
+  Future<void> _reviewStudentLeave(Map<String,dynamic> request,String decision) async {
+    if (_studentLeaveSaving || !_sameProfile || !['approved','rejected'].contains(decision)) return;
+    final profile=_profileId,id=request['id']?.toString() ?? '';
+    if (id.isEmpty || !id.startsWith('student_leave_')) return;
+    setState(()=>_studentLeaveSaving=true);
+    final note=TextEditingController();
+    try {
+      final ref=FirebaseFirestore.instance.collection('school_settings').doc(id);
+      final before=(await ref.get()).data();
+      if (!mounted || !_sameProfile || FirebaseFirestore.instance.activeProfileId!=profile) return;
+      if (before==null || before['requestType']!='student_leave' ||
+          before['personId']!=request['personId'] || before['status']!='pending' ||
+          before['role']!='student' || before['startDate'] is! String || before['endDate'] is! String)
+        throw StateError('Leave request changed. Refresh and review again.');
+      final student=await FirebaseFirestore.instance.collection('students_directory').doc(before['documentId']?.toString() ?? '').get();
+      if(!student.exists || student.data()?['active']==false ||
+          (student.data()?['mobileStableId']!=null && student.data()?['mobileStableId']!=before['personId']))
+        throw StateError('Student identity is no longer active. Review the request manually.');
+      final saved=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(decision=='approved'?'Approve student leave':'Reject student leave'),
+        content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Text('${before['studentName'] ?? 'Student'} • ${before['startDate']} to ${before['endDate']}'),
+          TextField(controller:note,maxLength:250,minLines:2,maxLines:3,
+            decoration:InputDecoration(labelText:decision=='rejected'?'Reason (required)':'Review note (optional)')),
+        ]),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(decision=='approved'?'Approve':'Reject')),
+        ],
+      ));
+      if (saved!=true || !mounted || !_sameProfile) return;
+      final reason=note.text.trim();
+      if(decision=='rejected'&&reason.length<3)throw StateError('Enter a rejection reason.');
+      if(reason.length>250)throw StateError('Review note is too long.');
+      if(!await _authorizeAttendanceSetting('school_settings/$id'))return;
+      if(!_sameProfile || FirebaseFirestore.instance.activeProfileId!=profile) return;
+      final history=(before['auditHistory'] as List? ?? []).whereType<Map>()
+          .map((v)=>Map<String,dynamic>.from(v)).toList();
+      if(history.length>=1000)throw StateError('Audit history limit reached; archive the request before another review.');
+      history.add({'action':decision,'previousStatus':'pending','status':decision,
+        'by':FirebaseAuth.instance.currentUser?.email ?? 'Admin',
+        'at':DateTime.now().millisecondsSinceEpoch,'reason':reason});
+      final batch=FirebaseFirestore.instance.batch();
+      batch.requireUnchanged(ref,before);
+      batch.set(ref,{
+        'status':decision,'reviewReason':reason,
+        'reviewedBy':FirebaseAuth.instance.currentUser?.email ?? 'Admin',
+        'reviewedAt':FieldValue.serverTimestamp(),'updatedAt':FieldValue.serverTimestamp(),
+        'auditHistory':history,
+      },const SetOptions(merge:true));
+      await batch.commit();
+      if(!mounted || !_sameProfile)return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Student leave request $decision. School sync pending.')));
+      await _load();
+      await WindowsConnectionCenter.refreshProfileAndSync();
+    } catch(e) {
+      if(mounted && _sameProfile)ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text('Leave review failed: ${e.toString().replaceFirst('Bad state: ', '')}')));
+    } finally {
+      note.dispose();
+      if(mounted)setState(()=>_studentLeaveSaving=false);
+    }
+  }
+
+  Future<void> _editWeeklyHolidays() async {
+    if (!_sameProfile || _weekSaving || _loading || _error != null) return;
+    setState(() => _weekSaving = true);
+    try {
+      final db = FirebaseFirestore.instance;
+      final ref = db.collection('school_settings').doc('calendar');
+      final before = (await ref.get()).data();
+      if (!mounted || !_sameProfile) return;
+      final original = before?['closedWeekdays'] ?? [0];
+      if (original is! List || original.any((v) => v is! int || v < 0 || v > 6)) {
+        throw StateError('Invalid existing calendar; review required.');
+      }
+      final selected = Set<int>.from(original);
+      const labels = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      final saved = await showDialog<bool>(context: context, builder: (ctx) =>
+        StatefulBuilder(builder: (ctx, update) => AlertDialog(
+          title: const Text('Weekly school holidays'),
+          content: SizedBox(width: 360, child: SingleChildScrollView(child: Column(
+            mainAxisSize: MainAxisSize.min, children: [
+              const Text('These are default closures. Explicit dates override them. Changes also affect calendar-based historical estimates.'),
+              for (var i = 0; i < 7; i++) CheckboxListTile(
+                title: Text(labels[i]), value: selected.contains(i),
+                onChanged: (v) => update(() { if (v == true) { selected.add(i); } else { selected.remove(i); } }),
+              ),
+            ]))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save weekly holidays')),
+          ],
+        )));
+      if (saved != true || !mounted || !_sameProfile) return;
+      if (!await _authorizeAttendanceSetting('school_settings/calendar')) return;
+      final days = selected.toList()..sort();
+      final batch = db.batch();
+      batch.requireUnchanged(ref, before);
+      batch.set(ref, {'closedWeekdays': days,
+        'previousClosedWeekdays': List<int>.from(original),
+        'updatedAt': FieldValue.serverTimestamp(),
+        'updatedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin'}, const SetOptions(merge: true));
+      await batch.commit();
+      if (!mounted || !_sameProfile) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Weekly holidays saved locally. School sync pending.')));
+      await _load();
+      if (_sameProfile) await WindowsConnectionCenter.refreshProfileAndSync();
+    } catch (e) {
+      if (mounted && _sameProfile) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Weekly holiday save needs attention: $e')));
+    } finally {
+      if (mounted) setState(() => _weekSaving = false);
+    }
+  }
+
   Future<void> _editSchedule() async {
     final profile = _profileId;
     bool sameSchool() => FirebaseFirestore.instance.activeProfileId == profile;
-    if (!sameSchool()) return;
+    if (!sameSchool() || _scheduleSaving) return;
+    setState(() => _scheduleSaving = true);
     try {
-      final doc = await FirebaseFirestore.instance.collection('school_settings')
-          .doc('attendance_schedule').get();
+      final db = FirebaseFirestore.instance;
+      final role = _role;
+      final roleLabel = role == 'student' ? 'Student' : role == 'teacher' ? 'Teacher' :
+          role == 'office_staff' ? 'Office Staff' : 'Other Staff';
+      final setting = role == 'student' ? 'attendance_schedule' :
+          role == 'teacher' ? 'teacher_attendance_schedule' :
+          role == 'office_staff' ? 'office_staff_attendance_schedule' : 'other_staff_attendance_schedule';
+      final ref = db.collection('school_settings').doc(setting);
+      final doc = await ref.get();
       if (!mounted || !sameSchool()) return;
       final data = doc.data() ?? {};
       var enabled = data['enabled'] == true;
@@ -98,23 +867,27 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       }
       var start = fromMinute(data['startMinute'], 8 * 60);
       var end = fromMinute(data['endMinute'], 10 * 60);
+      var lateEnabled = data['lateMinute'] is int;
+      var late = fromMinute(data['lateMinute'], 9 * 60);
+      var minEnabled = data['minimumFullDayMinutes'] is int;
+      var minimum = data['minimumFullDayMinutes'] is int ? data['minimumFullDayMinutes'] as int : 240;
       int minute(TimeOfDay t) => t.hour * 60 + t.minute;
       final save = await showDialog<bool>(context: context, builder: (ctx) =>
         StatefulBuilder(builder: (ctx, update) {
           WindowsAppearance.watch(ctx);
           return AlertDialog(
-            title: const Text('Student attendance schedule'),
-            content: SizedBox(width: 380, child: Column(
+            title: Text('$roleLabel attendance schedule'),
+            content: SizedBox(width: 380, child: SingleChildScrollView(child: Column(
               mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Only this school • Every day • India time (IST). Teachers can mark their own attendance once daily.'),
+                Text('Only this school • $roleLabel mobile app • Every day • India time (IST).'),
                 SwitchListTile(contentPadding: EdgeInsets.zero,
-                  title: const Text('Limit student attendance time'), value: enabled,
+                  title: Text('Limit $roleLabel attendance time'), value: enabled,
                   onChanged: (v) => update(() => enabled = v)),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Student check-out'),
-                  subtitle: Text(checkoutEnabled ? 'Check-in and check-out' : 'Check-in only in student app'),
+                  title: Text('$roleLabel check-out'),
+                  subtitle: Text(checkoutEnabled ? 'Check-in and check-out' : 'Check-in only in mobile app'),
                   value: checkoutEnabled,
                   onChanged: (v) => update(() => checkoutEnabled = v),
                 ),
@@ -131,53 +904,294 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 if (enabled && minute(start) >= minute(end))
                   Text('Lock time must be after opening time on the same day.',
                     style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent))),
+                SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Late arrival classification'),
+                  value: lateEnabled, onChanged: (v) => update(() => lateEnabled = v)),
+                if (lateEnabled) ListTile(title: const Text('Late at or after'), trailing: Text(late.format(ctx)),
+                  onTap: () async {
+                    final t = await showTimePicker(context: ctx, initialTime: late);
+                    if (t != null && ctx.mounted) update(() => late = t);
+                  }),
+                SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Half-day review threshold'),
+                  value: minEnabled, onChanged: (v) => update(() => minEnabled = v)),
+                if (minEnabled) TextFormField(initialValue: minimum > 0 ? '$minimum' : '',
+                  decoration: const InputDecoration(labelText: 'Minimum full-day scan interval (minutes)'),
+                  keyboardType: TextInputType.number,
+                  onChanged: (v) => update(() => minimum = int.tryParse(v) ?? 0)),
+                if (minEnabled && (!checkoutEnabled || minimum < 1 || minimum >= 1440))
+                  const Text('Enable check-out and use 1–1439 minutes.'),
+                const Text('Short scan intervals are for review, not automatic half-day salary deductions. Thresholds apply to newly confirmed entries.'),
                 const Text('Pending captures stay locked and continue syncing after the window closes.'),
               ],
-            )),
+            ))),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(onPressed: enabled && minute(start) >= minute(end) ? null :
+              FilledButton(onPressed: (enabled && minute(start) >= minute(end)) || (minEnabled && (!checkoutEnabled || minimum < 1 || minimum >= 1440)) ? null :
                 () => Navigator.pop(ctx, true), child: const Text('Save schedule')),
             ],
           );
         }));
       if (save != true || !mounted || !sameSchool()) return;
-      await FirebaseFirestore.instance.collection('school_settings').doc('attendance_schedule').set({
+      if (!await _authorizeAttendanceSetting('school_settings/$setting')) return;
+      final batch = db.batch();
+      batch.requireUnchanged(ref, doc.data());
+      batch.set(ref, {
         'enabled': enabled, 'startMinute': minute(start), 'endMinute': minute(end),
         'checkoutEnabled': checkoutEnabled,
+        'lateMinute': lateEnabled ? minute(late) : null,
+        'minimumFullDayMinutes': minEnabled ? minimum : null,
         'timeZone': 'Asia/Kolkata', 'updatedAt': FieldValue.serverTimestamp(),
         'updatedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
-      });
+        'previousPolicy': {
+          for (final key in ['enabled','startMinute','endMinute','checkoutEnabled','lateMinute','minimumFullDayMinutes']) key: data[key],
+        },
+      }, const SetOptions(merge: true));
+      await batch.commit();
       if (!mounted || !sameSchool()) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Schedule saved locally. Syncing to this school’s student app…')));
+        content: Text('Schedule saved locally. School sync pending…')));
       await WindowsConnectionCenter.refreshProfileAndSync();
     } catch (e) {
       if (mounted && sameSchool()) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Schedule save/sync failed: $e')));
+    } finally {
+      if (mounted) setState(() => _scheduleSaving = false);
     }
   }
 
+  int _timestampMillis(dynamic t) => t is Timestamp
+      ? t.millisecondsSinceEpoch
+      : t is num && t.isFinite ? t.toInt() : 0;
+  int _uniqueCount(String field) => attendanceReportCount(_records, field, (v) => _timestampMillis(v) > 0);
+  List<Map<String, dynamic>> get _displayRows {
+    if (!_todayView || !_rosterReady) return _records;
+    final people = <String, Map<String, dynamic>>{};
+    for (final r in _roster) {
+      final id = attendanceReportIdentity(r);
+      if (id.isNotEmpty) people[id] = r;
+    }
+    final seen = <String>{};
+    final documentIds = <String>{};
+    final rows = <Map<String, dynamic>>[];
+    for (final r in _records) {
+      final id = attendanceReportIdentity(r);
+      if (id.isNotEmpty) seen.add(id);
+      final document = r['documentId']?.toString() ?? '';
+      if (document.isNotEmpty) documentIds.add(document);
+      final p = people[id];
+      rows.add(p == null ? r : {
+        ...r, 'displayId': r['displayId'] ?? p['displayId'],
+        'studentClass': r['studentClass'] ?? p['studentClass'],
+        'section': r['section'] ?? p['section'],
+        'rollNo': r['rollNo'] ?? p['rollNo'],
+        if (p['_approvedLeave'] != null) '_approvedLeave': p['_approvedLeave'],
+        if (p['_leaveReview'] == true) '_leaveReview': true,
+      });
+    }
+    // Cloudflare pending rows are a transient verified view, never written
+    // to the local sync store. Confirmed local records take precedence.
+    // Require current roster generation; a deleted/replaced student cannot
+    // be reintroduced by an old pending payload.
+    if(_role=='student'&&_pendingClassDay==schoolDateKey(_day)){
+      for(final pending in _pendingClassRecords){
+        final id=attendanceReportIdentity(pending),person=people[id];
+        if(person==null||seen.contains(id)||documentIds.contains(pending['documentId'])||
+          person['documentId']!=pending['documentId']||
+          _value(person,'studentClass')!=_value(pending,'studentClass'))continue;
+        seen.add(id);rows.add({...person,...pending,'_localUnrecorded':false});
+      }
+    }
+    for (final p in people.values) {
+      if (seen.contains(attendanceReportIdentity(p))) continue;
+      rows.add({
+        ...p,
+        if (documentIds.contains(p['documentId'])) '_identityReview': true,
+      });
+    }
+    return rows;
+  }
+
+  String _rowStatus(Map<String, dynamic> r) {
+    if(r['_cloudflarePending']==true){
+      final status=r['attendanceStatus'];
+      final label=status=='present'?'Present':status=='absent'?'Absent':'Leave';
+      return r['cloudflareState']=='needsAttention'?'$label · school review':r['cloudflareState']=='completed'?'$label · Drive verified, local pending':'$label · Cloudflare saved';
+    }
+    if (r['source']=='CLASS_TEACHER') {
+      switch(r['attendanceStatus']){
+        case 'present': return 'Present';
+        case 'absent': return 'Absent';
+        case 'leave': return 'Leave';
+        default: return 'Review record';
+      }
+    }
+    if (r['verifiedAbsent'] == true) return 'Verified absent';
+    if (r['halfDayVerified'] == true) return r['halfDayDecision']=='approved'?'Half-day verified':'Half-day not approved';
+    if (r['shortScanInterval'] == true) return 'Half-day review';
+    if (r['lateArrival'] == true) return 'Late';
+    if (r['_identityReview'] == true) return 'Identity review';
+    if (r['_leaveReview'] == true) return 'Leave review';
+    if (r['_approvedLeave'] != null) {
+      if (r['_localUnrecorded'] != true || !_schoolOpen) return 'Leave / attendance review';
+      if (r['_approvedLeave'] == 'approved') return 'Approved leave';
+      return r['_approvedLeave'] == 'paid' ? 'Approved paid leave' : 'Approved unpaid leave';
+    }
+    if (r['_localUnrecorded'] == true) return _schoolOpen ? 'Not marked locally' : 'School closed';
+    if (_timestampMillis(r['checkIn']) <= 0) return 'Review record';
+    if (r['shortScanInterval'] == true && _timestampMillis(r['checkOut']) > 0) return 'Half-day review';
+    if (r['lateArrival'] == true) return 'Late';
+    return _timestampMillis(r['checkOut']) > 0 ? 'Checked out' : 'Checked in';
+  }
+
+  String _value(Map<String, dynamic> r, String key) {
+    final raw=r[key]?.toString().trim() ?? '';
+    if(key!='studentClass')return raw;
+    final text=raw.toUpperCase().replaceFirst(RegExp(r'^CLASS\s*'),'');
+    final romans=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+    final number=romans.contains(text)?romans.indexOf(text)+1:int.tryParse(text);
+    return number!=null&&number>=1&&number<=12?'Class $number':raw;
+  }
+  String _markedBy(Map<String,dynamic> r) {
+    if(r['source']!='CLASS_TEACHER')return '—';
+    final name=_value(r,'markedByName').isNotEmpty?_value(r,'markedByName'):_value(r,'markedByPersonId');
+    return '$name · ${r['markedByKind']=='proxy'?'Proxy':'Class Teacher'}';
+  }
+  List<Map<String,dynamic>> get _visibleRecords => _filterRecords(_displayRows);
+  List<Map<String,dynamic>> _filterRecords(List<Map<String,dynamic>> rows) => rows.where((r) {
+    return (_search.isEmpty || ['name','studentClass','section','rollNo','personId','documentId','displayId']
+      .any((key) => _value(r,key).toLowerCase().contains(_search))) &&
+      (_classFilter.isEmpty || _value(r,'studentClass') == _classFilter) &&
+      (_sectionFilter.isEmpty || _value(r,'section') == _sectionFilter) &&
+      (_statusFilter.isEmpty || _rowStatus(r) == _statusFilter) &&
+      (_personFilter.isEmpty || attendanceReportIdentity(r) == _personFilter);
+  }).toList()..sort((a,b) {
+    final byDate = _value(b,'date').compareTo(_value(a,'date'));
+    return byDate != 0 ? byDate : _value(a,'name').toLowerCase().compareTo(_value(b,'name').toLowerCase());
+  });
+
+  void _changePeriod(String period) {
+    if (period == _period) return;
+    setState(() {
+      _period = period; _records = []; _roster = []; _rosterReady = false;
+      _pageIndex = 0; _statusFilter = '';
+    });
+    unawaited(_load());
+  }
+
+  void _personHistory(Map<String, dynamic> row) {
+    final id = attendanceReportIdentity(row);
+    if (id.isEmpty) return;
+    setState(() {
+      _personFilter = id; _period = 'year'; _classFilter = ''; _sectionFilter = '';
+      _statusFilter = ''; _records = []; _roster = []; _rosterReady = false; _pageIndex = 0;
+    });
+    unawaited(_load());
+  }
+
+  String _capturedDuration(Map<String,dynamic> row) {
+    // Do not report paid working hours from upload/ACK latency or a single scan.
+    final entry = _timestampMillis(row['entryCapturedAt']);
+    final exit = _timestampMillis(row['exitCapturedAt']);
+    if (entry <= 0 || exit < entry || exit-entry >= const Duration(days: 1).inMilliseconds) return '—';
+    final minutes = (exit-entry) ~/ 60000;
+    return '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2,'0')}m';
+  }
+
+  static const _reportHeaders = ['Name','Class / Designation','Roll / Employee ID','Date','Check-in IST','Check-out IST','Status','Marked by','Marked at IST'];
+  List<String> _reportRow(Map<String, dynamic> r) => [
+    _value(r,'name'), _value(r,'studentClass').isNotEmpty ? _value(r,'studentClass') : _value(r,'designation'),
+    _value(r,'displayId').isNotEmpty ? _value(r,'displayId') :
+      (_role == 'student' && _value(r,'rollNo').isNotEmpty ? _value(r,'rollNo') : attendanceReportIdentity(r)),
+    _value(r,'date'), _time(r['entryCapturedAt'] ?? r['checkIn']),
+    _time(r['exitCapturedAt'] ?? r['checkOut']), _rowStatus(r), _markedBy(r), _time(r['markedAt']),
+  ];
+
+  Future<void> _export(bool csv, {bool xlsx = false}) async {
+    if (_loading || _error != null || _exporting || !_sameProfile) return;
+    final selected = _visibleRecords.where((r)=>r['_cloudflarePending']!=true).toList();
+    if (selected.isEmpty) return;
+    final rows = selected.map(_reportRow).toList();
+    final period = attendanceReportPeriod(_day, _period);
+    final role = _role == 'student' ? 'Students' : _role == 'teacher' ? 'Teachers' : _role == 'office_staff' ? 'Office-Staff' : 'Other-Staff';
+    final identity = FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'];
+    bool current() => mounted && _sameProfile &&
+        FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'] == identity;
+    setState(() => _exporting = true);
+    try {
+      if (xlsx) {
+        final bytes = attendanceXlsx([_reportHeaders, ...rows]);
+        final saved = await WindowsSavePdf.save(bytes,
+          'attendance-${role.toLowerCase()}-$period.xlsx', xlsx: true, isCurrent: current);
+        if (saved != null && current()) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Attendance Excel workbook saved.')));
+      } else if (csv) {
+        final text = [_reportHeaders, ...rows].map((r) => r.map(attendanceCsvCell).join(',')).join('\r\n');
+        final saved = await WindowsSavePdf.save(Uint8List.fromList([0xef, 0xbb, 0xbf, ...utf8.encode(text)]),
+          'attendance-${role.toLowerCase()}-$period.csv', csv: true, isCurrent: current);
+        if (saved != null && current()) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Attendance CSV saved.')));
+      } else {
+        if (rows.length > 1000) throw StateError('Filter to 1000 rows for PDF, or export all rows as CSV.');
+        if (!current()) return;
+        await WindowsReceiptPrintDialog.openPrepared(context,
+          title: 'Attendance • $role', subtitle: '$period • Local school records • IST', isCurrent: current,
+          prepare: () async {
+            final font = pw.Font.ttf(await rootBundle.load('assets/id_card_regular.ttf'));
+            final bold = pw.Font.ttf(await rootBundle.load('assets/id_card_bold.ttf'));
+            final fallback = [
+              pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansBengali[wdth,wght].ttf')),
+              pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansDevanagari[wdth,wght].ttf')),
+            ];
+            if (!current()) throw StateError('School changed. Reopen attendance.');
+            final pdf = pw.Document();
+            pw.Widget cell(String text, bool header) => pw.Padding(
+              padding: const pw.EdgeInsets.all(4),
+              child: pw.Text(text, maxLines: 3, style: pw.TextStyle(
+                font: header ? bold : font, fontFallback: fallback, fontSize: 8)),
+            );
+            pdf.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a4, maxPages: 100,
+              build: (_) => [
+                pw.Text('Attendance register - $role', style: pw.TextStyle(font: bold, fontSize: 16)),
+                pw.Text('$period | Local school records | IST', style: pw.TextStyle(font: font, fontSize: 10)),
+                pw.SizedBox(height: 8),
+                pw.Text('A missing local record does not confirm absence.', style: pw.TextStyle(font: font, fontSize: 9)),
+                pw.SizedBox(height: 10),
+                pw.Table(border: pw.TableBorder.all(width: .4), children: [
+                  pw.TableRow(repeat: true, children: _reportHeaders.map((v) => cell(v,true)).toList()),
+                  for (final row in rows) pw.TableRow(children: row.map((v) => cell(v,false)).toList()),
+                ]),
+              ],
+            ));
+            return pdf.save();
+          },
+        );
+      }
+    } catch (e) {
+      if (current()) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Attendance export failed: $e')));
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
   String _time(dynamic t) {
-    final n = t is Timestamp
-        ? t.millisecondsSinceEpoch
-        : t is num
-        ? t.toInt()
-        : 0;
-    if (n == 0) return '—';
-    final d = DateTime.fromMillisecondsSinceEpoch(n);
+    final n = _timestampMillis(t);
+    if (n <= 0) return '—';
+    final d = attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(n));
     return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
   Future<void> _calendarEdit() async {
     final origin = _profileId, day = _day;
-    if (FirebaseFirestore.instance.activeProfileId != origin) return;
-    bool open = _calendar['isOpen'] is bool
-        ? _calendar['isOpen']
-        : day.weekday != DateTime.sunday;
+    if (!_sameProfile || _loading || _error != null || _calendarSaving) return;
+    setState(() => _calendarSaving = true);
+    bool open = _schoolOpen;
+    var lastDay = day;
     final reason = TextEditingController(
       text: _calendar['reason']?.toString() ?? '',
     );
+    try {
+    final db = FirebaseFirestore.instance;
+    final originalRef = db.collection('school_calendar').doc(schoolDateKey(day));
+    final original = (await originalRef.get()).data();
+    if (!mounted || !_sameProfile || day != _day) return;
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) { WindowsAppearance.watch(ctx); return  StatefulBuilder(
@@ -197,11 +1211,18 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   ),
                 ),
                 TextField(
-                  controller: reason,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason / holiday name',
-                  ),
+                  controller: reason, maxLength: 250,
+                  decoration: const InputDecoration(labelText: 'Reason / holiday name'),
                 ),
+                ListTile(title: const Text('Through date'),
+                  subtitle: Text(schoolDateKey(lastDay)),
+                  trailing: const Icon(Icons.date_range),
+                  onTap: () async {
+                    final chosen = await showDatePicker(context: ctx, initialDate: lastDay,
+                      firstDate: day, lastDate: DateTime(day.year,day.month,day.day + 61));
+                    if (chosen != null && ctx.mounted) setD(() => lastDay = chosen);
+                  }),
+                const Text('Up to 62 dates. Each date is stored individually. Existing mobile attendance records are never deleted.'),
               ],
             ),
           ),
@@ -218,25 +1239,46 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         ); },
       ); },
     );
-    if (FirebaseFirestore.instance.activeProfileId != origin) {
-      reason.dispose();
-      return;
-    }
+    if (!mounted || FirebaseFirestore.instance.activeProfileId != origin || day != _day) return;
     if (saved == true) {
-      await FirebaseFirestore.instance
-          .collection('school_calendar')
-          .doc(schoolDateKey(day))
-          .set({
-            'date': schoolDateKey(day),
-            'isOpen': open,
-            'reason': reason.text.trim(),
-            'updatedAt': FieldValue.serverTimestamp(),
-            'updatedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
-          });
-      await WindowsConnectionCenter.refreshProfileAndSync();
-      if (mounted) _load();
+      final note = reason.text.trim();
+      if (note.length > 250 || note.isEmpty) throw StateError('Enter a reason for the calendar change.');
+      final dates = <String>[];
+      final expected = <String,Map<String,dynamic>?>{};
+      for (var date = day; !date.isAfter(lastDay); date = DateTime(date.year,date.month,date.day+1)) {
+        final key = schoolDateKey(date);
+        dates.add(key);
+        expected[key] = date == day ? original : (await db.collection('school_calendar').doc(key).get()).data();
+        if (!mounted || !_sameProfile || day != _day) return;
+      }
+      if (!await _authorizeAttendanceSetting('school_calendar/${dates.first}/${dates.last}')) return;
+      if (day != _day) return;
+      final batch = db.batch();
+      for (final key in dates) {
+        final ref = db.collection('school_calendar').doc(key);
+        final before = expected[key];
+        batch.requireUnchanged(ref, before);
+        batch.set(ref, {
+          'date': key, 'isOpen': open, 'reason': note,
+          'previousCalendarPolicy': {'isOpen': before?['isOpen'], 'reason': before?['reason']},
+          'updatedAt': FieldValue.serverTimestamp(),
+          'updatedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
+        }, const SetOptions(merge: true));
+      }
+      await batch.commit();
+      if (mounted && _sameProfile) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Calendar saved locally. School sync pending.')));
+        await _load();
+      }
+      if (_sameProfile) await WindowsConnectionCenter.refreshProfileAndSync();
     }
-    reason.dispose();
+    } catch (e) {
+      if (mounted && _sameProfile) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Calendar save/sync needs attention: $e')));
+    } finally {
+      reason.dispose();
+      if (mounted) setState(() => _calendarSaving = false);
+    }
   }
 
   @override
@@ -247,10 +1289,26 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     return Scaffold(
     appBar: AppBar(
       title: const Text('Attendance & school calendar'),
-      actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
+      actions: [IconButton(tooltip: 'Refresh local attendance', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
     ),
     body: LayoutBuilder(
       builder: (ctx, c) {WindowsAppearance.watch(ctx);
+        final desktop = c.maxWidth >= 1100 && c.maxHeight >= 750;
+        final allRows = _displayRows;
+        final visibleRecords = _filterRecords(allRows);
+        final pages = visibleRecords.isEmpty ? 1 : (visibleRecords.length + _pageSize - 1) ~/ _pageSize;
+        final page = _pageIndex >= pages ? pages - 1 : _pageIndex;
+        final pageRows = visibleRecords.skip(page * _pageSize).take(_pageSize);
+        Widget filter(String label, String value, Iterable<String> options, ValueChanged<String> change) {
+          final values = options.where((v) => v.isNotEmpty).toSet().toList()..sort();
+          return SizedBox(width: 155, child: DropdownButtonFormField<String>(
+            value: values.contains(value) ? value : '',
+            isExpanded: true, decoration: InputDecoration(labelText: label),
+            items: [const DropdownMenuItem(value: '', child: Text('All')),
+              for (final v in values) DropdownMenuItem(value: v, child: Text(v, maxLines: 1, overflow: TextOverflow.ellipsis))],
+            onChanged: (v) => setState(() { change(v ?? ''); _pageIndex = 0; }),
+          ));
+        }
         final cal = Card(
           child: Padding(
             padding: const EdgeInsets.all(18),
@@ -267,30 +1325,111 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   firstDate: DateTime(2020),
                   lastDate: DateTime(2100),
                   onDateChanged: (d) {
-                    setState(() => _day = d);
+                    setState(() { _day = d; _records = []; _calendar = {}; _roster = []; _rosterReady = false; _pageIndex = 0;
+                      _classFilter = ''; _sectionFilter = ''; _statusFilter = ''; });
                     _load();
                   },
                 ),
                 Text(
-                  (_calendar['isOpen'] is bool
-                          ? _calendar['isOpen']
-                          : _day.weekday != DateTime.sunday)
-                      ? 'School open'
-                      : 'School closed',
+                  _loading ? 'Reading calendar…' : _error != null ? 'Calendar status unavailable' :
+                    _schoolOpen ? 'School open' : 'School closed',
                   style: const TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.bold),
                 ),
                 if ((_calendar['reason']?.toString() ?? '').isNotEmpty)
                   Text(_calendar['reason'].toString()),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
-                  onPressed: _calendarEdit,
+                  onPressed: _loading || _error != null || _calendarSaving ? null : _calendarEdit,
                   icon: const Icon(Icons.edit_calendar),
                   label: const Text('Set open / closed'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _loading || _error != null || _weekSaving ? null : _editWeeklyHolidays,
+                  icon: const Icon(Icons.date_range), label: const Text('Weekly holidays'),
                 ),
               ],
             ),
           ),
         );
+        final ready = !_loading && _error == null;
+        Widget metric(String label, int count, IconData icon) => Card(
+          child: Padding(padding: const EdgeInsets.all(12), child: Row(
+            mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon), const SizedBox(width: 12),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label), Text(ready ? '$count' : '—',
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+              ]),
+            ],
+          )),
+        );
+        final recordsTable = SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columns: [
+                  const DataColumn(label: Text('Name')),
+                  DataColumn(label: Text('Class / ID')),
+                  DataColumn(label: Text('Check-in')),
+                  DataColumn(label: Text('Check-out')),
+                  DataColumn(label: Text('Date')),
+                  DataColumn(label: Text('Status')),
+                  if(_role=='student') const DataColumn(label: Text('Marked by')),
+                  if(_role=='student') const DataColumn(label: Text('Marked at IST')),
+                  const DataColumn(label: Text('Scan interval')),
+                  const DataColumn(label: Text('History')),
+                ],
+                rows: pageRows
+                    .map(
+                      (r) => DataRow(
+                        cells: [
+                          DataCell(Text(r['name']?.toString() ?? '')),
+                          DataCell(
+                            Text(
+                              _role == 'student'
+                                  ? [_value(r,'studentClass'), _value(r,'rollNo')].where((v) => v.isNotEmpty).join(' • ')
+                                  : (_value(r,'displayId').isNotEmpty ? _value(r,'displayId') : attendanceReportIdentity(r)),
+                            ),
+                          ),
+                          DataCell(Text(_time(r['entryCapturedAt'] ?? r['checkIn']))),
+                          DataCell(Text(_time(r['exitCapturedAt'] ?? r['checkOut']))),
+                          DataCell(Text(r['date'].toString())),
+                          DataCell(Text(_rowStatus(r))),
+                          if(_role=='student') DataCell(Text(_markedBy(r))),
+                          if(_role=='student') DataCell(Text(_time(r['markedAt']))),
+                          DataCell(Tooltip(message: 'Time between device-reported captures; not payroll working hours.', child: Text(_capturedDuration(r)))),
+                          DataCell(PopupMenuButton<String>(
+                            tooltip:'Attendance actions',
+                            onSelected:(action){
+                              if(action=='person_history')_personHistory(r);
+                              if(action=='audit')_showAttendanceAuditHistory(r);
+                              if(action=='mobile_sync')_showMobileOperationStatus(r);
+                              if(action=='correct')_correctAttendance(r);
+                              if(action=='half_day_approved')_reviewHalfDay(r,'approved');
+                              if(action=='half_day_rejected')_reviewHalfDay(r,'rejected');
+                              if(action=='absent')_markVerifiedAbsent(r);
+                            },
+                            itemBuilder:(_)=>[
+                              const PopupMenuItem(value:'person_history',child:Text('Person history')),
+                              const PopupMenuItem(value:'audit',child:Text('Correction audit history')),
+                              const PopupMenuItem(value:'mobile_sync',child:Text('Mobile operation sync status')),
+                              if(r['_localUnrecorded']!=true&&r['_cloudflarePending']!=true)
+                                const PopupMenuItem(value:'correct',child:Text('Correct attendance')),
+                              if(_role!='student'&&r['_localUnrecorded']==true&&_rowStatus(r)=='Not marked locally')
+                                const PopupMenuItem(value:'absent',child:Text('Mark verified absent')),
+                              if(r['shortScanInterval']==true&&r['halfDayVerified']!=true) ...[
+                                const PopupMenuItem(value:'half_day_approved',child:Text('Approve half-day')),
+                                const PopupMenuItem(value:'half_day_rejected',child:Text('Reject half-day')),
+                              ],
+                            ],
+                            child:const Icon(Icons.more_horiz),
+                          )),
+                        ],
+                      ),
+                    )
+                    .toList(),
+              ),
+            );
         final table = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -299,7 +1438,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               runSpacing: 10,
               children: [
                 Text(
-                  schoolDateKey(_day),
+                  attendanceReportPeriod(_day, _period),
                   style: const TextStyle(fontFamily: 'Segoe UI', 
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
@@ -308,70 +1447,198 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 Row(mainAxisSize: MainAxisSize.min, children: [
                 PopupMenuButton<String>(
                   tooltip: 'Attendance options', icon: const Icon(Icons.more_vert),
-                  onSelected: (_) => _editSchedule(),
-                  itemBuilder: (_) => const [PopupMenuItem(value: 'schedule', child: Text('Schedule'))],
-                ),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'student', label: Text('Students')),
-                    ButtonSegment(value: 'teacher', label: Text('Teachers')),
-                  ],
-                  selected: {_role},
-                  onSelectionChanged: (v) {
-                    setState(() => _role = v.first);
-                    _load();
+                  enabled: !_scheduleSaving,
+                  onSelected: (action) {
+                    if (action == 'schedule') unawaited(_editSchedule());
+                    if (action == 'class_teacher' || action == 'proxy_teacher') {
+                      unawaited(showWindowsClassTeacherAssignment(context,
+                        profileId: _profileId, proxy: action == 'proxy_teacher',
+                        authorize: _authorizeAttendanceSetting));
+                    }
                   },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'schedule', child: Text('Schedule')),
+                    PopupMenuItem(value: 'class_teacher', child: Text('Class Teacher Assignment')),
+                    PopupMenuItem(value: 'proxy_teacher', child: Text('Proxy Teacher Assignment (Today)')),
+                  ],
                 ),
+                Wrap(spacing:6,children:[
+                  for(final option in const <List<String>>[
+                    ['student','Students'],['teacher','Teachers'],
+                    ['office_staff','Office Staff'],['other_staff','Other Staff'],
+                  ])
+                    ChoiceChip(label:Text(option[1]),selected:_role==option[0],
+                      onSelected:(_){
+                        setState((){
+                          _role=option[0];_records=[];_roster=[];_rosterReady=false;_pageIndex=0;
+                          _classFilter='';_sectionFilter='';_statusFilter='';_personFilter='';
+                        });
+                        unawaited(_load());
+                      }),
+                ]),
                 ]),
               ],
             ),
+            const SizedBox(height: 12),
+            if (_role == 'student') Wrap(spacing: 8, runSpacing: 8, children: [
+              OutlinedButton.icon(
+                onPressed: !_sameProfile ? null : () => showWindowsClassTeacherAssignment(context,
+                  profileId: _profileId, proxy: false, authorize: _authorizeAttendanceSetting),
+                icon: const Icon(Icons.groups), label: const Text('Class Teacher Assignment')),
+              OutlinedButton.icon(
+                onPressed: !_sameProfile ? null : () => showWindowsClassTeacherAssignment(context,
+                  profileId: _profileId, proxy: true, authorize: _authorizeAttendanceSetting),
+                icon: const Icon(Icons.person_add_alt_1), label: const Text('Proxy Teacher (Today)')),
+            ]),
+            Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              SegmentedButton<String>(
+                segments: const [ButtonSegment(value: 'day', label: Text('Daily')),
+                  ButtonSegment(value: 'month', label: Text('Monthly')), ButtonSegment(value: 'year', label: Text('Yearly'))],
+                selected: {_period}, onSelectionChanged: (v) => _changePeriod(v.first)),
+              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(false),
+                icon: const Icon(Icons.print), label: const Text('A4 preview / PDF')),
+              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(false, xlsx: true),
+                icon: const Icon(Icons.table_chart), label: const Text('Excel XLSX')),
+              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(true),
+                icon: const Icon(Icons.download), label: const Text('CSV')),
+              if (_personFilter.isNotEmpty) TextButton.icon(onPressed: () => setState(() { _personFilter = ''; _pageIndex = 0; }),
+                icon: const Icon(Icons.close), label: const Text('Clear person history filter')),
+            ]),
             const SizedBox(height: 18),
             Text(
-              '${_records.length} check-ins • ${_records.where((r) => r['checkOut'] != null).length} check-outs',
+              _loading ? 'Loading attendance…' : _error != null ? 'Attendance read needs attention' :
+              '${_uniqueCount('checkIn')} recorded check-ins • ${_uniqueCount('checkOut')} recorded check-outs',
               style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
             ),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if(_role=='student') ...[
+                metric('Present',attendanceStatusCount(allRows,'present'),Icons.check_circle_outline),
+                metric('Absent',attendanceStatusCount(allRows,'absent'),Icons.person_off_outlined),
+                metric('Leave',attendanceStatusCount(allRows,'leave'),Icons.event_available),
+              ]else ...[
+                metric('Recorded check-ins', _uniqueCount('checkIn'), Icons.login),
+                metric('Recorded check-outs', _uniqueCount('checkOut'), Icons.logout),
+              ],
+              if (allRows.any((r) => r['lateArrival'] is bool)) metric('Late', allRows.where((r) => r['lateArrival'] == true).length, Icons.schedule),
+              if (allRows.any((r) => r['shortScanInterval'] is bool)) metric('Half-day review', allRows.where((r) => r['shortScanInterval'] == true).length, Icons.timelapse),
+              if (_todayView && _rosterReady) ...[
+                metric('Local directory', _roster.length, Icons.groups),
+                if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
+                if (_role != 'student' && _leaveReady)
+                  metric('Approved leave', allRows.where((r) => _rowStatus(r).startsWith('Approved ')).length, Icons.event_available),
+              ],
+            ]),
+            if (!_todayView) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Historical report: recorded evidence only. Historical roster membership is not verified.')),
+            if (_role == 'student' && _studentLeaveReady)
+              Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
+                crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                  Row(children:[
+                    const Expanded(child:Text('Student leave requests',style:TextStyle(fontWeight:FontWeight.bold))),
+                    Text('${_studentLeaveRequests.where((r)=>r['status']=='pending').length} pending'),
+                  ]),
+                  if(_studentLeaveRequests.isEmpty) const Text('No student leave requests.')
+                  else for(final request in _studentLeaveRequests.take(30))
+                    ListTile(contentPadding:EdgeInsets.zero,
+                      title:Text('${request['studentName'] ?? 'Student'} • ${request['startDate']} – ${request['endDate']}'),
+                      subtitle:Text('${request['reason'] ?? ''} • ${request['status'] ?? 'pending'}'),
+                      trailing:request['status']=='pending'
+                        ?Wrap(children:[
+                          IconButton(tooltip:'Approve leave',onPressed:_studentLeaveSaving?null:()=>_reviewStudentLeave(request,'approved'),icon:const Icon(Icons.check_circle_outline)),
+                          IconButton(tooltip:'Reject leave',onPressed:_studentLeaveSaving?null:()=>_reviewStudentLeave(request,'rejected'),icon:const Icon(Icons.cancel_outlined)),
+                        ])
+                        :Text(request['status'].toString().toUpperCase()),
+                    ),
+                ],
+              ))),
+            const SizedBox(height: 12),
+            const Text('Sync details: open the Sync Engine page for verified Cloudflare ACK and Google Drive delivery status.'),
+            Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
+              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Row(children:[
+                  const Expanded(child:Text('School sync status',style:TextStyle(fontWeight:FontWeight.bold))),
+                  TextButton.icon(onPressed:_syncStatusLoading?null:_refreshSyncStatus,
+                    icon:_syncStatusLoading?const SizedBox(width:14,height:14,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.refresh),
+                    label:const Text('Refresh')),
+                ]),
+                if(_syncStatus==null&&!_syncStatusLoading)
+                  const Text('Refresh to read the latest verified Cloudflare ACK and Google Drive delivery status.'),
+                if(_syncStatusError!=null)Text('Status refresh failed: $_syncStatusError'),
+                if(_syncStatus!=null)...[
+                  Text('Last verified school-data Cloudflare ACK (this PC): ${_syncStatus!['scopeVerified']==true&&_syncStatus!['lastCloudAckMillis'] is int&&(_syncStatus!['lastCloudAckMillis'] as int)>0
+                    ? '${schoolDateKey(attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(_syncStatus!['lastCloudAckMillis'] as int)))} ${_time(_syncStatus!['lastCloudAckMillis'])} IST'
+                    : 'Not available for this school/device scope'}'),
+                  Text('Cloudflare-owned Drive pending: ${_syncStatus!['scopeVerified']==true?_syncStatus!['cloudflareOwnedPendingDrive']??'Unavailable':'Unavailable'}'),
+                  if(_syncStatus!['enabled']==true)
+                    Text(cloudTransferMessage(_syncStatus!)??'Cloudflare background queues clear; latest device ACK shown above.'),
+                  if(_syncStatus!['enabled']==false)
+                    const Text('Cloudflare live status is disabled for this school connection.'),
+                  if(!_syncStatus!.containsKey('enabled'))
+                    const Text('Cloudflare server queue status is unavailable; local verified receipts remain separate.'),
+                  for(final message in driveSaveMessages(_syncStatus!).take(3))
+                    Text(message),
+                  if(measuredDriveProgress(_syncStatus!) case final progress?)
+                    if(progress['state']=='uploading'&&progress['percent'] is num)...[
+                      Text('Google Drive upload: ${(progress['percent'] as num).toStringAsFixed(0)}%'),
+                      LinearProgressIndicator(value:((progress['percent'] as num).toDouble()/100).clamp(0,1)),
+                    ]else if(progress['state']=='verifying')
+                      const Text('Google Drive: verifying stored bytes and receipt…')
+                    else if(progress['state']=='completed')
+                      const Text('Google Drive: latest recorded delivery is complete; check history for its receipt.'),
+                ],
+              ],
+            ))),
+            if(_role=='student'&&_todayView) ...[
+              if(_pendingClassError!=null) Text(_pendingClassError!),
+              if(allRows.any((r)=>r['_cloudflarePending']==true))
+                Text('${allRows.where((r)=>r['_cloudflarePending']==true).length} verified Cloudflare rows awaiting local records. Official reports exclude these rows.'),
+            ],
+            const Text('Mobile attendance • local school records • India time (IST)'),
+            const Text('Missing records do not confirm absence.'),
+            const SizedBox(height: 10),
+            TextField(
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search name / class / ID'),
+              onChanged: (v) => setState(() { _search = v.trim().toLowerCase(); _pageIndex = 0; }),
+            ),
+            const SizedBox(height: 8),
+            Wrap(spacing: 10, runSpacing: 8, children: [
+              if (_role == 'student') ...[
+                filter('Class', _classFilter, allRows.map((r) => _value(r,'studentClass')), (v) => _classFilter = v),
+
+              ],
+              filter('Status', _statusFilter, allRows.map(_rowStatus), (v) => _statusFilter = v),
+            ]),
             const SizedBox(height: 16),
             if (_loading) const LinearProgressIndicator(),
             if (_error != null)
               Text(_error!, style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent))),
-            if (!_loading && _records.isEmpty)
+            if (ready && allRows.isNotEmpty && visibleRecords.isEmpty)
+              const Padding(padding: EdgeInsets.all(16), child: Text('No records match your search.')),
+            if (ready && allRows.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 35),
-                child: Text('No attendance records for this date.'),
+                child: Text('No attendance records for this period.'),
               ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                columns: const [
-                  DataColumn(label: Text('Name')),
-                  DataColumn(label: Text('Class / ID')),
-                  DataColumn(label: Text('Check-in')),
-                  DataColumn(label: Text('Check-out')),
-                  DataColumn(label: Text('Date')),
-                ],
-                rows: _records
-                    .map(
-                      (r) => DataRow(
-                        cells: [
-                          DataCell(Text(r['name']?.toString() ?? '')),
-                          DataCell(
-                            Text(
-                              _role == 'student'
-                                  ? '${r['studentClass']} • ${r['rollNo']}'
-                                  : r['personId']?.toString() ?? '',
-                            ),
-                          ),
-                          DataCell(Text(_time(r['checkIn']))),
-                          DataCell(Text(_time(r['checkOut']))),
-                          DataCell(Text(r['date'].toString())),
-                        ],
-                      ),
-                    )
-                    .toList(),
-              ),
-            ),
+            if (desktop) Expanded(child: SingleChildScrollView(child: recordsTable))
+            else recordsTable,
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              Text('${visibleRecords.length} rows • Page ${page + 1} of $pages'),
+              IconButton(tooltip: 'Previous page', onPressed: page == 0 ? null : () => setState(() => _pageIndex = page - 1),
+                icon: const Icon(Icons.chevron_left)),
+              IconButton(tooltip: 'Next page', onPressed: page + 1 >= pages ? null : () => setState(() => _pageIndex = page + 1),
+                icon: const Icon(Icons.chevron_right)),
+            ]),
           ],
         );
+        if (desktop) {
+          return Padding(padding: const EdgeInsets.all(20), child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 330, child: SingleChildScrollView(child: cal)),
+              const SizedBox(width: 20),
+              Expanded(child: table),
+            ],
+          ));
+        }
         return SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: c.maxWidth < 950

@@ -5,6 +5,8 @@ class WindowsSqliteStore{
  Future<Map<String,dynamic>> readRoot(String profile,{Set<String>? collections,Map<String,List<String>>? recordScope})async=>throw UnsupportedError('Preview storage');
  Future<Map<String,dynamic>?> readDocument(String profile,String collection,String id)async=>null;
  Future<Map<String,Map<String,dynamic>>> readCollection(String profile,String collection)async=>{};
+ // The preview has no native SQLite handle; its Firestore adapter reads RAM data.
+ Future<Map<String,Map<String,dynamic>>> readAttendanceRange(String profile,String role,String from,String toExclusive)async=>throw UnsupportedError('Native attendance storage is unavailable in theme preview');
  Future<void> writeRoot(Map<String,dynamic> root,{bool failBeforeCommit=false})async=>throw UnsupportedError('Preview storage');
  Future<Map<String,dynamic>> inventory()async=>{};
  Future<Map<String,dynamic>> readAllRoot()async=>{};

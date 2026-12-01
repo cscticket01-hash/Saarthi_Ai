@@ -367,7 +367,8 @@ export class SyncLane extends DurableObject<Env>{
      // the FIRST durable original; never stage the retry envelope as a write.
      const original=JSON.parse(prior.payload) as Json;
      demand(prior.kind==='attendance'&&original.schoolId===school&&
-      original.operationId===id&&original.day===row.day&&original.mode===row.mode,
+      original.operationId===id&&original.day===row.day&&original.mode===row.mode&&
+      (row.mode!=='class'||original.classId===row.classId&&original.actorPersonId===row.actorPersonId&&original.actorDocumentId===row.actorDocumentId&&original.submissionHash===row.submissionHash&&original.rosterCount===row.rosterCount),
       'Attendance original identity conflict',409);
     }else{
      const original=JSON.stringify(row),size=new TextEncoder().encode(original).byteLength;
@@ -450,8 +451,13 @@ export class SyncLane extends DurableObject<Env>{
   if(action==='pending'){
    const limit=Number(b.limit);demand(Number.isInteger(limit)&&limit>=1&&limit<=200);
    // Preserve FIFO notice revisions; a retry cannot be overtaken by a newer edit.
-   const rows=this.ctx.storage.sql.exec<Job>('SELECT * FROM jobs WHERE state IN (\'pending\',\'retry\',\'processing\') ORDER BY seq LIMIT ?',limit).toArray();
-   return lane==='notices'?rows.slice(0,1).filter(r=>r.due<=Date.now()):rows.filter(r=>r.due<=Date.now());
+   if(lane==='notices'){
+    const rows=this.ctx.storage.sql.exec<Job>("SELECT * FROM jobs WHERE state IN ('pending','retry','processing') ORDER BY seq LIMIT 1").toArray();
+    return rows.filter(r=>r.due<=Date.now());
+   }
+   // Attendance is independently keyed, not notice-revision FIFO. Select
+   // due rows using the existing due_jobs index before limiting the window.
+   return this.ctx.storage.sql.exec<Job>("SELECT * FROM jobs WHERE state IN ('pending','retry','processing') AND due<=? ORDER BY due,seq LIMIT ?",Date.now(),limit).toArray();
   }
   if(action==='claim'){
    const row=this.job(id);if(!row||!['pending','retry','processing'].includes(row.state)||row.due>Date.now()||row.state==='processing'&&row.claim_until>Date.now())return false;
@@ -464,11 +470,12 @@ export class SyncLane extends DurableObject<Env>{
    let clearedPayload:string|undefined;
    if(values.attendancePayloadPurged===true){
     const original=JSON.parse(row.payload) as Json,receipt=values.attendanceOwnerReceipt as Json;
-    demand(lane.startsWith('attendance-')&&values.state==='completed'&&receipt?.version===1&&receipt.driveVerified===true&&receipt.schoolId===school&&receipt.operationId===id&&receipt.day===original.day&&receipt.mode===original.mode&&['student','teacher'].includes(String(receipt.role))&&typeof receipt.documentId==='string'&&receipt.documentId.length>0&&receipt.documentId.length<=200&&!receipt.documentId.includes('/')&&operationPattern.test(String(receipt.requestHash))&&operationPattern.test(String(receipt.payloadHash)),'Verified attendance owner required');
-    demand(Object.keys(receipt).every(key=>['version','schoolId','operationId','role','documentId','day','mode','requestHash','payloadHash','driveVerified'].includes(key)),'Unexpected attendance receipt payload');
+    demand(lane.startsWith('attendance-')&&values.state==='completed'&&receipt?.version===1&&receipt.driveVerified===true&&receipt.schoolId===school&&receipt.operationId===id&&receipt.day===original.day&&receipt.mode===original.mode&&['student','teacher','office_staff','other_staff'].includes(String(receipt.role))&&typeof receipt.personId==='string'&&receipt.personId.length>0&&receipt.personId.length<=200&&!receipt.personId.includes('/')&&typeof receipt.documentId==='string'&&receipt.documentId.length>0&&receipt.documentId.length<=200&&!receipt.documentId.includes('/')&&operationPattern.test(String(receipt.requestHash))&&operationPattern.test(String(receipt.payloadHash)),'Verified attendance owner required');
+    demand(Object.keys(receipt).every(key=>['version','schoolId','operationId','role','personId','documentId','day','mode','requestHash','payloadHash','driveVerified',...(original.mode==='class'?['classId','submissionHash','rosterCount']:[])].includes(key)),'Unexpected attendance receipt payload');
+    if(original.mode==='class')demand(receipt.role==='teacher'&&receipt.classId===original.classId&&receipt.personId===original.actorPersonId&&receipt.documentId===original.actorDocumentId&&receipt.submissionHash===original.submissionHash&&receipt.rosterCount===original.rosterCount,'Class attendance proof mismatch',409);
     demand(await digest(canonical(original.payload))===receipt.payloadHash,'Attendance payload proof mismatch',409);
     demand(this.job(id)?.claim===b.claim&&row.claim_until>Date.now(),'Attendance claim changed',409);
-    clearedPayload=JSON.stringify({schoolId:school,operationId:id,day:original.day,mode:original.mode,payload:null,createdAt:original.createdAt});
+    clearedPayload=JSON.stringify({schoolId:school,operationId:id,day:original.day,mode:original.mode,payload:null,createdAt:original.createdAt,...(original.mode==='class'?{classId:original.classId,actorPersonId:original.actorPersonId,actorDocumentId:original.actorDocumentId,submissionHash:original.submissionHash,rosterCount:original.rosterCount}:{})});
    }
    this.ctx.storage.transactionSync(()=>{
     this.ctx.storage.sql.exec('UPDATE jobs SET state=?,due=?,claim=\'\',claim_until=0,response=? WHERE id=?',String(values.state),Number(values.nextAttemptAt),JSON.stringify(values),id);
@@ -495,6 +502,7 @@ export class SyncLane extends DurableObject<Env>{
    demand(lane.startsWith('attendance-')&&operationPattern.test(id));const row=b.row as Json;demand(row&&row.schoolId===school&&row.operationId===id&&id.slice(0,2)===lane.slice(-2));
    const prior=this.job(id);
    if(prior){
+    if(row.mode==='class'){const original=JSON.parse(prior.payload) as Json;demand(original.mode==='class'&&original.classId===row.classId&&original.actorPersonId===row.actorPersonId&&original.actorDocumentId===row.actorDocumentId&&original.submissionHash===row.submissionHash&&original.rosterCount===row.rosterCount,'Class attendance original conflict',409);}
     const firstAccepted=stageOther&&prior.state==='staging';
     if(firstAccepted)this.ctx.storage.sql.exec("UPDATE jobs SET state='pending',due=? WHERE id=? AND state='staging'",Date.now(),id);
     if(stageOther)await budget().r2OriginalAccepted(school,lane,id);

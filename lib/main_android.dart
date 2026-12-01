@@ -6,6 +6,7 @@ import 'qr_authentication_engine.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -15,7 +16,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'mobile/dob_input_formatter.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -24,6 +24,8 @@ import 'package:printing/printing.dart';
 import 'mobile/school_session.dart';
 import 'mobile/record_id_card.dart';
 import 'mobile/attendance_history.dart';
+import 'mobile/attendance_location.dart';
+import 'mobile/class_attendance_screen.dart';
 import 'platform/github_updates.dart';
 import 'mobile/settings_screen.dart';
 import 'mobile/school_notifications.dart';
@@ -330,7 +332,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
       _roll.clear();
       _dob.clear();
     });
-    if (link.role == 'teacher') await _login();
+    if (link.role != 'student') await _login();
   }
 
   Future<void> _login() async {
@@ -428,9 +430,13 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                 if (_link != null) ...[
                   const SizedBox(height: 20),
                   Text(
-                    _link!.role == 'student'
-                        ? 'Student login'
-                        : 'Teacher login',
+                    switch (_link!.role) {
+                      'student' => 'Student login',
+                      'teacher' => 'Teacher login',
+                      'office_staff' => 'Office Staff login',
+                      'other_staff' => 'Other Staff login',
+                      _ => 'School member login',
+                    },
                     style: const TextStyle(
                       fontSize: 21,
                       fontWeight: FontWeight.bold,
@@ -477,7 +483,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     const SizedBox(height: 14),
                   ] else
                     const Text(
-                      'Your teacher ID QR securely identifies your school account.',
+                      'Your school ID QR securely identifies your school account.',
                       style: TextStyle(color: Colors.white54),
                     ),
                   if (_error != null)
@@ -536,11 +542,13 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         _s.lastAttendanceAck?.millisecondsSinceEpoch.toString() ?? '',
   );
   List<Map<String, dynamic>> get _attendance => _history.rows;
-  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month),
-      _selectedDay = DateTime.now();
+  DateTime _month = DateTime(attendanceIndiaTime(DateTime.now()).year, attendanceIndiaTime(DateTime.now()).month),
+      _selectedDay = attendanceIndiaTime(DateTime.now());
   Timer? _timer;
   Timer? _attendanceClock;
   bool get _teacher => _s.link?.role == 'teacher';
+  bool get _staff => _s.link?.role == 'office_staff' || _s.link?.role == 'other_staff';
+  bool get _canSelfAttend => _teacher || _staff;
   List<Map<String, dynamic>> _list(dynamic value) => value is List
       ? value.whereType<Map>().map((v) => Map<String, dynamic>.from(v)).toList()
       : [];
@@ -554,7 +562,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     WidgetsBinding.instance.addObserver(this);
     _s.attendanceChanges.addListener(_attendanceChanged);
     _history.addListener(_attendanceChanged);
-    unawaited(_history.selectMonth(_monthKey));
+    if (_canSelfAttend) unawaited(_history.selectMonth(_monthKey));
     unawaited(_s.refreshAttendanceStatus().catchError((_) {}));
     var previousLock = _s.attendanceLockReason;
     var previousAttendanceDay = attendanceDay(DateTime.now());
@@ -571,6 +579,8 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       final day = attendanceDay(now);
       if (day != previousAttendanceDay) {
         previousAttendanceDay = day;
+        if (mounted) setState(() {});
+        if (_teacher) unawaited(_load(afterSignal: true));
         unawaited(_s.refreshAttendanceStatus().catchError((_) {}));
       }
       final lock = _s.attendanceLockReason;
@@ -623,7 +633,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           _s.connectionState == SchoolConnectionState.syncing && _data.isEmpty;
     });
     if (_s.connectionState == SchoolConnectionState.connected &&
-        _page == (_teacher ? 0 : 1))
+        _canSelfAttend && _page == (_teacher ? 0 : 1))
       unawaited(_loadAttendance());
   }
 
@@ -656,7 +666,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           _blocked = false;
           _error = null;
         });
-      if (_page == (_teacher ? 0 : 1)) unawaited(_loadAttendance());
+      if (_canSelfAttend && _page == (_teacher ? 0 : 1)) unawaited(_loadAttendance());
       // Dashboard refresh never prefetches a school PDF for ID preview.
       unawaited(_registerManagedNotifications().catchError((_) {}));
     } on SchoolAccessDenied catch (e) {
@@ -684,7 +694,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     }
   }
 
-  Future<void> _loadAttendance() => _history.selectMonth(_monthKey);
+  Future<void> _loadAttendance() async {
+    if (_canSelfAttend) await _history.selectMonth(_monthKey);
+  }
 
   Future<void> _logout() async {
     await _s.logout();
@@ -736,21 +748,12 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   }
 
   Future<void> _markAttendance(String mode) async {
-    if (_busy || _s.attendanceLockFor(mode).isNotEmpty) return;
+    if (!_canSelfAttend || _busy || _s.attendanceLockFor(mode).isNotEmpty) return;
     setState(() => _busy = true);
     final activeLink = _s.link;
     try {
       if (activeLink == null) throw StateError('Sign in to your school first.');
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied)
-        permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever)
-        throw StateError('Allow location access to verify school attendance.');
-      final position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-        timeLimit: const Duration(seconds: 20),
-      );
+      final position = await captureSchoolAttendanceLocation();
       if (!identical(activeLink, _s.link))
         throw StateError('School session changed.');
       final capturedAt = DateTime.now().millisecondsSinceEpoch;
@@ -767,7 +770,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${mode == 'exit' ? 'Check-out' : 'Check-in'} saved.',
+              '${mode == 'exit' ? 'Check-out' : 'Check-in'} saved on this device. School confirmation pending.',
             ),
           ),
         );
@@ -1168,7 +1171,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                   Text(
                     _teacher
                         ? 'Teacher ID: ${_s.person['teacherId']}'
-                        : 'Roll: ${_s.person['rollNo']}',
+                        : _staff
+                            ? 'Employee ID: ${_s.person['employeeId']}'
+                            : 'Roll: ${_s.person['rollNo']}',
                     style: const TextStyle(color: Colors.white54),
                   ),
                 ],
@@ -1224,33 +1229,160 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       ),
     ],
   );
+  Widget _studentLeavePanel() {
+    final leaveRequests=_list(_s.dashboard['leaveRequests']);
+    return _card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[
+        const Expanded(child:Text('Student leave requests',style:TextStyle(fontWeight:FontWeight.bold))),
+        TextButton.icon(onPressed:_busy?null:_requestStudentLeave,icon:const Icon(Icons.event_available),label:const Text('Apply')),
+      ]),
+      if(leaveRequests.isEmpty) const Text('No leave requests submitted.')
+      else for(final leave in leaveRequests.take(5)) ListTile(contentPadding:EdgeInsets.zero,
+        title:Text('${leave['startDate']} – ${leave['endDate']}'),
+        subtitle:Text(leave['reason']?.toString()??''),
+        trailing:Text(leave['status']?.toString().toUpperCase()??'PENDING')),
+    ]));
+  }
+  Future<void> _requestStudentLeave() async {
+    if (_s.link?.role != 'student' || _busy) return;
+    final today = attendanceIndiaTime(DateTime.now());
+    final first = DateTime(today.year,today.month,today.day);
+    final range = await showDateRangePicker(
+      context:context, firstDate:first, lastDate:first.add(const Duration(days:90)),
+      helpText:'Select student leave dates',
+    );
+    if (range == null || !mounted) return;
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Student leave request'),
+      content:TextField(controller:controller,minLines:3,maxLines:5,maxLength:500,
+        decoration:const InputDecoration(labelText:'Reason (minimum 5 characters)')),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,controller.text.trim()),
+          child:const Text('Submit request')),
+      ],
+    ));
+    controller.dispose();
+    if (reason == null || !mounted) return;
+    if (reason.length < 5 || reason.length > 500) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a reason between 5 and 500 characters.')));
+      return;
+    }
+    setState(()=>_busy=true);
+    try {
+      final requestId=base64UrlEncode(List.generate(24,(_)=>Random.secure().nextInt(256))).replaceAll('=','');
+      await _s.schoolCall('mobile_leave_request',{
+        'startDate':_day(range.start),'endDate':_day(range.end),
+        'reason':reason,'requestId':requestId,
+      });
+      if (!mounted) return;
+      await _load(afterSignal:true);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Leave request submitted. Waiting for school approval.')));
+    } catch(e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content:Text(e.toString().replaceFirst('Bad state: ',''))));
+    } finally {
+      if (mounted) setState(()=>_busy=false);
+    }
+  }
+
   Widget _attendancePage() {
     final today = attendanceIndiaTime(DateTime.now());
     final lockReason = _s.attendanceLockFor('entry');
     final exitLock = _s.attendanceLockFor('exit');
-    var working = 0;
-    for (
-      var d = DateTime(_month.year, _month.month);
-      d.month == _month.month && !d.isAfter(today);
-      d = d.add(const Duration(days: 1))
-    ) {
-      if (_open(d)) working++;
+    final monthCalendar = _s.attendanceCalendarForMonth(_monthKey);
+    final closed = monthCalendar?['closedWeekdays'];
+    final overrides = monthCalendar?['overrides'];
+    final calendarKnown = closed is List && overrides is Map;
+    final todayKey = _day(today);
+    final workingDays = <String>{};
+    if (closed is List && overrides is Map) {
+      for (var d = DateTime.utc(_month.year, _month.month);
+          d.month == _month.month && _day(d).compareTo(todayKey) <= 0;
+          d = d.add(const Duration(days: 1))) {
+        final key = _day(d);
+        final override = overrides[key];
+        if (override is bool ? override : !closed.contains(d.weekday % 7)) {
+          workingDays.add(key);
+        }
+      }
     }
-    final present = _attendance
-        .where((r) => r['checkIn'] != null)
-        .map((r) => r['date'])
-        .toSet()
-        .length;
+    final leaveRequests = _list(_s.dashboard['leaveRequests']);
+    final approvedLeaveDays = <String>{};
+    for (final leave in leaveRequests.where((r)=>r['status']=='approved')) {
+      final from=DateTime.tryParse(leave['startDate']?.toString() ?? '');
+      final to=DateTime.tryParse(leave['endDate']?.toString() ?? '');
+      if(from==null||to==null||to.isBefore(from))continue;
+      for(var day=DateTime(from.year,from.month,from.day);!day.isAfter(to);day=day.add(const Duration(days:1))){
+        final key=_day(day);
+        if(key.startsWith('$_monthKey-')&&key.compareTo(todayKey)<=0)approvedLeaveDays.add(key);
+      }
+    }
+    final recordedDays = _attendance
+        .where((r) => r['checkIn'] is num && (r['checkIn'] as num) > 0 &&
+          r['date'] is String && (r['date'] as String).startsWith('$_monthKey-') &&
+          (r['date'] as String).compareTo(todayKey) <= 0)
+        .map((r) => r['date'] as String).toSet();
+    workingDays.removeAll(approvedLeaveDays.difference(recordedDays));
+    final working = workingDays.length, present = recordedDays.length;
+    final onWorkingDays = recordedDays.intersection(workingDays).length;
+    final halfDayDays = _attendance.where((r)=>r['halfDayVerified']==true&&r['halfDayDecision']=='approved'&&r['date'] is String&&(r['date'] as String).startsWith('$_monthKey-')).map((r)=>r['date'] as String).toSet();
+    final halfDayCredit = halfDayDays.intersection(workingDays).length * 0.5;
+    final attendanceCredit = onWorkingDays - halfDayCredit;
+    final verifiedAbsentDays = _attendance.where((r)=>r['verifiedAbsent']==true&&r['date'] is String&&(r['date'] as String).startsWith('$_monthKey-')).map((r)=>r['date'] as String).toSet().length;
+    final policy = _s.dashboard['attendanceStatus'];
+    final schoolOpen = policy is Map && policy['day'] == todayKey && policy['open'] is bool
+        ? policy['open'] as bool : _open(today);
     String time(dynamic n) {
       if (n is! num) return '—';
-      final d = DateTime.fromMillisecondsSinceEpoch(n.toInt());
-      return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+      final d = attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(n.toInt()));
+      return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')} IST';
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _heading('Attendance', 'Your school day at a glance'),
+        if (_s.attendancePending > 0)
+          _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${_s.attendancePending} saved capture(s) awaiting school confirmation. Do not submit again.'),
+            if (_s.attendanceAccepted > 0)
+              Text('${_s.attendanceAccepted} accepted by server; final confirmation pending.'),
+          ])),
+        if (_s.attendanceFailure.isNotEmpty)
+          _card(Text(_s.attendanceFailure)),
+        _card(Container(
+          decoration:BoxDecoration(
+            borderRadius:BorderRadius.circular(16),
+            gradient:LinearGradient(colors:[
+              Colors.teal.withValues(alpha:0.22),
+              Theme.of(context).colorScheme.surface.withValues(alpha:0.9),
+            ]),
+          ),
+          padding:const EdgeInsets.all(14),
+          child:Row(children:[
+            Icon(
+              policy is Map && policy['verifiedAbsent']==true ? Icons.event_busy :
+              policy is Map && policy['recorded']==true ? Icons.verified :
+              _s.attendancePending>0 ? Icons.cloud_upload_outlined : Icons.fingerprint,
+              size:32,color:Colors.tealAccent),
+            const SizedBox(width:12),
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              const Text("Today's attendance",style:TextStyle(fontWeight:FontWeight.bold)),
+              Text(
+                policy is Map && policy['verifiedAbsent']==true ? 'Verified absent by school' :
+                policy is Map && policy['recorded']==true ? 'Attendance captured for today' :
+                _s.attendancePending>0 ? 'Saved locally • confirmation pending' :
+                schoolOpen ? 'Ready for secure check-in' : 'School closed',
+              ),
+            ])),
+          ]),
+        )),
+        if (_history.error != null)
+          _card(const Text('Attendance history could not refresh. Previously confirmed records are retained.')),
+        if (!_history.ready && _history.error == null)
+          const LinearProgressIndicator(),
         Row(
           children: [
             IconButton(
@@ -1300,13 +1432,13 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const Text('Present days'),
+                  const Text('Recorded days'),
                 ],
               ),
               Column(
                 children: [
                   Text(
-                    '$working',
+                    calendarKnown ? '$working' : '—',
                     style: const TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.bold,
@@ -1318,28 +1450,36 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
               Column(
                 children: [
                   Text(
-                    !_history.ready || working == 0
+                    !_history.ready || !calendarKnown || working == 0
                         ? '—'
-                        : '${(present / working * 100).clamp(0, 100).toStringAsFixed(0)}%',
+                        : '${(attendanceCredit / working * 100).toStringAsFixed(0)}%',
                     style: const TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.bold,
                       color: Colors.tealAccent,
                     ),
                   ),
-                  const Text('Attendance'),
+                  const Text('Recorded %'),
                 ],
               ),
             ],
           ),
         ),
+        if (!calendarKnown)
+          _card(const Text('School calendar for this month is not confirmed. Percentage is unavailable.')),
+        if (verifiedAbsentDays > 0)
+          _card(Text('Verified absent: $verifiedAbsentDays day(s). Contact the school administrator if this needs correction.')),
+        if (halfDayDays.isNotEmpty)
+          _card(Text('Admin-approved half days: ${halfDayDays.length}. Each contributes 50% attendance credit.')),
+        const Text('Missing records do not confirm absence.', style: TextStyle(fontSize: 12)),
+        const SizedBox(height: 12),
         if (_s.attendanceScheduleLabel.isNotEmpty)
           _card(Row(children: [
             const Icon(Icons.schedule, color: Colors.tealAccent),
             const SizedBox(width: 12),
             Expanded(child: Text(_s.attendanceScheduleLabel)),
           ])),
-        if (!_open(today))
+        if (!schoolOpen)
           _card(const Text('School is closed today. Attendance is disabled.'))
         else ...[
           if (lockReason.isNotEmpty) _card(Text(lockReason)),
@@ -1373,6 +1513,8 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
             ),
           const SizedBox(height: 18),
         ],
+        if (_teacher && _s.classAttendanceAssignments.isNotEmpty)
+          _card(TeacherClassAttendanceSection(session: _s)),
         ..._attendance.map(
           (r) => _card(
             Row(
@@ -1382,6 +1524,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(r['date'].toString()),
+                      if(r['verifiedAbsent']==true) const Text('Verified absent by school',style:TextStyle(color:Colors.orangeAccent,fontSize:12))
+                      else if(r['halfDayVerified']==true&&r['halfDayDecision']=='approved') const Text('Admin-approved half day • 50% credit',style:TextStyle(color:Colors.tealAccent,fontSize:12))
+                      else if(r['lateArrival']==true) const Text('Late arrival',style:TextStyle(color:Colors.orangeAccent,fontSize:12)),
                       if (r['captureTimeSource'] == 'DEVICE_REPORTED')
                         const Text(
                           'Attendance time',
@@ -1658,6 +1803,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _heading('School calendar', 'Open days, holidays and school closures'),
+      if (_s.link?.role == 'student') _studentLeavePanel(),
       _card(
         CalendarDatePicker(
           initialDate: _selectedDay,
@@ -1695,7 +1841,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   Widget build(BuildContext context) {
     final pages = _teacher
         ? [_attendancePage, _salary, _calendar]
-        : [_home, _attendancePage, _documents, _fees, _calendar];
+        : _staff
+            ? [_home, _attendancePage, _calendar]
+            : [_home, _documents, _fees, _calendar];
     return Scaffold(
       appBar: AppBar(
         title: const VidyaSaarthiBrand(),
@@ -1789,46 +1937,19 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         selectedIndex: _page,
         onDestinationSelected: (i) {
           setState(() => _page = i);
-          if (i == (_teacher ? 0 : 1)) _loadAttendance();
-          if (!_teacher && i == 2) unawaited(_load(afterSignal: true));
+          if (_canSelfAttend && i == (_teacher ? 0 : 1)) _loadAttendance();
+          if (!_teacher && !_staff && i == 1) unawaited(_load(afterSignal: true));
         },
-        destinations: _teacher
-            ? const [
-                NavigationDestination(
-                  icon: Icon(Icons.fact_check_outlined),
-                  label: 'Attendance',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.account_balance_wallet_outlined),
-                  label: 'Salary',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.calendar_month),
-                  label: 'Calendar',
-                ),
-              ]
-            : const [
-                NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.fact_check_outlined),
-                  label: 'Attendance',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.badge_outlined),
-                  label: 'Documents',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.payments_outlined),
-                  label: 'Fees',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.calendar_month),
-                  label: 'Calendar',
-                ),
-              ],
+        destinations: [
+          if (!_teacher) const NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+          if (_canSelfAttend) const NavigationDestination(icon: Icon(Icons.fact_check_outlined), label: 'Attendance'),
+          if (_teacher) const NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Salary'),
+          if (!_canSelfAttend) ...const [
+            NavigationDestination(icon: Icon(Icons.badge_outlined), label: 'Documents'),
+            NavigationDestination(icon: Icon(Icons.payments_outlined), label: 'Fees'),
+          ],
+          const NavigationDestination(icon: Icon(Icons.calendar_month), label: 'Calendar'),
+        ],
       ),
     );
   }

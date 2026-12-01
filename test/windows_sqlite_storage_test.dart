@@ -101,7 +101,7 @@ Map<String, dynamic> fixture(String file) => {
         },
         'B': {
           'identity': {'schoolId': schoolB},
-          'collections': {
+          'collections': <String, dynamic>{
             'students_directory': {
               'same-id': {'schoolId': schoolB, 'name': 'School B only'}
             }
@@ -110,6 +110,34 @@ Map<String, dynamic> fixture(String file) => {
       }
     };
 void main() {
+  test('indexed attendance range isolates school, role and dates without changing records', () async {
+    final dir = await Directory.systemTemp.createTemp('vs-sql-attendance-range-');
+    final store = await WindowsSqliteStore.open('${dir.path}/${WindowsSqliteStore.databaseName}');
+    try {
+      final root = fixture('retained.jpg');
+      final a = root['profiles']['A']['collections'] as Map;
+      final b = (root['profiles']['B']['collections'] as Map).cast<String,dynamic>();
+      Map<String,dynamic> row(String date,String role,String school) =>
+        {'date':date,'role':role,'schoolId':school,'checkIn':1};
+      a['attendance_records'] = {
+        'included':row('2026-11-30','student',schoolA),
+        'before':row('2026-11-29','student',schoolA),
+        'after':row('2026-12-01','student',schoolA),
+        'teacher':row('2026-11-30','teacher',schoolA),
+      };
+      b['attendance_records'] = {'foreign':row('2026-11-30','student',schoolB)};
+      await store.writeRoot(root);
+      final result = await store.readAttendanceRange('A','student','2026-11-30','2026-12-01');
+      expect(result.keys,['included']);
+      expect(result['included'],a['attendance_records']['included']);
+      expect((await store.readAttendanceRange('B','student','2026-11-30','2026-12-01')).keys,['foreign']);
+      expect((await store.readCollection('A','attendance_records')).length,4);
+    } finally {
+      await store.close();
+      await dir.delete(recursive:true);
+    }
+  });
+
   test('100000 records across 17 categories survive explicit migration with queue evidence', () async {
     final dir = await Directory.systemTemp.createTemp('vs-sql-large-migration-');
     final root = fixture('retained-photo.jpg');

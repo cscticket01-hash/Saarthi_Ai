@@ -1466,8 +1466,14 @@ function VS_managedHandle(e) {
     else if(b.action==='managed_attendance_batch'){result=VS_managedAttendanceBatch(b);}
     else if(b.action==='managed_summary'){result=VS_managedSummary();}
     else if(['managed_import_sheet_setup','managed_import_sheet_read'].indexOf(b.action)>=0){result=VS_importSheet(b);}
-    else if(b.action==='managed_records_batch'){result=VS_managedRecordBatch(b);}
-    else if(b.action==='managed_records'){result=VS_managedRecord(b);}
+    else if(b.action==='managed_records_batch'){
+      if(Array.isArray(b.operations)&&b.operations.some(op=>op&&op.collection==='school_settings'&&String(op.id||'').startsWith('attendance_class_receipt_')))throw new Error('Class receipt is managed by the attendance delivery owner');
+      result=VS_managedRecordBatch(b);
+    }
+    else if(b.action==='managed_records'){
+      if(b.collection==='school_settings'&&b.operation!=='read'&&String(b.id||'').startsWith('attendance_class_receipt_'))throw new Error('Class receipt is managed by the attendance delivery owner');
+      result=VS_managedRecord(b);
+    }
     else if(b.action==='managed_upload_resumable'){result=VS_managedResumableUpload(b);}
     else if(b.action==='managed_upload_receipt'){result=VS_managedPhotoReceipt(b);}
     else if(b.action==='managed_upload'){
@@ -1608,11 +1614,11 @@ function VS_layoutTargets(collection) {
 }
 function VS_layoutPartition(collection,data) {
   const role=String(data.role||data.ownerRole||data.personRole||data.staffType||data.staffCategory||data.type||'').toLowerCase().replace(/[ _-]/g,'');
-  if(collection==='teacher_attendance')return role==='teacher'?0:['staff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0?1:2;
+  if(collection==='teacher_attendance')return role==='teacher'?0:['staff','officestaff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0?1:2;
   if(collection==='teachers_directory')return ['teacher','teaching','teachingstaff'].indexOf(role)>=0?0:['staff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0?1:2;
   if(['attendance_records','attendance_logs'].indexOf(collection)>=0){
     if(role==='student'||data.studentId&&!data.teacherId)return 0;
-    if(['staff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0)return 2;
+    if(['staff','officestaff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0)return 2;
     if(role==='teacher'||data.teacherId&&!data.studentId)return 1;
     return 3;
   }
@@ -2334,8 +2340,14 @@ function VS_managedAttendanceBatch(b) {
     const elapsed=Date.now()-started;
     if(acknowledgements.length&&(elapsed>=budget||elapsed+longest>=budget))break;
     const before=Date.now();
-    try{VS_managedMobile(Object.assign({},op.request,{action:'mobile_mark_attendance',operationId:op.operationId}),b.lease);acknowledgements.push({operationId:op.operationId,success:true});}
-    catch(e){const authoritative=/School (session expired|record or ID|licence|is closed)|already recorded|outside the school schedule|capture date needs school review|Attendance can be marked|own school ID|Accurate school location/.test(e.message||'');acknowledgements.push({operationId:op.operationId,success:false,authoritative:authoritative});}
+    try{
+     const classBatch=op.request.action==='mobile_class_commit';
+     const result=VS_managedMobile(Object.assign({},op.request,{action:classBatch?'mobile_class_commit':'mobile_mark_attendance',operationId:op.operationId}),b.lease,true);
+     if(classBatch)acknowledgements.push({operationId:op.operationId,success:result.classComplete===true,
+      progress:result.classComplete!==true,verifiedCount:result.verifiedCount,submissionHash:result.submissionHash});
+     else acknowledgements.push({operationId:op.operationId,success:true});
+    }
+    catch(e){const authoritative=/School (session expired|record or ID|licence|is closed)|already recorded|outside the school schedule|capture date needs school review|Attendance can be marked|own school ID|Accurate school location|check-out is disabled|verified absent by the school|Attendance identity changed|Class attendance .*school review|Class attendance .*conflict/.test(e.message||'');acknowledgements.push({operationId:op.operationId,success:false,authoritative:authoritative});}
     longest=Math.max(longest,Date.now()-before);
   }
   return {acknowledgements:acknowledgements,deferredCount:b.operations.length-acknowledgements.length,partial:acknowledgements.length<b.operations.length};

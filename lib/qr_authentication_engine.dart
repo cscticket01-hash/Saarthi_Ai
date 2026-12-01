@@ -41,13 +41,25 @@ class QrAuthenticationEngine {
     final person = session['person'];
     if (person is! Map)
       throw StateError('School returned an invalid person record.');
-    for (final key in [
-      'personId',
-      link.role == 'teacher' ? 'teacherId' : 'studentId',
-    ]) {
-      if (person[key] != null && person[key].toString() != link.personId) {
-        throw StateError('ID and school person record do not match.');
-      }
+    final stable = person['mobileStableId']?.toString();
+    final document = person['id']?.toString();
+    final alias = link.cardIssueId.isEmpty && stable != null &&
+        stable.isNotEmpty && document == link.personId;
+    final owner = session['personId']?.toString();
+    final legacyPerson = person['personId']?.toString();
+    if ((owner != null && owner != link.personId && !(alias && owner == stable)) ||
+        (legacyPerson != null && legacyPerson != link.personId && !(alias && legacyPerson == stable)) ||
+        (stable != null && stable != link.personId && !alias) ||
+        (session['role'] != null && session['role'] != link.role)) {
+      throw StateError('ID and school person record do not match.');
+    }
+    if (link.role == 'student' && person['studentId'] != null &&
+        person['studentId'].toString() != link.personId && stable == null) {
+      throw StateError('ID and school person record do not match.');
+    }
+    if (link.role == 'teacher' && person['teacherId'] != null &&
+        person['teacherId'].toString() != link.personId && stable == null) {
+      throw StateError('ID and school person record do not match.');
     }
     if (!restored && link.cardIssueId.isNotEmpty &&
         (session['cardReaderEnforced'] != true || session['cardIssueId'] != link.cardIssueId || session['cardAuthorizationToken'] is! String || session['cardOfflineLease'] is! String)) {

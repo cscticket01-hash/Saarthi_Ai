@@ -15,6 +15,8 @@ Duration managedSchoolRequestTimeout(String action) =>
       'mobile_dashboard',
       'mobile_document',
       'mobile_attendance_list',
+      'mobile_class_roster',
+      'mobile_class_submit',
       'mobile_asset',
       'mobile_notice',
     }.contains(action)

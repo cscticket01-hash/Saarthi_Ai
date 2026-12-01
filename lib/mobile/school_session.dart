@@ -232,6 +232,24 @@ class SchoolSession {
     }
   }
 
+  // Older cards identify a document; newer cards identify a stable person.
+  // Match both against the authenticated profile, and leave signature verification
+  // to the broker/edge. Never substitute a different QR or school.
+  bool _attendancePermitOwnerMatches(Map p, SchoolLink current) {
+    final document = person['id']?.toString() ?? current.personId;
+    final stable = person['mobileStableId']?.toString();
+    final permitPerson = p['personId'];
+    return p['schoolId'] == current.schoolId &&
+        p['role'] == current.role &&
+        p['documentId'] == document &&
+        permitPerson is String && permitPerson.isNotEmpty &&
+        permitPerson.length <= 200 && !permitPerson.contains('/') &&
+        (stable != null && stable.isNotEmpty
+            ? permitPerson == stable &&
+                (current.personId == stable || current.personId == document)
+            : current.personId == document || current.personId == permitPerson);
+  }
+
   String? get _currentAttendancePermit {
     final token = _cachedAttendancePermit, current = link;
     if (token == null || current == null || !cachedAccessAllowed) return null;
@@ -247,9 +265,7 @@ class SchoolSession {
               )
               as Map;
       if (p['purpose'] != 'attendance' ||
-          p['schoolId'] != current.schoolId ||
-          p['role'] != current.role ||
-          p['documentId'] != current.personId ||
+          !_attendancePermitOwnerMatches(p, current) ||
           p['day'] != attendanceDay(DateTime.now()) ||
           p['expiresAt'] is! int ||
           p['expiresAt'] <= DateTime.now().millisecondsSinceEpoch + 2000 ||
@@ -260,7 +276,7 @@ class SchoolSession {
               sha256
                   .convert(
                     utf8.encode(
-                      '${current.role}/${current.personId}/${current.linkToken}',
+                      '${current.role}/${p['documentId']}/${current.linkToken}',
                     ),
                   )
                   .toString())
@@ -293,6 +309,7 @@ class SchoolSession {
   bool _historyEntry = false, _historyExit = false;
   String get attendanceLockReason => attendanceLockFor('entry');
   String attendanceLockFor(String mode) {
+    if (link?.role == 'student') return 'Student attendance is recorded by the class teacher.';
     final day = attendanceDay(DateTime.now());
     if (!attendanceStatusReady ||
         _attendanceStatusOwner != _attendanceOwner ||
@@ -308,25 +325,32 @@ class SchoolSession {
         status is Map && status['day'] == day && status['recorded'] == true;
     final exited =
         _exitedToday ||
+        status is Map && status['day'] == day && status['checkedOut'] == true ||
         (_historyOwner == _attendanceOwner &&
             _historyDay == day &&
             _historyExit);
+    if (status is Map && status['day'] == day && status['open'] == false) {
+      return 'School is closed today. Attendance is disabled.';
+    }
+    if (status is Map && status['day'] == day && status['verifiedAbsent'] == true) {
+      return 'Attendance was verified absent by the school. Contact the administrator for correction.';
+    }
     if (mode == 'exit' ? exited : entered) {
       return '${mode == 'exit' ? 'Check-out' : 'Check-in'} captured today. Locked until tomorrow, including pending submissions.';
     }
-    if (mode == 'exit' && link?.role == 'student' && !studentCheckoutEnabled) {
-      return 'This school has disabled student check-out.';
+    if (mode == 'exit' && !studentCheckoutEnabled) {
+      return 'This school has disabled check-out for your role.';
     }
     if (mode == 'exit' && !entered) return 'Check in before checking out.';
-    if (link?.role == 'student') {
+    if (link?.role == 'student' || (status is Map && status['scheduleRole'] == link?.role)) {
       if (status is! Map) {
         return 'Refresh school attendance settings before marking attendance.';
       }
       if (status['version'] != 1) {
         return 'School attendance update required. Ask the school to update its attendance backend.';
       }
-      if (!attendanceWindowAllows(status['schedule'], DateTime.now())) {
-        return 'Student attendance is locked outside the school schedule (India time).';
+      if (!attendanceModeAllows(status['schedule'], DateTime.now(), mode)) {
+        return 'Attendance is locked outside the school schedule (India time).';
       }
     }
     return '';
@@ -334,22 +358,23 @@ class SchoolSession {
 
   bool get studentCheckoutEnabled {
     final status = dashboard['attendanceStatus'];
-    final schedule = status is Map ? status['schedule'] : null;
+    final schedule = status is Map && (link?.role == 'student' || status['scheduleRole'] == link?.role)
+        ? status['schedule'] : null;
     return schedule is! Map || schedule['checkoutEnabled'] != false;
   }
 
   String get attendanceScheduleLabel {
     final status = dashboard['attendanceStatus'];
-    if (link?.role != 'student' || status is! Map || status['version'] != 1)
+    if (status is! Map || status['version'] != 1 || (link?.role != 'student' && status['scheduleRole'] != link?.role))
       return '';
     final w = status['schedule'];
     if (w == null || w is Map && w['enabled'] == false)
-      return 'Student attendance: no daily time limit.';
+      return 'Attendance: no daily time limit.';
     if (w is! Map || w['startMinute'] is! int || w['endMinute'] is! int)
       return '';
     String clock(int n) =>
         '${(n ~/ 60).toString().padLeft(2, '0')}:${(n % 60).toString().padLeft(2, '0')}';
-    return 'Student attendance: ${clock(w['startMinute'])}–${clock(w['endMinute'])} IST. Locks at closing time.';
+    return 'Attendance: ${clock(w['startMinute'])}–${clock(w['endMinute'])} IST. Locks at closing time.';
   }
 
   Future<void> refreshAttendanceStatus() async {
@@ -389,6 +414,35 @@ class SchoolSession {
   }
 
   Map<String, dynamic> _attendanceHistoryCache = {};
+  Map<String, dynamic> _attendanceCalendarCache = {};
+  Map<String,dynamic> _classRosterCache = {};
+
+  Map<String, dynamic>? attendanceCalendarForMonth(String month) {
+    final value = _attendanceCalendarCache[month];
+    if (!cachedAccessAllowed || value is! Map) return null;
+    return Map<String, dynamic>.from(value);
+  }
+
+  Map<String, dynamic>? _readAttendanceCalendar(String month, Map result) {
+    final rows = result['calendar'], settings = result['calendarSettings'];
+    if (rows is! List || settings is! Map) return null;
+    final closed = settings['closedWeekdays'] ?? [0];
+    if (closed is! List || closed.any((v) => v is! int || v < 0 || v > 6)) return null;
+    final overrides = <String, bool>{};
+    for (final row in rows) {
+      if (row is! Map) return null;
+      if (row['_syncDeleted'] == true) continue;
+      final date = row['date'] ?? row['id'];
+      if (date is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date) ||
+          !date.startsWith('$month-') || row['isOpen'] is! bool) return null;
+      final parsed = DateTime.tryParse(date);
+      if (parsed == null || parsed.toIso8601String().substring(0,10) != date) return null;
+      final open = row['isOpen'] as bool;
+      if (overrides.containsKey(date) && overrides[date] != open) return null;
+      overrides[date] = open;
+    }
+    return {'closedWeekdays': List<int>.from(closed), 'overrides': overrides};
+  }
   final _attendanceHistoryFlights =
       <String, Future<List<Map<String, dynamic>>>>{};
   List<Map<String, dynamic>>? cachedAttendanceHistory(String month) {
@@ -433,14 +487,30 @@ class SchoolSession {
       );
     final rows = value.map((r) => Map<String, dynamic>.from(r as Map)).toList();
     final before = _attendanceHistoryCache;
+    final beforeCalendar = _attendanceCalendarCache;
     final updated = {...before, month: rows};
+    final updatedCalendar = {...beforeCalendar};
+    final calendar = _readAttendanceCalendar(month, result);
+    if (calendar == null) {
+      updatedCalendar.remove(month);
+    } else {
+      updatedCalendar[month] = calendar;
+    }
     final months = updated.keys.toList()..sort();
-    while (months.length > 18) updated.remove(months.removeAt(0));
+    while (months.length > 18) {
+      final oldest = months.removeAt(0);
+      updated.remove(oldest);
+      updatedCalendar.remove(oldest);
+    }
     _attendanceHistoryCache = updated;
+    _attendanceCalendarCache = updatedCalendar;
     try {
       await _persist();
     } catch (_) {
-      if (generation == _generation) _attendanceHistoryCache = before;
+      if (generation == _generation && identical(_attendanceHistoryCache, updated)) {
+        _attendanceHistoryCache = before;
+        _attendanceCalendarCache = beforeCalendar;
+      }
       rethrow;
     }
     if (generation != _generation || !identical(current, link))
@@ -471,8 +541,8 @@ class SchoolSession {
     String mode,
   ) async {
     final owner = _attendanceOwner, current = link, generation = _generation;
-    if (owner == null || current == null || !cachedAccessAllowed)
-      throw SchoolAccessDenied('Verified school access required.');
+    if (owner == null || current == null || !cachedAccessAllowed || current.role == 'student')
+      throw SchoolAccessDenied('Verified staff attendance access required.');
     await refreshAttendanceStatus();
     if (generation != _generation || !identical(current, link))
       throw SchoolAccessDenied('School session changed.');
@@ -487,10 +557,11 @@ class SchoolSession {
     final date =
         '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
     if (date != attendanceDay(DateTime.now()) ||
-        current.role == 'student' &&
-            !attendanceWindowAllows(
+        (current.role == 'student' || (dashboard['attendanceStatus'] as Map?)?['scheduleRole'] == current.role) &&
+            !attendanceModeAllows(
               (dashboard['attendanceStatus'] as Map?)?['schedule'],
               DateTime.fromMillisecondsSinceEpoch(capturedAt),
+              mode,
             )) {
       throw StateError(
         'Attendance capture is outside today’s school schedule.',
@@ -531,6 +602,132 @@ class SchoolSession {
       throw SchoolAccessDenied(
         'School session changed; original capture retained.',
       );
+    await refreshAttendanceStatus();
+    unawaited(flushAttendance().catchError((_) {}));
+  }
+
+  /// Permission comes only from the signed school dashboard. A cached proxy
+  /// never survives the IST date boundary. The backend rechecks every capture.
+  List<Map<String,dynamic>> get classAttendanceAssignments {
+    if (link?.role != 'teacher' || link?.managed != true || !cachedAccessAllowed) return [];
+    final value = dashboard['classAttendanceAssignments'];
+    if (value is! Map || value['day'] != attendanceDay(DateTime.now()) ||
+        value['classes'] is! List) return [];
+    final seen = <String>{};
+    return [
+      for (final a in (value['classes'] as List).whereType<Map>())
+        if (a['classId'] is String &&
+            RegExp(r'^(?:[1-9]|1[0-2])$').hasMatch(a['classId'] as String) &&
+            ['proxy','permanent'].contains(a['kind']) && seen.add(a['classId'] as String))
+          Map<String,dynamic>.from(a),
+    ];
+  }
+
+  bool _classAssigned(String classId) => classAttendanceAssignments.any((a) => a['classId'] == classId);
+
+  Future<String?> classAttendanceState(String classId) async {
+    final owner = _attendanceOwner;
+    if (owner == null || link?.role != 'teacher') return null;
+    final state = await _attendanceStore.classState(owner, attendanceDay(DateTime.now()), classId);
+    if (owner != _attendanceOwner) return null;
+    return state;
+  }
+
+  Future<Map<String,dynamic>> classAttendanceRoster(String classId) async {
+    final origin = link, generation = _generation, day = attendanceDay(DateTime.now());
+    if (!_classAssigned(classId)) throw StateError('Class attendance permission is unavailable.');
+    final assignment=classAttendanceAssignments.singleWhere((a)=>a['classId']==classId);
+    Map<String,dynamic>? verified;
+    try {
+      final result=await schoolCall('mobile_class_roster', {'classId': classId});
+      if(result['classAttendanceDenied']==true){
+        _classRosterCache.remove(classId);
+        if(generation==_generation)await _persist();
+        throw StateError('Class attendance permission is no longer available.');
+      }
+      verified=result;
+    } catch(error) {
+      final transport=error is SocketException||error is TimeoutException||
+        error is http.ClientException||error is SchoolApiFailure&&error.retryable;
+      final cached=_classRosterCache[classId];
+      if(!transport||generation!=_generation||!identical(origin,link)||!cachedAccessAllowed||
+         !_classAssigned(classId)||cached is! Map||cached['day']!=day||cached['kind']!=assignment['kind'])rethrow;
+      verified={'classAttendance':cached};
+    }
+    if (generation != _generation || !identical(origin, link) || !_classAssigned(classId))
+      throw SchoolAccessDenied('Class attendance permission changed.');
+    final raw = verified['classAttendance'];
+    if (raw is! Map || raw['classId'] != classId || raw['day'] != day ||
+        !['permanent','proxy'].contains(raw['kind']) || raw['roster'] is! List ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(raw['rosterHash']?.toString() ?? ''))
+      throw StateError('Class roster needs school review.');
+    final rows = raw['roster'] as List;
+    final seen = <String>{};
+    if (rows.length > 500 || rows.any((r) => r is! Map ||
+        r['documentId'] is! String || r['personId'] is! String ||
+        (r['documentId'] as String).isEmpty || (r['personId'] as String).isEmpty ||
+        !seen.add(r['documentId'] as String))) {
+      throw StateError('Invalid class roster; original data retained.');
+    }
+    final identities = rows.map((r) => [r['documentId'],r['personId']]).toList()
+      ..sort((a,b) => (a[0] as String).compareTo(b[0] as String));
+    if (sha256.convert(utf8.encode(jsonEncode(identities))).toString() != raw['rosterHash'])
+      throw StateError('Class roster fingerprint mismatch.');
+    final accepted=Map<String,dynamic>.from(raw);
+    final old=_classRosterCache;
+    final next=<String,dynamic>{
+      for(final entry in old.entries)
+        if(entry.value is Map&&entry.value['day']==day&&_classAssigned(entry.key)&&entry.key!=classId)
+          entry.key:entry.value,
+      classId:accepted,
+    };
+    // Use the existing encrypted session snapshot, not a new student store.
+    // Evict least-recently-used roster views if the cache would grow too large.
+    while(next.length>1&&utf8.encode(jsonEncode(next)).length>750000){next.remove(next.keys.first);}
+    if(utf8.encode(jsonEncode(next)).length<=750000){
+      _classRosterCache=next;
+      try{
+        await _persist();
+        if(generation!=_generation||!identical(origin,link)||!_classAssigned(classId))
+          throw SchoolAccessDenied('Class attendance permission changed.');
+      }catch(_){
+        if(generation==_generation&&identical(_classRosterCache,next))_classRosterCache=old;
+        rethrow;
+      }
+    }
+    return accepted;
+  }
+
+  Future<void> saveClassAttendance(Map<String,dynamic> roster, List<List<String>> marks,
+      Map<String,dynamic> gps, int capturedAt) async {
+    final origin=link, owner=_attendanceOwner, generation=_generation;
+    final cls=roster['classId']?.toString() ?? '', day=attendanceDay(DateTime.now());
+    if (origin?.role != 'teacher' || owner==null || !_classAssigned(cls) ||
+        roster['day'] != day || attendanceDay(DateTime.fromMillisecondsSinceEpoch(capturedAt)) != day)
+      throw StateError('Class permission or school date changed; school review required.');
+    final raw=roster['roster'];
+    if(raw is! List || raw.isEmpty || raw.length>500 || marks.length!=raw.length)
+      throw StateError('Mark every student in the verified roster.');
+    final expected=<String,String>{for(final r in raw.whereType<Map>())
+      r['documentId'].toString():r['personId'].toString()};
+    if(expected.length!=raw.length || marks.map((m)=>m.isEmpty?'':m[0]).toSet().length!=marks.length ||
+      marks.any((m)=>m.length!=3||expected[m[0]]!=m[1]||!['present','absent','leave'].contains(m[2])))
+      throw StateError('Class roster or attendance status changed.');
+    await refreshAttendanceStatus();
+    final status=dashboard['attendanceStatus'];
+    if (generation!=_generation || !identical(origin,link) || owner!=_attendanceOwner)
+      throw SchoolAccessDenied('School session changed.');
+    if(status is Map&&status['day']==day&&(status['verifiedAbsent']==true||status['open']==false))
+      throw StateError('School attendance is closed or requires review.');
+    if (!_capturedToday && !(status is Map && status['day']==day && status['recorded']==true && status['verifiedAbsent']!=true))
+      throw StateError('Check in before recording class attendance.');
+    if (_exitedToday || status is Map && status['day']==day && status['checkedOut']==true)
+      throw StateError('Class attendance is locked after your check-out.');
+    await _attendanceStore.save(owner,day,'class:$cls',capturedAt,{
+      ...gps,'classId':cls,'day':day,'rosterHash':roster['rosterHash'],'marks':marks,
+    },oncePerMode:true);
+    if (generation!=_generation || owner!=_attendanceOwner)
+      throw SchoolAccessDenied('School session changed; original class capture retained.');
     await refreshAttendanceStatus();
     unawaited(flushAttendance().catchError((_) {}));
   }
@@ -589,10 +786,7 @@ class SchoolSession {
     } catch (_) {
       return;
     }
-    if (permit['schoolId'] != current.schoolId ||
-        permit['role'] != current.role ||
-        permit['documentId'] != current.personId)
-      return;
+    if (!_attendancePermitOwnerMatches(permit, current)) return;
     for (var batch = 0; batch < 25; batch++) {
       if (syncPaused || generation != _generation || owner != _attendanceOwner)
         break;
@@ -615,13 +809,35 @@ class SchoolSession {
         final request = {
           ...payload,
           'role': current.role,
-          'personId': current.personId,
+          'personId': permit['personId'],
+          'documentId': permit['documentId'],
           'linkToken': current.linkToken,
           'mode': row['mode'],
           'attendancePermit':
               payload['originalAttendancePermit'] ?? permitToken,
         };
+        final classMode = row['mode'] is String && (row['mode'] as String).startsWith('class:');
         if (row['state'] == 'pending') {
+          if (classMode) {
+            if(current.role!='teacher'||payload['classId']!=(row['mode'] as String).substring(6)||
+                payload['day']!=row['day'])
+              throw StateError('Class attendance identity needs school review; capture retained.');
+            final expectedId=sha256.convert(utf8.encode(jsonEncode([
+              current.schoolId,'teacher','class:${payload['classId']}',row['day'],'class',
+            ]))).toString();
+            // A previous-day request can recover an already accepted exact
+            // receipt, but the broker refuses new admission after expiry.
+            final ack=await schoolCall('mobile_class_submit',request);
+            if(ack['syncProtocol']!=2||ack['accepted']!=true||ack['cloudflareAccepted']!=true||
+                ack['operationId']!=expectedId)
+              throw StateError('Class attendance acceptance verification failed; capture retained.');
+            await _attendanceStore.finish(owner,id,lease,{
+              'state':'accepted','operationId':expectedId,'attempts':attempts,
+              'nextAt':DateTime.now().millisecondsSinceEpoch+attendanceInitialConfirmationDelay.inMilliseconds,
+              'error':'',
+            });
+            continue;
+          }
           if (payload['cardIssueId'] != null &&
               payload['cardIssueId'] != current.cardIssueId)
             throw StateError(
@@ -700,8 +916,12 @@ class SchoolSession {
             'error': '',
           });
         } else {
-          final ack = await schoolCall('mobile_attendance_status', {
-            ...request,
+          final ack = await schoolCall(classMode?'mobile_class_attendance_status':'mobile_attendance_status', {
+            // Status reads the admitted operation using the current identity,
+            // not the expired permit and GPS retained for the original capture.
+            'role':current.role,'personId':permit['personId'],'documentId':permit['documentId'],
+            'linkToken':current.linkToken,'attendancePermit':permitToken,
+            if (!classMode) 'receiptDay': row['day'],
             'operationIds': [row['operationId']],
           });
           final values = ack['operations'];
@@ -710,6 +930,13 @@ class SchoolSession {
           final operation = values.single as Map;
           if (operation['operationId'] != row['operationId'])
             throw StateError('Attendance ACK identity mismatch.');
+          if (classMode && operation['state']=='completed') {
+            final marks=payload['marks'];
+            if (marks is! List || operation['totalCount']!=marks.length ||
+                operation['verifiedCount']!=marks.length) {
+              throw StateError('Class attendance completion count mismatch; school review required.');
+            }
+          }
           final completed =
               operation['state'] == 'completed' &&
               operation['completedAt'] is num &&
@@ -885,10 +1112,26 @@ class SchoolSession {
         auroraAppearance.value = d['auroraAppearance'] == true;
         _dashboardQuotaAttempts = (d['dashboardQuotaAttempts'] as int? ?? 0).clamp(0, 5).toInt();
         _dashboardQuotaRetryAt = d['dashboardQuotaRetryAt'] as int? ?? 0;
-        if (d['cacheRole'] == link!.role)
+        if (d['cacheRole'] == link!.role) {
           _attendanceHistoryCache = Map<String, dynamic>.from(
             d['attendanceHistory'] as Map? ?? {},
           );
+          _attendanceCalendarCache = Map<String, dynamic>.from(
+            d['attendanceCalendar'] as Map? ?? {},
+          );
+          if(link?.role=='teacher'&&d['classRosterCache'] is Map){
+            final candidate=Map<String,dynamic>.from(d['classRosterCache'] as Map);
+            final day=attendanceDay(DateTime.now());
+            if(utf8.encode(jsonEncode(candidate)).length<=750000){
+              _classRosterCache={
+                for(final entry in candidate.entries)
+                  if(entry.value is Map&&entry.value['day']==day&&
+                     classAttendanceAssignments.any((a)=>a['classId']==entry.key&&a['kind']==entry.value['kind']))
+                    entry.key:entry.value,
+              };
+            }
+          }
+        }
         if (d['cloudflareLane'] is Map && link != null) _cloudflareLane = CloudflareLane.parse(Map<String, dynamic>.from(d['cloudflareLane'] as Map), link!.schoolId, schoolToken);
         if (d['lastDashboardVerifiedAt'] is num)
           lastDashboardVerifiedAt = DateTime.fromMillisecondsSinceEpoch(
@@ -937,10 +1180,18 @@ class SchoolSession {
       final requestTimeout = managedSchoolRequestTimeout(action);
       http.Response? edgeResponse;
       final lane = _cloudflareLane;
-      if (lane != null && lane.validFor(current.schoolId, schoolToken) &&
+      // The direct grant only covers today's deterministic operation IDs.
+      // Historical receipts use the broker's exact-owner authorization.
+      final historicalReceipt = action == 'mobile_attendance_status' &&
+          body['receiptDay'] != null &&
+          body['receiptDay'] != attendanceDay(DateTime.now());
+      if (!historicalReceipt && lane != null && lane.validFor(current.schoolId, schoolToken) &&
           {'mobile_mark_attendance', 'mobile_attendance_status', 'mobile_notice'}.contains(action)) {
         edgeResponse = await lane.send(_client, action, {
-          ...body, 'role': current.role, 'personId': current.personId,
+          'role': current.role,
+          'personId': person['mobileStableId']?.toString() ?? current.personId,
+          'documentId': person['id']?.toString() ?? current.personId,
+          ...body,
           'linkToken': current.linkToken, 'sessionToken': schoolToken, 'deviceId': deviceId,
         });
         unchanged();
@@ -994,6 +1245,10 @@ class SchoolSession {
         );
       }
       final d = _decodeSchoolResponse(r.body);
+      if (action.startsWith('mobile_class_') &&
+          (r.statusCode == 400 || r.statusCode == 409 || r.statusCode == 413)) {
+        throw StateError('Class attendance needs school review; original capture retained.');
+      }
       if (action == 'mobile_mark_attendance' &&
           (r.statusCode == 400 || r.statusCode == 409)) {
         final code = AttendanceRejected.reason(d, r.statusCode);
@@ -1223,6 +1478,8 @@ class SchoolSession {
       'cachePerson': link!.personId,
       'cacheRole': link!.role,
       'attendanceHistory': _attendanceHistoryCache,
+      'attendanceCalendar': _attendanceCalendarCache,
+      if(link?.role=='teacher'&&_classRosterCache.isNotEmpty)'classRosterCache':_classRosterCache,
       'dashboard': dashboard,
       'auroraAppearance': auroraAppearance.value,
       'syncPaused': syncPaused,
@@ -1506,6 +1763,9 @@ class SchoolSession {
     final previousVerified = lastDashboardVerifiedAt;
     final oldPdfs = Map<String, dynamic>.from(_pdfCache);
     final merged = {...dashboard, ...result};
+    if (link?.role != 'teacher' || !result.containsKey('classAttendanceAssignments')) {
+      merged.remove('classAttendanceAssignments');
+    }
     final removedPdfs = <String, dynamic>{};
     if(result['atomicBundleDiscoveryVersion']==1){
       // Only a newly verified signed mobile owner lookup can prove that a
@@ -1634,7 +1894,15 @@ class SchoolSession {
       throw StateError('School response exceeds cache safety limit.');
     final previousAppearance = auroraAppearance.value;
     _applyPublishedAppearance(result['publishedAppearance']);
+    final previousClassCache=_classRosterCache;
     dashboard = merged;
+    final validClasses=classAttendanceAssignments;
+    _classRosterCache={
+      for(final entry in previousClassCache.entries)
+        if(entry.value is Map&&entry.value['day']==attendanceDay(DateTime.now())&&
+          validClasses.any((a)=>a['classId']==entry.key&&a['kind']==entry.value['kind']))
+          entry.key:entry.value,
+    };
     person = Map<String, dynamic>.from(dashboard['person'] as Map? ?? person);
     for (final key in removedPdfs.keys) _pdfCache.remove(key);
     lastDashboardVerifiedAt = DateTime.now();
@@ -1649,6 +1917,7 @@ class SchoolSession {
         throw SchoolAccessDenied('School session changed.');
       auroraAppearance.value = previousAppearance;
       dashboard = old;
+      _classRosterCache=previousClassCache;
       person = oldPerson;
       lastDashboardVerifiedAt = previousVerified;
       _dashboardQuotaRetryAt = previousQuotaAt;_dashboardQuotaAttempts = previousQuotaAttempts;
@@ -1949,6 +2218,8 @@ class SchoolSession {
     auroraAppearance.value = false;
     dashboard = {};
     _attendanceHistoryCache = {};
+    _attendanceCalendarCache = {};
+    _classRosterCache={};
     _attendanceHistoryFlights.clear();
     connectionState = SchoolConnectionState.cachedOffline;
     lastDashboardVerifiedAt = null;

@@ -67,6 +67,17 @@ class AttendanceStore {
                 .convert(utf8.encode(gps['originalAttendancePermit'] as String))
                 .toString())
       throw StateError('Capture approval fingerprint mismatch.');
+    if (mode.startsWith('class:')) {
+      final cls = mode.substring(6);
+      final marks = gps['marks'];
+      if (!RegExp(r'^(?:[1-9]|1[0-2])$').hasMatch(cls) ||
+          gps['classId'] != cls || gps['day'] != day ||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(gps['rosterHash']?.toString() ?? '') ||
+          marks is! List || marks.isEmpty || marks.length > 500 ||
+          utf8.encode(jsonEncode(marks)).length > 130000) {
+        throw StateError('Invalid class attendance capture.');
+      }
+    }
     final id = sha256
         .convert(utf8.encode(jsonEncode([owner, day, mode])))
         .toString();
@@ -94,6 +105,10 @@ class AttendanceStore {
           'longitude': gps['longitude'],
           'accuracy': gps['accuracy'],
           'clientCapturedAt': capturedAt,
+          if (mode.startsWith('class:')) ...{
+            'classId': gps['classId'], 'day': day,
+            'rosterHash': gps['rosterHash'], 'marks': gps['marks'],
+          },
           if (gps['cardIssueId'] != null) 'cardIssueId': gps['cardIssueId'],
           for (final key in [
             'originalAttendancePermit',
@@ -116,6 +131,12 @@ class AttendanceStore {
         whereArgs: [owner, day, if (mode != null) mode],
         limit: 1,
       )).isNotEmpty;
+  Future<String?> classState(String owner, String day, String classId) async {
+    final rows = await (await database).query('attendance',
+      columns: ['state'], where: 'owner=? AND day=? AND mode=?',
+      whereArgs: [owner, day, 'class:$classId'], limit: 1);
+    return rows.isEmpty ? null : rows.single['state'] as String?;
+  }
   Future<List<Map<String, Object?>>> pending(String owner) async =>
       (await database).query(
         'attendance',
@@ -124,6 +145,13 @@ class AttendanceStore {
         orderBy: 'capturedAt',
         limit: 1000,
       );
+  // Exit capture is durable, but first upload waits for local entry confirmation.
+  // Accepted exits may still query their original receipt.
+  static const _dueWhere = "owner=? AND state IN (?,?) AND nextAt<=? "
+      "AND NOT (state='pending' AND (mode='exit' OR mode LIKE 'class:%') AND EXISTS "
+      "(SELECT 1 FROM attendance AS entry WHERE entry.owner=attendance.owner "
+      "AND entry.day=attendance.day AND entry.mode='entry' AND entry.state<>'completed'))";
+
   Future<Map<String, Object?>?> claim(
     String owner,
     int now,
@@ -131,7 +159,7 @@ class AttendanceStore {
   ) async => (await database).transaction((tx) async {
     final rows = await tx.query(
       'attendance',
-      where: 'owner=? AND state IN (?,?) AND nextAt<=?',
+      where: _dueWhere,
       whereArgs: [owner, 'pending', 'accepted', now],
       orderBy: 'capturedAt',
       limit: 1,
@@ -150,7 +178,7 @@ class AttendanceStore {
       (await (await database).query(
         'attendance',
         columns: ['id'],
-        where: 'owner=? AND state IN (?,?) AND nextAt<=?',
+        where: _dueWhere,
         whereArgs: [owner, 'pending', 'accepted', now],
         limit: 1,
       )).isNotEmpty;

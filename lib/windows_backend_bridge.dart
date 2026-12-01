@@ -1526,6 +1526,13 @@ class WindowsBackendBridge {
     final originProfile = FirebaseFirestore.instance.activeProfileId;
     final savedIdentity = await CentralSchoolCloud.saved();
     final localAction = _decodeBody(body);
+    // Managed schools use the signed mobile attendance protocol. Keep the
+    // legacy Windows QR route available only for non-managed legacy schools.
+    if (const {'mark_attendance','mark_student_attendance','mark_teacher_attendance'}
+            .contains(localAction['action'])) {
+      return _jsonResponse(jsonEncode({'success':false,'code':'MOBILE_ATTENDANCE_ONLY',
+        'message':'Attendance must be captured using the mobile app.'}),403);
+    }
     // The exam editor's existing POST path must use the SAME durable
     // local Exam Center Save as the Windows native exam service. In TEST
     // pilots, never bypass the Result+Marksheet batch with a direct

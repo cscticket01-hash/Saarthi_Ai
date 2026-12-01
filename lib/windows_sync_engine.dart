@@ -1039,6 +1039,8 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     );
     final incomingPending = incomingBreakdown['total']!;
     details.value = {
+      'attendanceMonitorSchoolId': school,
+      'attendanceMonitorProfileId': db.activeProfileId,
       'incomingPending':incomingPending,
       'incomingBreakdown': incomingBreakdown,
       'lanes': windowsSyncLanes(liveQueue, nowMillis),

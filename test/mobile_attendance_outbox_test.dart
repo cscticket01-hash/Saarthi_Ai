@@ -14,7 +14,7 @@ import '../lib/mobile/school_session.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
-  final fixture = Map<String, dynamic>.from((jsonDecode(File('test/fixtures/windows_person_qr.json').readAsStringSync()) as List).first);
+  final fixture = Map<String, dynamic>.from((jsonDecode(File('test/fixtures/windows_person_qr.json').readAsStringSync()) as List).firstWhere((r) => r['type'] == 'teacher'));
   final school = fixture['schoolId'] as String;
   late Directory directory;
   late AttendanceStore store;
@@ -148,6 +148,19 @@ void main() {
     expect(restored.attendanceLockFor('entry'), contains('Locked'));
     expect(restored.attendanceLockFor('exit'), contains('Locked'));
   });
+  test('offline exit waits for the original local entry confirmation', () async {
+    const owner = 'attendance-order', day = '2026-10-19';
+    final entry = await store.save(owner, day, 'entry', 1000, gps);
+    final exit = await store.save(owner, day, 'exit', 2000, gps);
+    expect((await store.claim(owner, 3000, 'entry-upload'))?['id'], entry);
+    await store.finish(owner, entry, 'entry-upload', {'state': 'accepted', 'nextAt': 5000});
+    expect(await store.hasDue(owner, 4000), false);
+    expect(await store.claim(owner, 4000, 'early-exit'), isNull);
+    expect((await store.claim(owner, 5000, 'entry-receipt'))?['id'], entry);
+    await store.finish(owner, entry, 'entry-receipt', {'state': 'completed', 'completedAt': 5001});
+    expect((await store.claim(owner, 5002, 'exit-upload'))?['id'], exit);
+  });
+
   test('concurrent daily captures commit once without replacing original payload', () async {
     final results = await Future.wait([1000, 2000].map((at) async {
       try { await store.save('owner', '2026-10-19', 'entry', at, gps, oncePerDay: true); return true; }
@@ -166,24 +179,37 @@ void main() {
     expect(attendanceWindowAllows(null, DateTime.now()), true);
     expect(attendanceDay(DateTime.parse('2026-10-19T18:30:00Z')), '2026-10-20');
   });
-  test('student requires schedule-capable school response and remote recorded state only locks its own day', () async {
-    final day = attendanceDay(DateTime.now());
-    final session = SchoolSession(attendanceStore: store, client: MockClient((_) async =>
-      http.Response(jsonEncode({'success': true, 'schoolId': school, 'projectId': school,
-        'sessionToken': 'verified', 'expiresAt': DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch,
-        'person': {'personId': fixture['personId']}}), 200)));
-    await session.login(SchoolLink.parse(SchoolLink.encodeCompact(fixture)));
-    await session.refreshAttendanceStatus();
-    expect(session.attendanceLockReason, contains('Refresh school'));
-    session.dashboard = {'attendanceStatus': {'version': 0, 'day': day}};
-    expect(session.attendanceLockReason, contains('update required'));
-    session.dashboard = {'attendanceStatus': {'version': 1, 'day': day, 'recorded': true, 'schedule': null}};
-    expect(session.attendanceLockReason, contains('Locked'));
-    session.dashboard = {'attendanceStatus': {'version': 1, 'day': '2000-01-01', 'recorded': true, 'schedule': null}};
-    expect(session.attendanceLockReason, isEmpty);
-    session.dashboard = {'attendanceStatus': {'version': 1, 'day': day, 'recorded': false,
-      'schedule': {'enabled': true, 'startMinute': 600, 'endMinute': 480}}};
-    expect(session.attendanceLockReason, contains('outside'));
+  test('check-out is independent of entry time but honors the school toggle', () {
+    final afternoon = DateTime.parse('2026-10-19T09:00:00Z');
+    const enabled = {'enabled': true, 'startMinute': 480, 'endMinute': 600, 'checkoutEnabled': true};
+    expect(attendanceModeAllows(enabled, afternoon, 'entry'), false);
+    expect(attendanceModeAllows(enabled, afternoon, 'exit'), true);
+    expect(attendanceModeAllows({...enabled, 'checkoutEnabled': false}, afternoon, 'exit'), false);
+    expect(attendanceModeAllows(enabled, afternoon, 'unknown'), false);
+  });
+  test('student cannot save self attendance even with an older verified session', () async {
+    final student = Map<String,dynamic>.from((jsonDecode(File('test/fixtures/windows_person_qr.json').readAsStringSync()) as List).firstWhere((r)=>r['type']=='student'));
+    final day=attendanceDay(DateTime.now());
+    final session=SchoolSession(attendanceStore:store,client:MockClient((_)async=>
+      http.Response(jsonEncode({'success':true,'schoolId':student['schoolId'],'projectId':student['schoolId'],
+        'sessionToken':'verified','expiresAt':DateTime.now().add(const Duration(hours:1)).millisecondsSinceEpoch,
+        'person':{'personId':student['personId']},'attendanceStatus':{'version':1,'day':day,'recorded':false,'schedule':null}}),200)));
+    await session.login(SchoolLink.parse(SchoolLink.encodeCompact(student)));
+    expect(session.attendanceLockReason,contains('class teacher'));
+    await expectLater(session.saveAttendance(gps,DateTime.now().millisecondsSinceEpoch,'entry'),throwsA(isA<SchoolAccessDenied>()));
+    expect(await (await store.database).query('attendance'),isEmpty);
+  });
+  test('class outbox stores a 250-student submission as one durable operation across restart', () async {
+    const owner='teacher-class',day='2026-10-19';
+    final marks=List.generate(250,(i)=>['doc-$i','person-$i','present']);
+    final payload={...gps,'classId':'6','day':day,'rosterHash':'a'*64,'marks':marks};
+    final id=await store.save(owner,day,'class:6',1000,payload,oncePerMode:true);
+    await expectLater(store.save(owner,day,'class:6',1001,payload,oncePerMode:true),throwsStateError);
+    await store.close();store=AttendanceStore(openDatabaseOverride:open);
+    final rows=await store.pending(owner);
+    expect(rows.length,1);expect(rows.single['id'],id);
+    expect(jsonDecode(rows.single['payload'] as String)['marks'],marks);
+    expect(await store.pending('foreign'),isEmpty);
   });
   test('SQLite commit survives restart; duplicate capture and foreign owner cannot overwrite or claim it', () async {
     final id = await store.save('owner', '2026-10-08', 'entry', 1000, gps);
@@ -444,6 +470,8 @@ void main() {
       }
       if (b['action'] == 'mobile_attendance_status') {
         statuses++;
+        expect(b['attendancePermit'], token);
+        expect(b.containsKey('clientCapturedAt'), false);
         // A response received later must get a fresh future deadline, rather
         // than reusing the timestamp from before the network request.
         await Future<void>.delayed(const Duration(milliseconds: 30));
@@ -472,7 +500,9 @@ void main() {
         greaterThanOrEqualTo(acceptedResponseAt + 1000));
     expect(accepted['nextAt'] as int,
         lessThanOrEqualTo(DateTime.now().millisecondsSinceEpoch + 1000));
-    await (await store.database).update('attendance', {'nextAt': 0});
+    final retained=Map<String,dynamic>.from(jsonDecode(accepted['payload'] as String) as Map);
+    retained['originalAttendancePermit']='expired-original';
+    await (await store.database).update('attendance', {'nextAt': 0,'payload':jsonEncode(retained)});
     await session.flushAttendance();
     expect(refreshes, 0);
     expect(marks, 1);

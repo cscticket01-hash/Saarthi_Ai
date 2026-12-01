@@ -131,9 +131,14 @@ class StaffPayroll {
     final snapshot=await FirebaseFirestore.instance.collection('attendance_records').where('personId',isEqualTo:stable).get();
     _sameSchool(profile);
     return {for(final doc in snapshot.docs)
-      if(doc.data()['role']=='teacher'&&doc.data()['personId']==stable&&doc.data()['checkIn'] is num&&(doc.data()['checkIn'] as num)>0&&
-        (doc.data()['date']?.toString()??'').startsWith('$month-'))
+      if(doc.data()['_syncDeleted']!=true&&doc.data()['role']=='teacher'&&doc.data()['personId']==stable&&doc.data()['checkIn'] is num&&(doc.data()['checkIn'] as num).isFinite&&(doc.data()['checkIn'] as num)>0&&
+        _validAttendanceDate(doc.data()['date'],month))
       doc.data()['date'].toString()};
+  }
+  static bool _validAttendanceDate(dynamic value,String month) {
+    if(value is! String||!value.startsWith('$month-')||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value))return false;
+    final date=DateTime.tryParse(value);
+    return date!=null&&date.toIso8601String().substring(0,10)==value;
   }
   static Set<String> schoolWorkingDays(String month,Iterable<Map<String,dynamic>> calendar,List<dynamic> closedWeekdays){
     rowId('attendance-calendar',month);

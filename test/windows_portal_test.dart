@@ -355,4 +355,55 @@ void main() {
     expect(tester.takeException(),isNull);
   });
 
+
+  test('approved student leave removes only that student-day from historical denominator', () {
+    final months=windowsMonthlyAttendance(records:[
+      {'date':'2026-01-01','role':'student','personId':'s1','checkIn':1},
+      {'date':'2026-01-02','role':'student','personId':'s2','checkIn':1},
+    ],calendar:[],role:'student',people:2,startYear:2026,rolloverMonth:1,
+      today:DateTime(2026,1,2),approvedLeave:[
+        {'requestType':'student_leave','status':'approved','personId':'s1',
+         'startDate':'2026-01-02','endDate':'2026-01-02'},
+      ]);
+    expect(months[0],closeTo(66.6667,0.01));
+  });
+
+  test('only admin-approved half-day records contribute half attendance credit', () {
+    final approved=windowsMonthlyAttendance(records:[
+      {'date':'2026-01-01','role':'student','personId':'s1','checkIn':1,'shortScanInterval':true,'halfDayVerified':true,'halfDayDecision':'approved'},
+      {'date':'2026-01-01','role':'student','personId':'s2','checkIn':1},
+    ],calendar:[],role:'student',people:2,startYear:2026,rolloverMonth:1,today:DateTime(2026,1,1));
+    final rejected=windowsMonthlyAttendance(records:[
+      {'date':'2026-01-01','role':'student','personId':'s1','checkIn':1,'shortScanInterval':true,'halfDayVerified':true,'halfDayDecision':'rejected'},
+      {'date':'2026-01-01','role':'student','personId':'s2','checkIn':1},
+    ],calendar:[],role:'student',people:2,startYear:2026,rolloverMonth:1,today:DateTime(2026,1,1));
+    expect(approved[0],75);expect(rejected[0],100);
+  });
+
+  test('attendance on an approved leave day still counts as present', () {
+    final months=windowsMonthlyAttendance(records:[
+      {'date':'2026-01-01','role':'student','personId':'s1','checkIn':1},
+      {'date':'2026-01-02','role':'student','personId':'s1','checkIn':1},
+      {'date':'2026-01-02','role':'student','personId':'s2','checkIn':1},
+    ],calendar:[],role:'student',people:2,startYear:2026,rolloverMonth:1,
+      today:DateTime(2026,1,2),approvedLeave:[
+        {'requestType':'student_leave','status':'approved','personId':'s1',
+         'startDate':'2026-01-02','endDate':'2026-01-02'},
+      ]);
+    expect(months[0],75);
+  });
+  test('verified class history survives an empty current roster and excludes invalid and conflicting marks',(){
+    final rows=<Map<String,dynamic>>[
+      {'role':'student','personId':'retired','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'role':'student','personId':'absent','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'absent'},
+      {'role':'student','personId':'bad','date':'2026-02-30','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'role':'student','personId':'pending','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'present','_cloudflarePending':true},
+      {'role':'student','personId':'deleted','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'present','_syncDeleted':true},
+      {'role':'student','personId':'conflict','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'role':'student','personId':'conflict','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'absent'},
+    ];
+    final result=windowsMonthlyAttendance(records:rows,calendar:[],role:'student',people:0,startYear:2026,rolloverMonth:1,today:DateTime(2026,3,2));
+    expect(result[2],50);
+  });
+
 }
