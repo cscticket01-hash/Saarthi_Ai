@@ -60,17 +60,19 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
   final Map<String,String> _marks={};
   String? _error;
   bool _loading=true,_saving=false,_rosterVerified=false;
-  String _search='';
+  String _search='',_notice='';
+  Future<void> _draftWrite=Future<void>.value();
   late final SchoolLink? _origin;
   bool get _current=>mounted&&identical(_origin,widget.session.link)&&
     widget.session.classAttendanceAssignments.any((a)=>a['classId']==widget.classId);
   @override void initState(){super.initState();_origin=widget.session.link;_load();}
   Future<void> _load() async {
-    setState((){_loading=true;_error=null;_rosterVerified=false;});
+    setState((){_loading=true;_error=null;_notice='';_rosterVerified=false;});
     try{
       final roster=await widget.session.classAttendanceRoster(widget.classId);
       if(!_current)return;
       if(roster['submissionState']!=null&&roster['submissionState']!='staging'){
+        try{await widget.session.clearClassAttendanceDraft(roster);}catch(_){}
         setState(() {
           _roster=null; _students=[]; _marks.clear();
           _error='This class already has an accepted submission. Check with the school administrator.';
@@ -84,10 +86,15 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
           final n=ai!=null&&bi!=null?ai.compareTo(bi):ar.compareTo(br);
           return n!=0?n:(a['name']?.toString()??'').compareTo(b['name']?.toString()??'');
         });
+      final sameRoster=canRetainClassMarks(_roster,roster);
+      final hadOldMarks=_marks.isNotEmpty;
+      final recovered=sameRoster?<String,String>{}:await widget.session.loadClassAttendanceDraft(roster);
+      if(!_current)return;
       setState(() {
-        if (!canRetainClassMarks(_roster,roster)) {
-          if (_marks.isNotEmpty) _error='Roster or permission changed. Review and mark the refreshed roster again.';
-          _marks.clear();
+        if(!sameRoster){
+          _marks..clear()..addAll(recovered);
+          if(recovered.isNotEmpty)_notice='Recovered ${recovered.length} locally saved marks. Review the full class before submitting.';
+          else if(hadOldMarks)_notice='Roster changed; old marks were not restored for safety.';
         }
         _roster=roster; _students=students; _rosterVerified=true;
       });
@@ -95,6 +102,20 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
     finally{if(mounted)setState(()=>_loading=false);}
   }
   int _count(String status)=>_marks.values.where((v)=>v==status).length;
+  Future<void> _persistDraft() {
+    final roster=_roster;
+    if(!_rosterVerified||roster==null)return Future<void>.value();
+    final snapshot=Map<String,String>.from(_marks);
+    final previous=_draftWrite;
+    final next=previous.catchError((_){}).then((_)=>widget.session.saveClassAttendanceDraft(roster,snapshot));
+    _draftWrite=next;
+    return next;
+  }
+  void _persistDraftSafely() {
+    unawaited(_persistDraft().catchError((Object error){
+      if(mounted)setState(()=>_notice='Local draft save needs attention. Keep this screen open and retry.');
+    }));
+  }
   Future<void> _submit() async {
     if(_saving||!_rosterVerified||!_current||_roster==null||_roster?['day']!=attendanceDay(DateTime.now())||_students.isEmpty||_marks.length!=_students.length)return;
     final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
@@ -105,12 +126,15 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
     if(accepted!=true||!_current||!_rosterVerified||_roster?['day']!=attendanceDay(DateTime.now()))return;
     setState(()=>_saving=true);
     try{
+      await _draftWrite;
+      if(!_current||!_rosterVerified||_roster==null||_roster?['day']!=attendanceDay(DateTime.now()))return;
       final position=await captureSchoolAttendanceLocation();
       if(!_current)throw StateError('Class permission changed.');
       final at=DateTime.now().millisecondsSinceEpoch;
       await widget.session.saveClassAttendance(_roster!,[
         for(final p in _students)[p['documentId'] as String,p['personId'] as String,_marks[p['documentId']]!],
       ],{'latitude':position.latitude,'longitude':position.longitude,'accuracy':position.accuracy},at);
+      try{await widget.session.clearClassAttendanceDraft(_roster!);}catch(_){}
       if(mounted){
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Class attendance saved locally. School confirmation pending.')));
         Navigator.of(context).pop();
@@ -126,6 +150,7 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
       body:_loading?const Center(child:CircularProgressIndicator()):
       SafeArea(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(_error!=null)Padding(padding:const EdgeInsets.all(12),child:Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
+        if(_notice.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),child:Text(_notice,style:TextStyle(color:Theme.of(context).colorScheme.primary))),
         if(!valid)const Padding(padding:EdgeInsets.all(12),child:Text('Class permission or date needs refresh.')),
         Padding(padding:const EdgeInsets.all(12),child:Text('${_roster?['kind']=='proxy'?'Today’s Proxy Teacher':'Class Teacher'} · ${_roster?['day']??''}')),
         Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Wrap(spacing:12,runSpacing:8,children:[
@@ -134,10 +159,10 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
           Text('Pending: ${_students.length-_marks.length}'),
         ])),
         Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-          TextButton(onPressed:!valid||_saving?null:()=>setState((){
+          TextButton(onPressed:!valid||_saving?null:(){setState((){
             for(final p in _students){_marks[p['documentId'] as String]='present';}
-          }),child:const Text('Mark entire class present')),
-          TextButton(onPressed:_saving?null:()=>setState(_marks.clear),child:const Text('Clear')),
+          });_persistDraftSafely();},child:const Text('Mark entire class present')),
+          TextButton(onPressed:!valid||_saving?null:(){setState(_marks.clear);_persistDraftSafely();},child:const Text('Clear')),
         ]),
         Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
           child:TextField(
@@ -155,9 +180,9 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
                   Wrap(spacing:7,children:[
                     for(final value in const ['present','absent','leave']) ChoiceChip(
                       label:Text(value=='present'?'Present':value=='absent'?'Absent':'Leave'),
-                      selected:_marks[id]==value,onSelected:!valid||_saving?null:(selected)=>setState((){
+                      selected:_marks[id]==value,onSelected:!valid||_saving?null:(selected){setState((){
                         if(selected){_marks[id]=value;}else{_marks.remove(id);}
-                      })),
+                      });_persistDraftSafely();}),
                   ]),
                 ]))));
           })),
