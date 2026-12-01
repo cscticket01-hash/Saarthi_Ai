@@ -24,6 +24,29 @@ void main() {
   setUp(() async { FlutterSecureStorage.setMockInitialValues({}); directory = await Directory.systemTemp.createTemp('vs-attendance-fixture'); store = AttendanceStore(openDatabaseOverride: open); });
   tearDown(() async { await store.close(); await directory.delete(recursive: true); });
   const gps = {'latitude': 24, 'longitude': 92, 'accuracy': 3};
+  test('class attendance draft survives local database restart and is bound to its roster hash', () async {
+    final owner=AttendanceStore.owner('https://school.example/exec',school,'teacher',person);
+    const day='2026-12-01', classId='5', hash='a'*64, changedHash='b'*64;
+    await store.saveClassDraft(owner,day,classId,hash,{'doc-1':'present','doc-2':'leave'},DateTime.now().millisecondsSinceEpoch);
+    expect(await store.loadClassDraft(owner,day,classId,hash),{'doc-1':'present','doc-2':'leave'});
+    await store.close();
+    store=AttendanceStore(openDatabaseOverride:openAttendance);
+    expect(await store.loadClassDraft(owner,day,classId,hash),{'doc-1':'present','doc-2':'leave'});
+    expect(await store.loadClassDraft(owner,day,classId,changedHash),isEmpty);
+    await store.saveClassDraft(owner,day,classId,changedHash,{'doc-3':'absent'},DateTime.now().millisecondsSinceEpoch+1);
+    expect(await store.loadClassDraft(owner,day,classId,changedHash),{'doc-3':'absent'});
+    await store.saveClassDraft(owner,day,classId,changedHash,{},DateTime.now().millisecondsSinceEpoch+2);
+    expect(await store.loadClassDraft(owner,day,classId,changedHash),isEmpty);
+  });
+
+  test('class attendance draft rejects invalid identities, marks and roster hashes', () async {
+    final owner=AttendanceStore.owner('https://school.example/exec',school,'teacher',person);
+    const day='2026-12-01', classId='5', hash='a'*64;
+    await expectLater(store.saveClassDraft(owner,day,classId,hash,{'':'present'},DateTime.now().millisecondsSinceEpoch),throwsStateError);
+    await expectLater(store.saveClassDraft(owner,day,classId,hash,{'doc-1':'unknown'},DateTime.now().millisecondsSinceEpoch),throwsStateError);
+    await expectLater(store.saveClassDraft(owner,day,classId,'bad',{'doc-1':'present'},DateTime.now().millisecondsSinceEpoch),throwsStateError);
+  });
+
   test('class refresh retains draft only for the exact same verified roster scope', () {
     final roster = <String,dynamic>{'classId':'5','day':'2026-12-01','kind':'permanent','rosterHash':'fingerprint'};
     expect(canRetainClassMarks(roster, {...roster}), isTrue);
