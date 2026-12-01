@@ -103,3 +103,15 @@ test('foreign registry contents are never returned as a valid school card',async
  await assert.rejects(manage({request:{...base,operation:'status'},identity:actor}),
   {status:403});
 });
+
+test('server-issued mobile card authority accepts exact active staff role identity',async()=>{
+ const db=mockFirestore(),now=()=>1781200000000,manage=createManagedCardIssueAuthority({db,now});
+ const stable='p-'+'a'.repeat(64),staff={schoolId:school,mobileStableId:stable,mobileLinkToken:'o'.repeat(43),active:true};
+ const request={schoolId:school,role:'office_staff',personId:stable,operation:'issue',
+  operationId:'office-staff-card-issue-0001',expiresAt:now()+86400000};
+ const result=await manage({request,identity:actor,readPerson:async()=>staff});
+ assert.equal(result.issued,true);assert.equal(result.state,'active');
+ assert.equal(result.qrHash,undefined,'QR hash is not exposed in public issue responses');
+  const qrHash=hash('office_staff/'+stable+'/'+staff.mobileLinkToken);
+  assert.equal((await manage({request:{schoolId:school,role:'office_staff',personId:stable,operation:'verify',cardIssueId:result.currentIssueId,qrHash},identity:actor})).valid,true);
+});

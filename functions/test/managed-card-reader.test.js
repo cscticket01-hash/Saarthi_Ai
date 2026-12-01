@@ -3,8 +3,8 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {createHash,generateKeyPairSync,verify}=require('node:crypto');
 const {createManagedCardReader}=require('../managed-card-reader');
 const hash=v=>createHash('sha256').update(v).digest('hex'),A='vs-'+'a'.repeat(32),B='vs-'+'b'.repeat(32),keys=generateKeyPairSync('ed25519');
-function fixture(){let time=1000000;const rows=new Map();const db={doc:path=>({get:async()=>({exists:rows.has(path),data:()=>structuredClone(rows.get(path))})})};
- const input={schoolId:A,role:'student',personId:'synthetic-student',linkToken:'s'.repeat(43),deviceId:'d'.repeat(43),cardIssueId:'a'.repeat(64)};
+function fixture(role='student'){let time=1000000;const rows=new Map();const db={doc:path=>({get:async()=>({exists:rows.has(path),data:()=>structuredClone(rows.get(path))})})};
+ const input={schoolId:A,role,personId:'synthetic-student',linkToken:'s'.repeat(43),deviceId:'d'.repeat(43),cardIssueId:'a'.repeat(64)};
  const login={schoolId:A,projectId:A,role:input.role,personId:input.personId,sessionToken:'t'.repeat(64),expiresAt:time+86400000,person:{id:'synthetic-student'}};
  const key='school_card_issue_registry/'+hash(JSON.stringify([A,input.role,input.personId]));
  rows.set(key,{schoolId:A,role:input.role,personId:input.personId,currentIssueId:input.cardIssueId,qrHash:hash(input.role+'/'+input.personId+'/'+input.linkToken),expiresAt:time+86400000,state:'active'});
@@ -66,4 +66,13 @@ test('original capture approval cannot be replaced, expired-replayed or moved to
  const acceptedAt=f.time();f.setTime(acceptedAt+900000);
  assert.throws(()=>f.reader.verifyCapture({schoolId:A,request}),{code:'CARD_CAPTURE_APPROVAL_EXPIRED'});
  assert.equal(f.reader.verifyCapture({schoolId:A,request,acceptedAt}).cardReaderEnforced,true);
+});
+
+test('staff roles receive the same school/session/device-bound card reader approval',async()=>{
+ for(const role of ['office_staff','other_staff']){
+  const f=fixture(role),result=await f.reader.verifyLogin(f.input,f.login);
+  assert.equal(result.cardReaderEnforced,true);
+  assert.equal(result.cardState,'active');
+  assert.equal((await call(f,result)).cardState,'active');
+ }
 });
