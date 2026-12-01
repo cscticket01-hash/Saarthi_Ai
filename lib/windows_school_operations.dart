@@ -2,6 +2,7 @@ import 'windows_support_history.dart';
 import 'cloud_transfer_status.dart';
 import 'windows_sync_engine.dart';
 import 'attendance_schedule.dart';
+import 'windows_class_teacher_assignment.dart';
 import 'windows_attendance_report.dart';
 import 'windows_staff_payroll.dart' show StaffPayroll;
 import 'windows_save_pdf.dart';
@@ -1184,7 +1185,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                           DataCell(
                             Text(
                               _role == 'student'
-                                  ? [_value(r,'studentClass'), _value(r,'section'), _value(r,'rollNo')].where((v) => v.isNotEmpty).join(' • ')
+                                  ? [_value(r,'studentClass'), _value(r,'rollNo')].where((v) => v.isNotEmpty).join(' • ')
                                   : (_value(r,'displayId').isNotEmpty ? _value(r,'displayId') : attendanceReportIdentity(r)),
                             ),
                           ),
@@ -1243,8 +1244,19 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 PopupMenuButton<String>(
                   tooltip: 'Attendance options', icon: const Icon(Icons.more_vert),
                   enabled: !_scheduleSaving,
-                  onSelected: (_) => _editSchedule(),
-                  itemBuilder: (_) => const [PopupMenuItem(value: 'schedule', child: Text('Schedule'))],
+                  onSelected: (action) {
+                    if (action == 'schedule') unawaited(_editSchedule());
+                    if (action == 'class_teacher' || action == 'proxy_teacher') {
+                      unawaited(showWindowsClassTeacherAssignment(context,
+                        profileId: _profileId, proxy: action == 'proxy_teacher',
+                        authorize: _authorizeAttendanceSetting));
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'schedule', child: Text('Schedule')),
+                    PopupMenuItem(value: 'class_teacher', child: Text('Class Teacher Assignment')),
+                    PopupMenuItem(value: 'proxy_teacher', child: Text('Proxy Teacher Assignment (Today)')),
+                  ],
                 ),
                 Wrap(spacing:6,children:[
                   for(final option in const <List<String>>[
@@ -1264,6 +1276,16 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               ],
             ),
             const SizedBox(height: 12),
+            if (_role == 'student') Wrap(spacing: 8, runSpacing: 8, children: [
+              OutlinedButton.icon(
+                onPressed: !_sameProfile ? null : () => showWindowsClassTeacherAssignment(context,
+                  profileId: _profileId, proxy: false, authorize: _authorizeAttendanceSetting),
+                icon: const Icon(Icons.groups), label: const Text('Class Teacher Assignment')),
+              OutlinedButton.icon(
+                onPressed: !_sameProfile ? null : () => showWindowsClassTeacherAssignment(context,
+                  profileId: _profileId, proxy: true, authorize: _authorizeAttendanceSetting),
+                icon: const Icon(Icons.person_add_alt_1), label: const Text('Proxy Teacher (Today)')),
+            ]),
             Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
               SegmentedButton<String>(
                 segments: const [ButtonSegment(value: 'day', label: Text('Daily')),
@@ -1367,7 +1389,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             Wrap(spacing: 10, runSpacing: 8, children: [
               if (_role == 'student') ...[
                 filter('Class', _classFilter, allRows.map((r) => _value(r,'studentClass')), (v) => _classFilter = v),
-                filter('Section', _sectionFilter, allRows.map((r) => _value(r,'section')), (v) => _sectionFilter = v),
+
               ],
               filter('Status', _statusFilter, allRows.map(_rowStatus), (v) => _statusFilter = v),
             ]),

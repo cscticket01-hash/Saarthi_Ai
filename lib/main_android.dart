@@ -547,6 +547,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   Timer? _attendanceClock;
   bool get _teacher => _s.link?.role == 'teacher';
   bool get _staff => _s.link?.role == 'office_staff' || _s.link?.role == 'other_staff';
+  bool get _canSelfAttend => _teacher || _staff;
   List<Map<String, dynamic>> _list(dynamic value) => value is List
       ? value.whereType<Map>().map((v) => Map<String, dynamic>.from(v)).toList()
       : [];
@@ -560,7 +561,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     WidgetsBinding.instance.addObserver(this);
     _s.attendanceChanges.addListener(_attendanceChanged);
     _history.addListener(_attendanceChanged);
-    unawaited(_history.selectMonth(_monthKey));
+    if (_canSelfAttend) unawaited(_history.selectMonth(_monthKey));
     unawaited(_s.refreshAttendanceStatus().catchError((_) {}));
     var previousLock = _s.attendanceLockReason;
     var previousAttendanceDay = attendanceDay(DateTime.now());
@@ -629,7 +630,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           _s.connectionState == SchoolConnectionState.syncing && _data.isEmpty;
     });
     if (_s.connectionState == SchoolConnectionState.connected &&
-        _page == (_teacher ? 0 : 1))
+        _canSelfAttend && _page == (_teacher ? 0 : 1))
       unawaited(_loadAttendance());
   }
 
@@ -662,7 +663,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           _blocked = false;
           _error = null;
         });
-      if (_page == (_teacher ? 0 : 1)) unawaited(_loadAttendance());
+      if (_canSelfAttend && _page == (_teacher ? 0 : 1)) unawaited(_loadAttendance());
       // Dashboard refresh never prefetches a school PDF for ID preview.
       unawaited(_registerManagedNotifications().catchError((_) {}));
     } on SchoolAccessDenied catch (e) {
@@ -690,7 +691,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     }
   }
 
-  Future<void> _loadAttendance() => _history.selectMonth(_monthKey);
+  Future<void> _loadAttendance() async {
+    if (_canSelfAttend) await _history.selectMonth(_monthKey);
+  }
 
   Future<void> _logout() async {
     await _s.logout();
@@ -742,7 +745,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   }
 
   Future<void> _markAttendance(String mode) async {
-    if (_busy || _s.attendanceLockFor(mode).isNotEmpty) return;
+    if (!_canSelfAttend || _busy || _s.attendanceLockFor(mode).isNotEmpty) return;
     setState(() => _busy = true);
     final activeLink = _s.link;
     try {
@@ -1845,7 +1848,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         ? [_attendancePage, _salary, _calendar]
         : _staff
             ? [_home, _attendancePage, _calendar]
-            : [_home, _attendancePage, _documents, _fees, _calendar];
+            : [_home, _documents, _fees, _calendar];
     return Scaffold(
       appBar: AppBar(
         title: const VidyaSaarthiBrand(),
@@ -1939,46 +1942,19 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         selectedIndex: _page,
         onDestinationSelected: (i) {
           setState(() => _page = i);
-          if (i == (_teacher ? 0 : 1)) _loadAttendance();
-          if (!_teacher && i == 2) unawaited(_load(afterSignal: true));
+          if (_canSelfAttend && i == (_teacher ? 0 : 1)) _loadAttendance();
+          if (!_teacher && !_staff && i == 1) unawaited(_load(afterSignal: true));
         },
-        destinations: _teacher
-            ? const [
-                NavigationDestination(
-                  icon: Icon(Icons.fact_check_outlined),
-                  label: 'Attendance',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.account_balance_wallet_outlined),
-                  label: 'Salary',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.calendar_month),
-                  label: 'Calendar',
-                ),
-              ]
-            : const [
-                NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  label: 'Home',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.fact_check_outlined),
-                  label: 'Attendance',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.badge_outlined),
-                  label: 'Documents',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.payments_outlined),
-                  label: 'Fees',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.calendar_month),
-                  label: 'Calendar',
-                ),
-              ],
+        destinations: [
+          if (!_teacher) const NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+          if (_canSelfAttend) const NavigationDestination(icon: Icon(Icons.fact_check_outlined), label: 'Attendance'),
+          if (_teacher) const NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Salary'),
+          if (!_canSelfAttend) ...const [
+            NavigationDestination(icon: Icon(Icons.badge_outlined), label: 'Documents'),
+            NavigationDestination(icon: Icon(Icons.payments_outlined), label: 'Fees'),
+          ],
+          const NavigationDestination(icon: Icon(Icons.calendar_month), label: 'Calendar'),
+        ],
       ),
     );
   }
