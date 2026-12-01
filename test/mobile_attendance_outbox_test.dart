@@ -470,6 +470,8 @@ void main() {
       }
       if (b['action'] == 'mobile_attendance_status') {
         statuses++;
+        expect(b['attendancePermit'], token);
+        expect(b.containsKey('clientCapturedAt'), false);
         // A response received later must get a fresh future deadline, rather
         // than reusing the timestamp from before the network request.
         await Future<void>.delayed(const Duration(milliseconds: 30));
@@ -498,7 +500,9 @@ void main() {
         greaterThanOrEqualTo(acceptedResponseAt + 1000));
     expect(accepted['nextAt'] as int,
         lessThanOrEqualTo(DateTime.now().millisecondsSinceEpoch + 1000));
-    await (await store.database).update('attendance', {'nextAt': 0});
+    final retained=Map<String,dynamic>.from(jsonDecode(accepted['payload'] as String) as Map);
+    retained['originalAttendancePermit']='expired-original';
+    await (await store.database).update('attendance', {'nextAt': 0,'payload':jsonEncode(retained)});
     await session.flushAttendance();
     expect(refreshes, 0);
     expect(marks, 1);

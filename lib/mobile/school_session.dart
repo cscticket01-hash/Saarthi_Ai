@@ -917,11 +917,10 @@ class SchoolSession {
           });
         } else {
           final ack = await schoolCall(classMode?'mobile_class_attendance_status':'mobile_attendance_status', {
-            if (!classMode) ...request,
-            if (classMode) ...{
-              'role':current.role,'personId':permit['personId'],'documentId':permit['documentId'],
-              'linkToken':current.linkToken,'attendancePermit':permitToken,
-            },
+            // Status reads the admitted operation using the current identity,
+            // not the expired permit and GPS retained for the original capture.
+            'role':current.role,'personId':permit['personId'],'documentId':permit['documentId'],
+            'linkToken':current.linkToken,'attendancePermit':permitToken,
             'operationIds': [row['operationId']],
           });
           final values = ack['operations'];

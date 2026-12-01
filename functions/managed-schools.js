@@ -138,6 +138,20 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   if(!lease(m).allowed||e.status!=='trial'&&!e.activated)return items.map(i=>({operationId:i.operationId,success:false,authoritative:true}));
   const permitted=[],rejected=[];
   for(const item of items){const request=item.payloadTransport==='cloudflare-v1'?cloudflareSync.decryptAttendance(item.payload):JSON.parse(unprotect(item.payload,encryptionKey));
+   if(item.mode==='class'){
+    const a=request.classAdmission;
+    if(item.schoolId!==schoolId||request.action!=='mobile_class_commit'||request.role!=='teacher'||
+       !a||a.version!==1||a.schoolId!==schoolId||a.operationId!==item.operationId||
+       a.day!==item.day||a.classId!==item.classId||a.actorPersonId!==item.actorPersonId||
+       a.actorDocumentId!==item.actorDocumentId||request.personId!==a.actorPersonId||
+       request.documentId!==a.actorDocumentId||a.submissionHash!==item.submissionHash||
+       !Array.isArray(a.roster)||a.roster.length!==item.rosterCount||!Array.isArray(a.marks)||
+       a.marks.length!==item.rosterCount||hash(JSON.stringify(a.marks))!==item.submissionHash||
+       !Number.isSafeInteger(a.approvedAt)||!Number.isSafeInteger(item.createdAt)||
+       Math.abs(a.approvedAt-item.createdAt)>120000){
+     rejected.push({operationId:item.operationId,success:false,authoritative:true});continue;
+    }
+   }
    if(cardReaderEnforced&&item.mode!=='class'){try{await readCard(schoolId,request);cardReader.verifyCapture({schoolId,request:{...request,attendancePermit:request.originalAttendancePermit},acceptedAt:item.createdAt});}catch(error){
     if([400,401,403,409].includes(error.status)){rejected.push({operationId:item.operationId,success:false,authoritative:true});continue;}throw error;
    }}

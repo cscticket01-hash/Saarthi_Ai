@@ -392,4 +392,18 @@ void main() {
       ]);
     expect(months[0],75);
   });
+  test('verified class history survives an empty current roster and excludes invalid and conflicting marks',(){
+    final rows=<Map<String,dynamic>>[
+      {'role':'student','personId':'retired','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'role':'student','personId':'absent','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'absent'},
+      {'role':'student','personId':'bad','date':'2026-02-30','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'role':'student','personId':'pending','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'present','_cloudflarePending':true},
+      {'role':'student','personId':'deleted','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'present','_syncDeleted':true},
+      {'role':'student','personId':'conflict','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'role':'student','personId':'conflict','date':'2026-03-02','source':'CLASS_TEACHER','attendanceStatus':'absent'},
+    ];
+    final result=windowsMonthlyAttendance(records:rows,calendar:[],role:'student',people:0,startYear:2026,rolloverMonth:1,today:DateTime(2026,3,2));
+    expect(result[2],50);
+  });
+
 }

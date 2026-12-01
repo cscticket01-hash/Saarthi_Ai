@@ -184,6 +184,12 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         }
       }
       if (role == 'student') {
+        // Index once rather than scanning every pupil for each leave request.
+        final rosterByPerson=<String,List<Map<String,dynamic>>>{};
+        for(final person in roster){
+          final id=attendanceReportIdentity(person);
+          if(id.isNotEmpty)(rosterByPerson[id]??=<Map<String,dynamic>>[]).add(person);
+        }
         final leaveDocs = await db.collection('school_settings')
             .where('requestType', isEqualTo: 'student_leave').get();
         if (!current()) return;
@@ -196,8 +202,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               row['startDate'] is String && row['endDate'] is String &&
               row['startDate'].toString().compareTo(schoolDateKey(day)) <= 0 &&
               row['endDate'].toString().compareTo(schoolDateKey(day)) >= 0) {
-            final person = roster.where((p) => attendanceReportIdentity(p) == row['personId']).toList();
-            if (person.length == 1) {
+            final person=rosterByPerson[row['personId']];
+            if(person!=null&&person.length==1){
               if (row['status'] == 'approved') person.single['_approvedLeave'] = 'approved';
               else if (row['status'] == 'pending') person.single['_leaveReview'] = true;
             }
@@ -1049,7 +1055,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     final name=_value(r,'markedByName').isNotEmpty?_value(r,'markedByName'):_value(r,'markedByPersonId');
     return '$name · ${r['markedByKind']=='proxy'?'Proxy':'Class Teacher'}';
   }
-  List<Map<String, dynamic>> get _visibleRecords => _displayRows.where((r) {
+  List<Map<String,dynamic>> get _visibleRecords => _filterRecords(_displayRows);
+  List<Map<String,dynamic>> _filterRecords(List<Map<String,dynamic>> rows) => rows.where((r) {
     return (_search.isEmpty || ['name','studentClass','section','rollNo','personId','documentId','displayId']
       .any((key) => _value(r,key).toLowerCase().contains(_search))) &&
       (_classFilter.isEmpty || _value(r,'studentClass') == _classFilter) &&
@@ -1287,8 +1294,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     body: LayoutBuilder(
       builder: (ctx, c) {WindowsAppearance.watch(ctx);
         final desktop = c.maxWidth >= 1100 && c.maxHeight >= 750;
-        final visibleRecords = _visibleRecords;
         final allRows = _displayRows;
+        final visibleRecords = _filterRecords(allRows);
         final pages = visibleRecords.isEmpty ? 1 : (visibleRecords.length + _pageSize - 1) ~/ _pageSize;
         final page = _pageIndex >= pages ? pages - 1 : _pageIndex;
         final pageRows = visibleRecords.skip(page * _pageSize).take(_pageSize);
