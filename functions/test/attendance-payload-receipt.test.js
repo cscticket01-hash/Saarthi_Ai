@@ -48,3 +48,14 @@ test('Office Staff and Other Staff use the same metadata-only exact-owner receip
   assert.equal(attendanceReceiptOwns({...f,row:purged,permit:{role,personId:f.request.personId,documentId:f.request.documentId}}),true);
  }
 });
+
+test('legacy document-only receipts require an exact stable generation operation ID',()=>{
+ const f=fixture(),proof=buildAttendancePayloadReceipt(f),permit={role:f.request.role,personId:f.request.personId,documentId:f.request.documentId};
+ const legacy={...proof};delete legacy.personId;
+ const row={...f.row,state:'completed',attendancePayloadPurged:true,attendanceOwnerReceipt:legacy};
+ assert.equal(attendanceReceiptOwns({...f,row,permit}),true);
+ assert.equal(attendanceReceiptOwns({...f,row,permit:{...permit,personId:'replacement-generation'}}),false);
+ assert.equal(attendanceReceiptOwns({...f,row:{...row,day:'2026-11-03'},permit}),false);
+ assert.equal(attendanceReceiptOwns({...f,row:{...row,mode:'exit'},permit}),false);
+ assert.equal(attendanceReceiptOwns({...f,row:{...row,attendanceOwnerReceipt:{...legacy,personId:legacy.documentId}},permit}),true);
+});

@@ -1005,6 +1005,19 @@ void main() {
     expect(attendanceCsvCell('a"b'), '"a""b"');
   });
 
+  test('attendance summaries never double count conflicting or unverified person-days', () {
+    final rows=<Map<String,dynamic>>[
+      {'personId':'p','date':'2026-11-30','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'personId':'p','date':'2026-11-30','source':'CLASS_TEACHER','attendanceStatus':'absent'},
+      {'personId':'q','date':'2026-11-30','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'personId':'q','date':'2026-11-30','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'personId':'bad','date':'2026-02-30','source':'CLASS_TEACHER','attendanceStatus':'present'},
+      {'personId':'pending','date':'2026-11-30','source':'CLASS_TEACHER','attendanceStatus':'present','_cloudflarePending':true},
+    ];
+    expect(attendanceStatusCount(rows,'present'),1);
+    expect(attendanceStatusCount(rows,'absent'),0);
+  });
+
   // Widget tests use a fake clock, while the local store reads its runtime
   // flags from real files even in RAM-only mode. Seed and mutate it in
   // runAsync, and advance frames separately while waiting for visible evidence.

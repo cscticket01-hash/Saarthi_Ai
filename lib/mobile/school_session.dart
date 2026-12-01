@@ -921,6 +921,7 @@ class SchoolSession {
             // not the expired permit and GPS retained for the original capture.
             'role':current.role,'personId':permit['personId'],'documentId':permit['documentId'],
             'linkToken':current.linkToken,'attendancePermit':permitToken,
+            if (!classMode) 'receiptDay': row['day'],
             'operationIds': [row['operationId']],
           });
           final values = ack['operations'];
@@ -929,6 +930,13 @@ class SchoolSession {
           final operation = values.single as Map;
           if (operation['operationId'] != row['operationId'])
             throw StateError('Attendance ACK identity mismatch.');
+          if (classMode && operation['state']=='completed') {
+            final marks=payload['marks'];
+            if (marks is! List || operation['totalCount']!=marks.length ||
+                operation['verifiedCount']!=marks.length) {
+              throw StateError('Class attendance completion count mismatch; school review required.');
+            }
+          }
           final completed =
               operation['state'] == 'completed' &&
               operation['completedAt'] is num &&
@@ -1172,7 +1180,12 @@ class SchoolSession {
       final requestTimeout = managedSchoolRequestTimeout(action);
       http.Response? edgeResponse;
       final lane = _cloudflareLane;
-      if (lane != null && lane.validFor(current.schoolId, schoolToken) &&
+      // The direct grant only covers today's deterministic operation IDs.
+      // Historical receipts use the broker's exact-owner authorization.
+      final historicalReceipt = action == 'mobile_attendance_status' &&
+          body['receiptDay'] != null &&
+          body['receiptDay'] != attendanceDay(DateTime.now());
+      if (!historicalReceipt && lane != null && lane.validFor(current.schoolId, schoolToken) &&
           {'mobile_mark_attendance', 'mobile_attendance_status', 'mobile_notice'}.contains(action)) {
         edgeResponse = await lane.send(_client, action, {
           'role': current.role,

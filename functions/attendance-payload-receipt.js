@@ -49,6 +49,21 @@ function attendancePayloadFinishValues({schoolId,operationId,row,request,verifie
 // is still validated by the broker before reaching this ownership check.
 function attendanceReceiptOwns({schoolId,operationId,row,permit}){
  const receipt=row?.attendanceOwnerReceipt;
- return SCHOOL.test(schoolId)&&HASH.test(operationId||'')&&row?.schoolId===schoolId&&row.operationId===operationId&&row.state==='completed'&&row.attendancePayloadPurged===true&&receipt?.version===1&&receipt.schoolId===schoolId&&receipt.operationId===operationId&&receipt.driveVerified===true&&HASH.test(receipt.requestHash||'')&&HASH.test(receipt.payloadHash||'')&&['student','teacher','office_staff','other_staff'].includes(receipt.role)&&validDocument(receipt.documentId)&&receipt.role===permit?.role&&(receipt.personId??receipt.documentId)===(permit.personId??permit.documentId)&&receipt.documentId===permit.documentId&&/^\d{4}-\d{2}-\d{2}$/.test(receipt.day||'')&&['entry','exit'].includes(receipt.mode);
+ if(!SCHOOL.test(schoolId)||!HASH.test(operationId||'')||row?.schoolId!==schoolId||
+    row.operationId!==operationId||row.state!=='completed'||row.attendancePayloadPurged!==true||
+    receipt?.version!==1||receipt.schoolId!==schoolId||receipt.operationId!==operationId||
+    receipt.driveVerified!==true||!HASH.test(receipt.requestHash||'')||!HASH.test(receipt.payloadHash||'')||
+    !['student','teacher','office_staff','other_staff'].includes(receipt.role)||
+    receipt.role!==permit?.role||!validDocument(receipt.documentId)||receipt.documentId!==permit.documentId||
+    !/^\d{4}-\d{2}-\d{2}$/.test(receipt.day||'')||receipt.day!==row.day||
+    !['entry','exit'].includes(receipt.mode)||receipt.mode!==row.mode)return false;
+ if(receipt.personId===permit.personId)return true;
+ // Pre-cutover receipts stored the document ID instead of the stable ID.
+ // Recover them only if the original deterministic operation ID proves the
+ // current generation; a recycled document ID alone never grants ownership.
+ if(receipt.personId!==undefined&&receipt.personId!==receipt.documentId)return false;
+ if(!validDocument(permit.personId))return false;
+ return operationId===createHash('sha256').update(JSON.stringify([
+   schoolId,permit.role,permit.personId,receipt.day,receipt.mode])).digest('hex');
 }
 module.exports={buildAttendancePayloadReceipt,attendancePayloadFinishValues,attendanceReceiptOwns};

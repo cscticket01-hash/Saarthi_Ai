@@ -1061,9 +1061,11 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
    if(!row||row.mode!=='class'||row.schoolId!==b.schoolId||row.actorPersonId!==permit.personId||row.actorDocumentId!==permit.documentId)
      fail(409,'Class attendance receipt unavailable; school review required','CLASS_ATTENDANCE_REVIEW');
    const proof=row.attendanceOwnerReceipt;
-   const verified=row.state==='completed'&&row.attendancePayloadPurged===true&&proof?.driveVerified===true&&
-     proof.schoolId===b.schoolId&&proof.operationId===ids[0]&&proof.mode==='class'&&proof.classId===row.classId&&
-     proof.personId===row.actorPersonId&&proof.documentId===row.actorDocumentId&&proof.submissionHash===row.submissionHash&&proof.rosterCount===row.rosterCount;
+   const verified=row.state==='completed'&&row.attendancePayloadPurged===true&&proof?.version===1&&proof.driveVerified===true&&
+     proof.schoolId===b.schoolId&&proof.operationId===ids[0]&&proof.mode==='class'&&proof.role==='teacher'&&proof.classId===row.classId&&proof.day===row.day&&
+     /^[a-f0-9]{64}$/.test(proof.requestHash||'')&&/^[a-f0-9]{64}$/.test(proof.payloadHash||'')&&
+     proof.personId===row.actorPersonId&&proof.documentId===row.actorDocumentId&&proof.submissionHash===row.submissionHash&&proof.rosterCount===row.rosterCount&&
+     Number.isSafeInteger(row.rosterCount)&&row.rosterCount>0&&row.verifiedCount===row.rosterCount;
    return {success:true,schoolId:b.schoolId,projectId:b.schoolId,syncProtocol:2,operations:[{operationId:ids[0],
      state:row.state==='completed'&&!verified?'needsAttention':row.state,createdAt:row.createdAt,
      totalCount:row.rosterCount,verifiedCount:row.verifiedCount||0,...(verified?{completedAt:row.completedAt}:{})}],...cardContext};

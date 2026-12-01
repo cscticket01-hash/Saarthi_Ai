@@ -47,17 +47,21 @@ int attendanceReportCount(Iterable<Map<String, dynamic>> rows, String field,
 
 /// Class marks are explicit statuses, not manufactured check-in timestamps.
 int attendanceStatusCount(Iterable<Map<String,dynamic>> rows,String status) {
-  final seen=<String>{};
+  final evidence=<String,Set<String>>{};
   for(final row in rows){
-    if(row['_syncDeleted']==true||row['_localUnrecorded']==true||row['_cloudflarePending']==true)continue;
+    if(row['_syncDeleted']==true||row['deleted']==true||row['_localUnrecorded']==true||row['_cloudflarePending']==true)continue;
     final id=attendanceReportIdentity(row),day=row['date'];
-    if(id.isEmpty||day is! String)continue;
+    if(id.isEmpty||day is! String||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day))continue;
+    final parsed=DateTime.tryParse(day);
+    if(parsed==null||attendanceReportDay(parsed)!=day)continue;
     final marked=row['source']=='CLASS_TEACHER'?row['attendanceStatus']:
       row['verifiedAbsent']==true?'absent':
       row['checkIn']!=null&&row['checkIn']!=0?'present':null;
-    if(marked==status)seen.add('$id/$day');
+    if(marked is String&&['present','absent','leave'].contains(marked)){
+      (evidence['$id/$day']??=<String>{}).add(marked);
+    }
   }
-  return seen.length;
+  return evidence.values.where((states)=>states.length==1&&states.contains(status)).length;
 }
 
 String attendanceCsvCell(Object? value) {
