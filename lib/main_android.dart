@@ -16,7 +16,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'mobile/dob_input_formatter.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -25,6 +24,8 @@ import 'package:printing/printing.dart';
 import 'mobile/school_session.dart';
 import 'mobile/record_id_card.dart';
 import 'mobile/attendance_history.dart';
+import 'mobile/attendance_location.dart';
+import 'mobile/class_attendance_screen.dart';
 import 'platform/github_updates.dart';
 import 'mobile/settings_screen.dart';
 import 'mobile/school_notifications.dart';
@@ -578,6 +579,8 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       final day = attendanceDay(now);
       if (day != previousAttendanceDay) {
         previousAttendanceDay = day;
+        if (mounted) setState(() {});
+        if (_teacher) unawaited(_load(afterSignal: true));
         unawaited(_s.refreshAttendanceStatus().catchError((_) {}));
       }
       final lock = _s.attendanceLockReason;
@@ -750,16 +753,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     final activeLink = _s.link;
     try {
       if (activeLink == null) throw StateError('Sign in to your school first.');
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied)
-        permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever)
-        throw StateError('Allow location access to verify school attendance.');
-      final position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-        timeLimit: const Duration(seconds: 20),
-      );
+      final position = await captureSchoolAttendanceLocation();
       if (!identical(activeLink, _s.link))
         throw StateError('School session changed.');
       final capturedAt = DateTime.now().millisecondsSinceEpoch;
@@ -1521,6 +1515,8 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
             ),
           const SizedBox(height: 18),
         ],
+        if (_teacher && _s.classAttendanceAssignments.isNotEmpty)
+          _card(TeacherClassAttendanceSection(session: _s)),
         ..._attendance.map(
           (r) => _card(
             Row(
