@@ -8049,11 +8049,11 @@ function VS_layoutTargets(collection) {
 }
 function VS_layoutPartition(collection,data) {
   const role=String(data.role||data.ownerRole||data.personRole||data.staffType||data.staffCategory||data.type||'').toLowerCase().replace(/[ _-]/g,'');
-  if(collection==='teacher_attendance')return role==='teacher'?0:['staff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0?1:2;
+  if(collection==='teacher_attendance')return role==='teacher'?0:['staff','officestaff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0?1:2;
   if(collection==='teachers_directory')return ['teacher','teaching','teachingstaff'].indexOf(role)>=0?0:['staff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0?1:2;
   if(['attendance_records','attendance_logs'].indexOf(collection)>=0){
     if(role==='student'||data.studentId&&!data.teacherId)return 0;
-    if(['staff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0)return 2;
+    if(['staff','officestaff','otherstaff','nonteaching','nonteachingstaff','supportstaff'].indexOf(role)>=0)return 2;
     if(role==='teacher'||data.teacherId&&!data.studentId)return 1;
     return 3;
   }
@@ -8776,7 +8776,7 @@ function VS_managedAttendanceBatch(b) {
     if(acknowledgements.length&&(elapsed>=budget||elapsed+longest>=budget))break;
     const before=Date.now();
     try{VS_managedMobile(Object.assign({},op.request,{action:'mobile_mark_attendance',operationId:op.operationId}),b.lease);acknowledgements.push({operationId:op.operationId,success:true});}
-    catch(e){const authoritative=/School (session expired|record or ID|licence|is closed)|already recorded|outside the school schedule|capture date needs school review|Attendance can be marked|own school ID|Accurate school location/.test(e.message||'');acknowledgements.push({operationId:op.operationId,success:false,authoritative:authoritative});}
+    catch(e){const authoritative=/School (session expired|record or ID|licence|is closed)|already recorded|outside the school schedule|capture date needs school review|Attendance can be marked|own school ID|Accurate school location|check-out is disabled|verified absent by the school|Attendance identity changed/.test(e.message||'');acknowledgements.push({operationId:op.operationId,success:false,authoritative:authoritative});}
     longest=Math.max(longest,Date.now()-before);
   }
   return {acknowledgements:acknowledgements,deferredCount:b.operations.length-acknowledgements.length,partial:acknowledgements.length<b.operations.length};
@@ -9275,8 +9275,9 @@ function VS_person(b){
  let p=VS_get(col,personId);if(!p||p.mobileLinkToken!==token){
   const found=VS_query(col,'mobileLinkToken',token);p=found.length===1?found[0]:null;
  }
- if(!p||p.active===false||p.mobileLinkToken!==token)throw new Error('This QR does not belong to the active school');
- if(p.mobileStableId&&p.mobileStableId!==personId)throw new Error('School person identity changed; scan the new ID');
+ if(!p||p.active===false||p.inactive===true||p.deleted===true||p._syncDeleted===true||p.mobileLinkToken!==token)throw new Error('This QR does not belong to the active school');
+ // Legacy document IDs still require the exact active row and token.
+ if(personId!==p.id&&personId!==p.mobileStableId)throw new Error('School person identity changed; scan the new ID');
  return {person:p,role:type};
 }
 function VS_session(b){
@@ -9292,7 +9293,7 @@ function VS_session(b){
   if(!person||person.mobileLinkToken!==doc.linkToken){
    const found=VS_query(col,'mobileLinkToken',doc.linkToken);person=found.length===1?found[0]:null;
   }
-  if(!person||person.active===false||person.mobileLinkToken!==doc.linkToken||
+  if(!person||person.active===false||person.inactive===true||person.deleted===true||person._syncDeleted===true||person.mobileLinkToken!==doc.linkToken||
     person.mobileStableId&&person.mobileStableId!==doc.personId)throw new Error('School record or ID card was changed; scan again');
  }
  return {doc:doc,person:person,role:doc.role,personId:person.mobileStableId||doc.personId};
@@ -9481,16 +9482,16 @@ function VS_mobileAction(b){
   const validDay=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Utilities.formatDate(new Date(value+'T12:00:00+05:30'),'Asia/Kolkata','yyyy-MM-dd')===value;
   if(!validDay(start)||!validDay(end)||end<start||!validDay(VS_day()))throw new Error('Select a valid leave date range');
   const days=Math.round((new Date(end+'T12:00:00+05:30')-new Date(start+'T12:00:00+05:30'))/86400000)+1;
-  if(start<VS_day()||start>Utilities.formatDate(new Date(Date.now()+90*86400000),'Asia/Kolkata','yyyy-MM-dd')||days<1||days>31)throw new Error('Student leave requests must be 1–31 days and within the next 90 days');
   if(reason.length<5||reason.length>500||!/^[-A-Za-z0-9_]{16,100}$/.test(requestId))throw new Error('Enter a reason and retry the leave request');
-  const existing=VS_query('school_settings','personId',session.personId).filter(row=>row.requestType==='student_leave'&&['pending','approved'].includes(row.status));
-  if(existing.some(row=>row.startDate<=end&&row.endDate>=start))throw new Error('A pending or approved leave already overlaps these dates');
   const id='student_leave_'+VS_hash(JSON.stringify([school,session.personId,requestId]));
   const prior=VS_get('school_settings',id);
   if(prior){
-   if(prior.personId!==session.personId||prior.requestId!==requestId||prior.startDate!==start||prior.endDate!==end)throw new Error('Leave request identity conflict');
+   if(prior.personId!==session.personId||prior.requestId!==requestId||prior.startDate!==start||prior.endDate!==end||prior.reason!==reason)throw new Error('Leave request identity conflict');
    return {success:true,leaveRequest:prior,duplicate:true};
   }
+  if(start<VS_day()||start>Utilities.formatDate(new Date(Date.now()+90*86400000),'Asia/Kolkata','yyyy-MM-dd')||days<1||days>31)throw new Error('Student leave requests must be 1–31 days and within the next 90 days');
+  const existing=VS_query('school_settings','personId',session.personId).filter(row=>row.requestType==='student_leave'&&['pending','approved'].includes(row.status));
+  if(existing.some(row=>row.startDate<=end&&row.endDate>=start))throw new Error('A pending or approved leave already overlaps these dates');
   const row={schoolId:school,id:id,requestType:'student_leave',role:'student',ownerRole:'student',
    personId:session.personId,documentId:session.person.id,studentId:session.person.id,
    studentName:session.person.name||'',studentClass:session.person.class||'',rollNo:session.person.rollNo||'',
@@ -9516,7 +9517,7 @@ function VS_mobileAction(b){
    const current=VS_get('attendance_records',id)||{};const mode=b.mode==='exit'?'exit':'entry';
    if(current.verifiedAbsent===true)throw new Error('Attendance has been verified absent by the school. Contact the administrator for correction.');
    const operationField=mode==='entry'?'entryOperationId':'exitOperationId';
-   if(b.personId&&b.personId!==session.personId||b.documentId&&b.documentId!==session.person.id)throw new Error('Attendance identity changed; scan the current school ID again');
+   if(!(b.personId===session.personId&&(b.documentId===undefined||b.documentId===session.person.id)||b.documentId===undefined&&b.personId===session.person.id))throw new Error('Attendance identity changed; scan the current school ID again');
    if(b.operationId&&current[operationField]===b.operationId)return {message:'Attendance already recorded',record:current};
    if(mode==='entry'&&(current.checkIn||current.checkOut))throw new Error('Today’s attendance is already recorded');
    // Replays return above before a changed schedule can reject a committed ACK.
