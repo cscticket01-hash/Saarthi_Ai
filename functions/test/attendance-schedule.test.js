@@ -22,7 +22,11 @@ test('Script enforces opening/closing minute, accepts delayed in-window capture,
  const f=fixture(),teacherRequest=f.teacherRequest(),capture=iso=>Date.parse('2026-10-19T'+iso+'Z');
  f.write('school_settings','teacher_attendance_schedule',{enabled:true,startMinute:480,endMinute:600});
  for(const at of [capture('02:29:59'),capture('04:30:00')]){
-  const r=f.mobile({...teacherRequest,clientCapturedAt:at});assert.equal(r.success,false);assert.match(r.message,/outside the school schedule/);
+  const r=f.mobile({...teacherRequest,clientCapturedAt:at});assert.equal(r.success,false);
+  // The signed public adapter sanitizes internal schedule errors. Prove the
+  // rejected capture did not create any attendance record before valid entry.
+  assert.equal(r.message,'School storage request rejected');
+  assert.equal(Object.keys(f.call({action:'managed_records',collection:'attendance_records',operation:'read'}).records).length,0);
  }
  const operationId=crypto.createHash('sha256').update('entry').digest('hex');
  const r=f.mobile({...teacherRequest,operationId,clientCapturedAt:capture('02:30:00')});assert.equal(r.success,true,JSON.stringify(r));

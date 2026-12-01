@@ -57,7 +57,9 @@ function attendanceReceiptOwns({schoolId,operationId,row,permit}){
     receipt.role!==permit?.role||!validDocument(receipt.documentId)||receipt.documentId!==permit.documentId||
     !/^\d{4}-\d{2}-\d{2}$/.test(receipt.day||'')||receipt.day!==row.day||
     !['entry','exit'].includes(receipt.mode)||receipt.mode!==row.mode)return false;
- if(receipt.personId===permit.personId)return true;
+ // Preserve the exact legacy document-only identity contract; the broker
+ // supplies a verified stable ID whenever it is available.
+ if((receipt.personId??receipt.documentId)===(permit.personId??permit.documentId))return true;
  // Pre-cutover receipts stored the document ID instead of the stable ID.
  // Recover them only if the original deterministic operation ID proves the
  // current generation; a recycled document ID alone never grants ownership.

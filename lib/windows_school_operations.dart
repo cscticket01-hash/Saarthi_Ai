@@ -620,10 +620,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             DropdownMenuItem(value:'leave',child:Text('Leave')),
           ],onChanged:(v){if(v!=null)update(()=>status=v);}),
           TextField(controller:reason,maxLength:250,minLines:2,maxLines:4,decoration:const InputDecoration(labelText:'Correction reason')),
-        ]),
+        ])),
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
           FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save correction'))],
-      ))));
+      )));
       if(confirmed!=true||!mounted||!_sameProfile||status==before['attendanceStatus'])return;
       final note=reason.text.trim();
       if(note.length<3||note.length>250)throw StateError('Enter a correction reason.');
