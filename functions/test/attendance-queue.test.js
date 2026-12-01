@@ -331,3 +331,31 @@ test('class queue preserves partial confirmed count and does not finish before e
  await q.drain();assert.equal(s.rows.get(operationId).state,'retry');assert.equal(s.rows.get(operationId).verifiedCount,20);
  time=3000;await q.drain();assert.equal(s.rows.get(operationId).state,'completed');assert.equal(s.rows.get(operationId).verifiedCount,40);
 });
+
+test('synthetic 50,000 pupil marks in 1,000 class submissions across 100 schools retain all identities through partial ACKs',async()=>{
+ const s=store();s.get=async id=>s.rows.get(id)||null;
+ let time=1000,verified=0;const applied=new Map();
+ const q=createAttendanceQueue({store:s,now:()=>time,random:()=>0,deliver:async(school,items)=>{
+  assert.equal(items.length,1);
+  const item=items[0];assert.equal(item.schoolId,school);
+  const prior=applied.get(item.operationId)||0,count=Math.min(prior+20,item.rosterCount);
+  applied.set(item.operationId,count);verified+=count-prior;
+  return [{operationId:item.operationId,submissionHash:item.submissionHash,verifiedCount:count,success:count===item.rosterCount,progress:count<item.rosterCount}];
+ }});
+ const hash=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+ for(let i=0;i<100;i++){
+  const schoolId='vs-'+i.toString(16).padStart(32,'0'),day='2026-10-07';
+  for(let c=1;c<=10;c++){
+   const classId=String(c),personId='class:'+classId,operationId=hash([schoolId,'teacher',personId,day,'class']);
+   const marks=Array.from({length:50},(_,n)=>['doc-'+n,'person-'+n,'present']);
+   const submissionHash=hash(marks),classAdmission={operationId,schoolId,day,classId,actorPersonId:'teacher-'+c,actorDocumentId:'doc-teacher-'+c,submissionHash,rosterCount:50};
+   const event={schoolId,role:'teacher',personId,day,mode:'class',payload:{marks},classAdmission};
+   assert.equal((await q.enqueue(event)).accepted,true);
+   assert.equal((await q.enqueue(event)).duplicate,true);
+  }
+ }
+ for(let turn=0;turn<1000&&q.metrics.completed<1000;turn++){time+=10000;await q.drain();}
+ assert.equal(q.metrics.completed,1000);assert.equal(verified,50000);assert.equal(s.rows.size,1000);
+ assert.equal([...s.rows.values()].filter(r=>r.state!=='completed').length,0);
+ // Isolated queue test only: no live API/Drive throughput claim.
+});

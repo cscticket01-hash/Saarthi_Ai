@@ -16,7 +16,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   final fixture = Map<String, dynamic>.from((jsonDecode(
-      File('test/fixtures/windows_person_qr.json').readAsStringSync()) as List).first);
+      File('test/fixtures/windows_person_qr.json').readAsStringSync()) as List).firstWhere((r)=>r['type']=='teacher'));
   final school = fixture['schoolId'] as String;
   final role = fixture['type'] as String;
   final person = fixture['personId'] as String;
