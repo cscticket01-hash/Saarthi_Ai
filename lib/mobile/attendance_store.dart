@@ -146,15 +146,21 @@ class AttendanceStore {
     if (utf8.encode(payload).length > 130000) {
       throw StateError('Class attendance draft is too large.');
     }
+    final parsedDay = DateTime.tryParse(day);
+    if (parsedDay == null || parsedDay.toIso8601String().substring(0,10) != day) {
+      throw StateError('Invalid class attendance draft date.');
+    }
     final db = await database;
+    var alreadySubmitted = false;
     await db.transaction((tx) async {
       final submitted = await tx.query('attendance', columns: ['id'],
         where: 'owner=? AND day=? AND mode=?',
         whereArgs: [owner, day, 'class:$classId'], limit: 1);
       if (submitted.isNotEmpty) {
+        alreadySubmitted = true;
         await tx.delete('attendance_drafts', where: 'owner=? AND day=? AND classId=?',
           whereArgs: [owner, day, classId]);
-        throw StateError('Class attendance is already submitted.');
+        return;
       }
       if (marks.isEmpty) {
         await tx.delete('attendance_drafts', where: 'owner=? AND day=? AND classId=?',
@@ -166,6 +172,7 @@ class AttendanceStore {
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
+    if (alreadySubmitted) throw StateError('Class attendance is already submitted.');
   }
 
   Future<Map<String,String>> loadClassDraft(String owner, String day,
