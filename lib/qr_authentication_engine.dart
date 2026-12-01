@@ -41,15 +41,16 @@ class QrAuthenticationEngine {
     final person = session['person'];
     if (person is! Map)
       throw StateError('School returned an invalid person record.');
-    if (session['personId'] != null && session['personId'].toString() != link.personId) {
-      throw StateError('ID and school person record do not match.');
-    }
-    final legacyPerson = person['personId'];
-    if (legacyPerson != null && legacyPerson.toString() != link.personId) {
-      throw StateError('ID and school person record do not match.');
-    }
-    final stable = person['mobileStableId'];
-    if (stable != null && stable.toString() != link.personId) {
+    final stable = person['mobileStableId']?.toString();
+    final document = person['id']?.toString();
+    final alias = link.cardIssueId.isEmpty && stable != null &&
+        stable.isNotEmpty && document == link.personId;
+    final owner = session['personId']?.toString();
+    final legacyPerson = person['personId']?.toString();
+    if ((owner != null && owner != link.personId && !(alias && owner == stable)) ||
+        (legacyPerson != null && legacyPerson != link.personId && !(alias && legacyPerson == stable)) ||
+        (stable != null && stable != link.personId && !alias) ||
+        (session['role'] != null && session['role'] != link.role)) {
       throw StateError('ID and school person record do not match.');
     }
     if (link.role == 'student' && person['studentId'] != null &&

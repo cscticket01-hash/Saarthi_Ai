@@ -111,5 +111,7 @@ test('server-issued mobile card authority accepts exact active staff role identi
   operationId:'office-staff-card-issue-0001',expiresAt:now()+86400000};
  const result=await manage({request,identity:actor,readPerson:async()=>staff});
  assert.equal(result.issued,true);assert.equal(result.state,'active');
- assert.equal(result.qrHash,hash('office_staff/'+stable+'/'+staff.mobileLinkToken));
+ assert.equal(result.qrHash,undefined,'QR hash is not exposed in public issue responses');
+  const qrHash=hash('office_staff/'+stable+'/'+staff.mobileLinkToken);
+  assert.equal((await manage({request:{schoolId:school,role:'office_staff',personId:stable,operation:'verify',cardIssueId:result.currentIssueId,qrHash},identity:actor})).valid,true);
 });

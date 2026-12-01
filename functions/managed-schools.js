@@ -58,7 +58,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   ]);}catch(_){/* Hints never delay or reverse a verified storage ACK indefinitely; polling repairs gaps. */}
   finally{clearTimeout(timer);}
  }
- const readCard=(schoolId,request)=>cardReader.authorizeOnline({schoolId,deviceId:request.deviceId,sessionToken:request.sessionToken,cardAuthorizationToken:request.cardAuthorizationToken,role:request.role,personId:request.personId,linkToken:request.linkToken,cardIssueId:request.cardIssueId});
+ const readCard=(schoolId,request)=>cardReader.authorizeOnline({schoolId,deviceId:request.deviceId,sessionToken:request.sessionToken,cardAuthorizationToken:request.cardAuthorizationToken,role:request.role,personId:request.personId,documentId:request.documentId,linkToken:request.linkToken,cardIssueId:request.cardIssueId});
  if(!['attendance_outbox','attendance_test_outbox'].includes(attendanceCollection))throw Error('Invalid attendance collection');
  const mobileStates=new Map(),storageStates=new Map(),developerViews=new Map(),readViews=new Map(),uploadCapabilities=new Map();
  let readBytes=0,viewHits=0,viewMisses=0;
@@ -105,7 +105,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   if(!timingSafeEqual(createHmac('sha256',encryptionKey).update(parts[0]).digest(),Buffer.from(parts[1],'hex')))fail(401,'Attendance verification rejected.');
   let p;try{p=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));}catch{fail(401,'Attendance verification rejected.');}
   if(p.purpose!=='attendance'||p.schoolId!==schoolId||p.expiresAt<=now()||p.sessionHash!==hash(String(request.sessionToken||''))||
-   !['student','teacher','office_staff','other_staff'].includes(p.role)||p.role!==request.role||p.personId!==request.personId||p.documentId!==(request.documentId||request.personId)||p.qrHash!==hash(p.role+'/'+(request.documentId||request.personId)+'/'+request.linkToken))fail(409,'Attendance verification expired or belongs to another person. Refresh school data and retry.');
+   !['student','teacher','office_staff','other_staff'].includes(p.role)||p.role!==request.role||!(p.personId===request.personId&&p.documentId===(request.documentId??request.personId)||request.documentId===undefined&&p.documentId===request.personId)||p.qrHash!==hash(p.role+'/'+p.documentId+'/'+request.linkToken))fail(409,'Attendance verification expired or belongs to another person. Refresh school data and retry.');
   return p;
  }
  function verifyAttendance(schoolId,request){
@@ -1025,7 +1025,9 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
     const value=row.data();if(value.schoolId!==b.schoolId)fail(403,'Another school is not accessible');
     const payload=value.attendancePayloadPurged===true?(require('./attendance-payload-receipt').attendanceReceiptOwns({schoolId:b.schoolId,operationId:ids[index],row:value,permit})?{personId:permit.personId,documentId:permit.documentId,role:permit.role}:null):value.payloadTransport==='cloudflare-v1'?cloudflareSync.decryptAttendance(value.payload):JSON.parse(unprotect(value.payload,encryptionKey));
     if(!payload)fail(403,'Another person attendance is not accessible');
-    if(payload.personId!==permit.personId||(payload.documentId||payload.personId)!==(permit.documentId)||payload.role!==permit.role)fail(403,'Another person attendance is not accessible');
+    const exact=payload.personId===permit.personId&&(payload.documentId??payload.personId)===permit.documentId;
+     const legacy=payload.documentId===undefined&&payload.personId===permit.documentId&&ids[index]===hash(JSON.stringify([b.schoolId,permit.role,permit.personId,value.day,value.mode]));
+     if((!exact&&!legacy)||payload.role!==permit.role)fail(403,'Another person attendance is not accessible');
     return {operationId:ids[index],state:value.state,createdAt:value.createdAt,
       ...(value.state==='completed'?{completedAt:value.completedAt}:{})};
    });
@@ -1036,7 +1038,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
    if(cardReaderEnforced)cardReader.verifyCapture({schoolId:b.schoolId,request:b.request});
    const captured=b.request.clientCapturedAt;
    if(captured!==undefined&&(!Number.isSafeInteger(captured)||captured<=0||captured>now()+120000||new Date(captured+19800000).toISOString().slice(0,10)!==permit.day))fail(409,'Attendance capture date needs school review; original data retained.','ATTENDANCE_CAPTURE_REVIEW');
-   const result=await (edgeEnabled(b.schoolId)?edgeQueue(b.schoolId):queue).enqueue({schoolId:b.schoolId,role:permit.role,personId:permit.personId,day:permit.day,mode:b.request.mode==='exit'?'exit':'entry',payload:protect(JSON.stringify({...b.request,attendancePermit:undefined}),encryptionKey)});
+   const result=await (edgeEnabled(b.schoolId)?edgeQueue(b.schoolId):queue).enqueue({schoolId:b.schoolId,role:permit.role,personId:permit.personId,day:permit.day,mode:b.request.mode==='exit'?'exit':'entry',payload:protect(JSON.stringify({...b.request,personId:permit.personId,documentId:permit.documentId,attendancePermit:undefined}),encryptionKey)});
    if(!edgeEnabled(b.schoolId))attendanceWake();
    return {success:true,schoolId:b.schoolId,projectId:b.schoolId,syncProtocol:2,...result,...(!cardReaderEnforced&&edgeEnabled(b.schoolId)?{cloudflareLane:cloudflareSync.grant(permit)}:{}),...cardContext};
   }
@@ -1101,6 +1103,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
    }
   }
   if(b.request.action==='mobile_mark_attendance')await changeHint(m.schoolId,'attendance_records');
+   if(b.request.action==='mobile_leave_request')await changeHint(m.schoolId,'school_settings');
   if(['mobile_logout','mobile_mark_attendance','mobile_leave_request','mobile_complaint'].includes(b.request.action))invalidate(m.schoolId);
   const verifiedCard=b.request.action==='mobile_login'?await cardReader.verifyLogin({schoolId:b.schoolId,role:b.request.role,personId:b.request.personId,linkToken:b.request.linkToken,deviceId:b.request.deviceId,cardIssueId:b.request.cardIssueId},result):cardContext;
   await registerDevice(b.schoolId,b.request,result);
@@ -1962,7 +1965,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
     const result=await signed(m,{action:'managed_records',collection:'school_settings',id:'staff_payroll_directory',operation:'read',syncProtocol:2});
     if(!result||result.syncProtocol!==2||!result.records||typeof result.records!=='object'||Array.isArray(result.records))fail(502,'Verified staff directory required','CARD_PERSON_UNVERIFIED');
     const directory=result.records.staff_payroll_directory,rows=Array.isArray(directory?.staff)?directory.staff:[];
-    const matches=rows.filter(row=>row&&row.mobileStableId===personId&&row.active!==false&&row.deleted!==true&&
+    const matches=rows.filter(row=>row&&row.mobileStableId===personId&&row.active!==false&&row.deleted!==true&&row._syncDeleted!==true&&
       (role==='office_staff'?row.role==='Office staff':['Other staff','Driver','Guard','Support staff','Other'].includes(row.role)));
     if(matches.length!==1)fail(409,'Staff card identity requires review');
     return {...matches[0],schoolId};

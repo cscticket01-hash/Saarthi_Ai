@@ -8,7 +8,7 @@ export async function mobileRequest(request:Request,env:Env):Promise<unknown>{
  demand(await crypto.subtle.verify('HMAC',key,new Uint8Array(sig.match(/../g)!.map(x=>parseInt(x,16))),new TextEncoder().encode(value)),'Refresh attendance approval',409);
  const p=JSON.parse(atob(value.replace(/-/g,'+').replace(/_/g,'/'))) as Policy;
  const b=body.request;
- demand(p.schoolId===body.schoolId&&p.expiresAt>Date.now()&&p.sessionHash===await digest(String(b.sessionToken||''))&&p.role===b.role&&p.personId===b.personId&&p.documentId===(b.documentId||b.personId)&&p.qrHash===await digest(p.role+'/'+(b.documentId||b.personId)+'/'+b.linkToken),'Refresh attendance approval',409);
+ demand(p.schoolId===body.schoolId&&p.expiresAt>Date.now()&&p.sessionHash===await digest(String(b.sessionToken||''))&&p.role===b.role&&(p.personId===b.personId&&p.documentId===(b.documentId??b.personId)||b.documentId===undefined&&p.documentId===b.personId)&&p.qrHash===await digest(p.role+'/'+p.documentId+'/'+b.linkToken),'Refresh attendance approval',409);
  const school=p.schoolId,action=String(b.action||'');
  if(action==='mobile_notice'||action==='mobile_notice_list'){
   const snapshot=await env.LANES.getByName(school+'/notices').command(school,'notices',{command:'snapshot'}) as {initialized:boolean;records:Record<string,Record<string,unknown>>;revision:string};
@@ -49,7 +49,7 @@ export async function mobileRequest(request:Request,env:Env):Promise<unknown>{
  demand(6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h))<=radius,'Attendance can be marked only within the school location');
  const mode=b.mode==='exit'?'exit':'entry',id=ids[mode==='exit'?1:0];
  const aes=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode(env.EDGE_KEY)),{name:'AES-GCM'},false,['encrypt']);
- const iv=crypto.getRandomValues(new Uint8Array(12));const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,new TextEncoder().encode(JSON.stringify({...b,attendancePermit:undefined})));
+ const iv=crypto.getRandomValues(new Uint8Array(12));const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,new TextEncoder().encode(JSON.stringify({...b,personId:p.personId,documentId:p.documentId,attendancePermit:undefined})));
  const encode=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes));
  const row={operationId:id,schoolId:school,day:p.day,mode,payloadTransport:'cloudflare-v1',payload:{iv:encode(iv),body:encode(new Uint8Array(encrypted))},state:'pending',attempts:0,createdAt:Date.now(),nextAttemptAt:Date.now()};
  const created=await env.LANES.getByName(school+'/attendance-'+id.slice(0,2)).command(school,'attendance-'+id.slice(0,2),{command:'create',id,row});

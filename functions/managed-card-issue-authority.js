@@ -69,7 +69,7 @@ function createManagedCardIssueAuthority({db, now=Date.now}) {
       if(typeof readPerson!=='function')deny(503,'Card identity verification unavailable');
       const person=await readPerson(schoolId,role,personId);
       if(!person || person.schoolId!==schoolId ||
-          person._syncDeleted===true || person.deleted===true ||
+          person._syncDeleted===true || person.deleted===true || person.active===false ||
           typeof person.mobileLinkToken!=='string' ||
           person.mobileLinkToken.length<20) {
         deny(409,'Sync a verified school person and QR before issuing a card');
