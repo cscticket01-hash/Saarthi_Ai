@@ -337,9 +337,20 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         _pendingClassRecords=rows;
         _pendingClassError=null;
       });
-    }catch(_){
-      if(current())setState(()=>_pendingClassError='Class receipt refresh unavailable. Local school records retained.');
-    }finally{_pendingClassLoading=false;}
+    }catch(error){
+      if(current()){
+        final detail=error.toString()
+          .replaceFirst(RegExp(r'^(Bad state: |Exception: )'),'')
+          .replaceAll(RegExp(r'https?://\S+'),'[school server]');
+        final safe=detail.length>180?detail.substring(0,180):detail;
+        setState(()=>_pendingClassError=detail.isEmpty
+          ?'Class receipt refresh unavailable. Local school records retained.'
+          :'Class receipt refresh failed: $safe');
+      }
+    }finally{
+      _pendingClassLoading=false;
+      if(mounted&&_sameProfile)setState((){});
+    }
   }
 
   Future<bool> _authorizeAttendanceSetting(String target) async {
@@ -1299,6 +1310,1067 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         final pages = visibleRecords.isEmpty ? 1 : (visibleRecords.length + _pageSize - 1) ~/ _pageSize;
         final page = _pageIndex >= pages ? pages - 1 : _pageIndex;
         final pageRows = visibleRecords.skip(page * _pageSize).take(_pageSize);
+        final classNames = _roster
+            .map((r) => _value(r, 'studentClass'))
+            .where((v) => RegExp(r'^Class (?:[1-9]|1[0-2])        Widget filter(String label, String value, Iterable<String> options, ValueChanged<String> change) {
+          final values = options.where((v) => v.isNotEmpty).toSet().toList()..sort();
+          return SizedBox(width: 155, child: DropdownButtonFormField<String>(
+            value: values.contains(value) ? value : '',
+            isExpanded: true, decoration: InputDecoration(labelText: label),
+            items: [const DropdownMenuItem(value: '', child: Text('All')),
+              for (final v in values) DropdownMenuItem(value: v, child: Text(v, maxLines: 1, overflow: TextOverflow.ellipsis))],
+            onChanged: (v) => setState(() { change(v ?? ''); _pageIndex = 0; }),
+          ));
+        }
+        final cal = Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'School calendar',
+                  style: TextStyle(fontFamily: 'Segoe UI', fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+                CalendarDatePicker(
+                  initialDate: _day,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2100),
+                  onDateChanged: (d) {
+                    setState(() { _day = d; _records = []; _calendar = {}; _roster = []; _rosterReady = false; _pageIndex = 0;
+                      _classFilter = ''; _sectionFilter = ''; _statusFilter = ''; });
+                    _load();
+                  },
+                ),
+                Text(
+                  _loading ? 'Reading calendar…' : _error != null ? 'Calendar status unavailable' :
+                    _schoolOpen ? 'School open' : 'School closed',
+                  style: const TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.bold),
+                ),
+                if ((_calendar['reason']?.toString() ?? '').isNotEmpty)
+                  Text(_calendar['reason'].toString()),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _loading || _error != null || _calendarSaving ? null : _calendarEdit,
+                  icon: const Icon(Icons.edit_calendar),
+                  label: const Text('Set open / closed'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _loading || _error != null || _weekSaving ? null : _editWeeklyHolidays,
+                  icon: const Icon(Icons.date_range), label: const Text('Weekly holidays'),
+                ),
+              ],
+            ),
+          ),
+        );
+        final ready = !_loading && _error == null;
+        Widget metric(String label, Object? count, IconData icon) => Card(
+          margin: EdgeInsets.zero,
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9), child: Row(
+            mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 22), const SizedBox(width: 9),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(label, style: const TextStyle(fontSize: 11)),
+                Text(ready ? (count?.toString() ?? '—') : '—',
+                  style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+              ]),
+            ],
+          )),
+        );
+        Color rowStatusColor(String status) {
+          final value = status.toLowerCase();
+          if (value.contains('present') || value == 'checked in' || value == 'checked out') return Colors.green;
+          if (value.contains('absent')) return Colors.redAccent;
+          if (value.contains('leave')) return Colors.lightBlueAccent;
+          if (value.contains('review')) return Colors.deepOrangeAccent;
+          if (value.contains('not marked') || value.contains('school closed')) return Colors.orangeAccent;
+          if (value.contains('late')) return Colors.amber;
+          return WindowsAppearance.foreground(Colors.white70);
+        }
+        Widget rowBadge(String label) {
+          final color = rowStatusColor(label);
+          final lower = label.toLowerCase();
+          final icon = lower.contains('present') ? Icons.check_circle_outline
+              : lower.contains('absent') ? Icons.person_off_outlined
+              : lower.contains('leave') ? Icons.event_available
+              : lower.contains('pending') ? Icons.cloud_upload_outlined
+              : lower.contains('review') ? Icons.rule
+              : Icons.info_outline;
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: color.withOpacity(.12),
+              border: Border.all(color: color.withOpacity(.4)),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 13, color: color),
+              const SizedBox(width: 5),
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w700)),
+            ]),
+          );
+        }
+        String rowSyncStatus(Map<String, dynamic> row) {
+          if (row['_cloudflarePending'] == true) {
+            switch (row['cloudflareState']) {
+              case 'completed': return 'Drive verified · local pending';
+              case 'needsAttention': return 'Needs review';
+              case 'processing': return 'Cloudflare processing';
+              case 'retry': return 'Cloudflare retry';
+              default: return 'Cloudflare pending';
+            }
+          }
+          if (row['driveProofVerified'] == true) return 'Drive verified';
+          if (row['cloudflareAcceptedAt'] is num) return 'Cloudflare saved';
+          if (row['source'] == 'CLASS_TEACHER') return 'School record';
+          if (row['_localUnrecorded'] == true) return 'Not submitted';
+          return 'Local record';
+        }
+        Widget rowActions(Map<String, dynamic> row) => PopupMenuButton<String>(
+          tooltip: 'Attendance actions',
+          onSelected: (action) {
+            if (action == 'person_history') _personHistory(row);
+            if (action == 'audit') _showAttendanceAuditHistory(row);
+            if (action == 'mobile_sync') _showMobileOperationStatus(row);
+            if (action == 'correct') _correctAttendance(row);
+            if (action == 'half_day_approved') _reviewHalfDay(row, 'approved');
+            if (action == 'half_day_rejected') _reviewHalfDay(row, 'rejected');
+            if (action == 'absent') _markVerifiedAbsent(row);
+          },
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'person_history', child: Text('Person history')),
+            const PopupMenuItem(value: 'audit', child: Text('Correction audit history')),
+            const PopupMenuItem(value: 'mobile_sync', child: Text('Mobile operation sync status')),
+            if (row['_localUnrecorded'] != true && row['_cloudflarePending'] != true)
+              const PopupMenuItem(value: 'correct', child: Text('Correct attendance')),
+            if (_role != 'student' && row['_localUnrecorded'] == true && _rowStatus(row) == 'Not marked locally')
+              const PopupMenuItem(value: 'absent', child: Text('Mark verified absent')),
+            if (row['shortScanInterval'] == true && row['halfDayVerified'] != true) ...[
+              const PopupMenuItem(value: 'half_day_approved', child: Text('Approve half-day')),
+              const PopupMenuItem(value: 'half_day_rejected', child: Text('Reject half-day')),
+            ],
+          ],
+          child: const Icon(Icons.more_horiz),
+        );
+        final recordsTable = SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            headingRowHeight: 42,
+            dataRowMinHeight: 42,
+            dataRowMaxHeight: 50,
+            horizontalMargin: 12,
+            columnSpacing: 20,
+            columns: _role == 'student'
+                ? const [
+                    DataColumn(label: Text('Student name')),
+                    DataColumn(label: Text('Class / ID')),
+                    DataColumn(label: Text('Attendance status')),
+                    DataColumn(label: Text('Marked by')),
+                    DataColumn(label: Text('Marked at IST')),
+                    DataColumn(label: Text('Sync status')),
+                    DataColumn(label: Text('Actions')),
+                  ]
+                : const [
+                    DataColumn(label: Text('Name')),
+                    DataColumn(label: Text('ID / Designation')),
+                    DataColumn(label: Text('Check-in')),
+                    DataColumn(label: Text('Check-out')),
+                    DataColumn(label: Text('Date')),
+                    DataColumn(label: Text('Status')),
+                    DataColumn(label: Text('Scan interval')),
+                    DataColumn(label: Text('History')),
+                  ],
+            rows: pageRows.map((r) {
+              if (_role == 'student') {
+                final id = _value(r, 'displayId').isNotEmpty ? _value(r, 'displayId') : _value(r, 'rollNo');
+                final classId = [_value(r, 'studentClass'), id].where((v) => v.isNotEmpty).join(' • ');
+                final status = _rowStatus(r);
+                final markedTime = _time(r['markedAt']);
+                final markedAt = markedTime == '—' ? '—' : (r['date']?.toString() ?? schoolDateKey(_day)) + ' ' + markedTime;
+                final sync = rowSyncStatus(r);
+                return DataRow(cells: [
+                  DataCell(Text(r['name']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  DataCell(Text(classId, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  DataCell(rowBadge(status)),
+                  DataCell(Text(_markedBy(r), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  DataCell(Text(markedAt, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  DataCell(rowBadge(sync)),
+                  DataCell(rowActions(r)),
+                ]);
+              }
+              return DataRow(cells: [
+                DataCell(Text(r['name']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DataCell(Text(
+                  _value(r, 'displayId').isNotEmpty ? _value(r, 'displayId') : _value(r, 'designation'),
+                  maxLines: 1, overflow: TextOverflow.ellipsis)),
+                DataCell(Text(_time(r['entryCapturedAt'] ?? r['checkIn']))),
+                DataCell(Text(_time(r['exitCapturedAt'] ?? r['checkOut']))),
+                DataCell(Text(r['date'].toString())),
+                DataCell(rowBadge(_rowStatus(r))),
+                DataCell(Tooltip(message: 'Time between device-reported captures; not payroll working hours.', child: Text(_capturedDuration(r)))),
+                DataCell(rowActions(r)),
+              ]);
+            }).toList(),
+          ),
+        );
+        final table = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              runSpacing: 10,
+              children: [
+                Text(
+                  attendanceReportPeriod(_day, _period),
+                  style: const TextStyle(fontFamily: 'Segoe UI', 
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                PopupMenuButton<String>(
+                  tooltip: 'Attendance options', icon: const Icon(Icons.more_vert),
+                  enabled: !_scheduleSaving,
+                  onSelected: (action) {
+                    if (action == 'schedule') unawaited(_editSchedule());
+                    if (action == 'class_teacher' || action == 'proxy_teacher') {
+                      unawaited(showWindowsClassTeacherAssignment(context,
+                        profileId: _profileId, proxy: action == 'proxy_teacher',
+                        authorize: _authorizeAttendanceSetting));
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'schedule', child: Text('Schedule')),
+                    PopupMenuItem(value: 'class_teacher', child: Text('Class Teacher Assignment')),
+                    PopupMenuItem(value: 'proxy_teacher', child: Text('Proxy Teacher Assignment (Today)')),
+                  ],
+                ),
+                Wrap(spacing:6,children:[
+                  for(final option in const <List<String>>[
+                    ['student','Students'],['teacher','Teachers'],
+                    ['office_staff','Office Staff'],['other_staff','Other Staff'],
+                  ])
+                    ChoiceChip(label:Text(option[1]),selected:_role==option[0],
+                      onSelected:(_){
+                        setState((){
+                          _role=option[0];_records=[];_roster=[];_rosterReady=false;_pageIndex=0;
+                          _classFilter='';_sectionFilter='';_statusFilter='';_personFilter='';
+                        });
+                        unawaited(_load());
+                      }),
+                ]),
+                ]),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_role == 'student') Wrap(spacing: 8, runSpacing: 8, children: [
+              OutlinedButton.icon(
+                onPressed: !_sameProfile ? null : () => showWindowsClassTeacherAssignment(context,
+                  profileId: _profileId, proxy: false, authorize: _authorizeAttendanceSetting),
+                icon: const Icon(Icons.groups), label: const Text('Class Teacher Assignment')),
+              OutlinedButton.icon(
+                onPressed: !_sameProfile ? null : () => showWindowsClassTeacherAssignment(context,
+                  profileId: _profileId, proxy: true, authorize: _authorizeAttendanceSetting),
+                icon: const Icon(Icons.person_add_alt_1), label: const Text('Proxy Teacher (Today)')),
+            ]),
+            Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              SegmentedButton<String>(
+                segments: const [ButtonSegment(value: 'day', label: Text('Daily')),
+                  ButtonSegment(value: 'month', label: Text('Monthly')), ButtonSegment(value: 'year', label: Text('Yearly'))],
+                selected: {_period}, onSelectionChanged: (v) => _changePeriod(v.first)),
+              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(false),
+                icon: const Icon(Icons.print), label: const Text('A4 preview / PDF')),
+              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(false, xlsx: true),
+                icon: const Icon(Icons.table_chart), label: const Text('Excel XLSX')),
+              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(true),
+                icon: const Icon(Icons.download), label: const Text('CSV')),
+              if (_personFilter.isNotEmpty) TextButton.icon(onPressed: () => setState(() { _personFilter = ''; _pageIndex = 0; }),
+                icon: const Icon(Icons.close), label: const Text('Clear person history filter')),
+            ]),
+            const SizedBox(height: 18),
+            Text(
+              _loading ? 'Loading attendance…' : _error != null ? 'Attendance read needs attention' :
+              '${_uniqueCount('checkIn')} recorded check-ins • ${_uniqueCount('checkOut')} recorded check-outs',
+              style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
+            ),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if(_role=='student') ...[
+                metric('Present',attendanceStatusCount(allRows,'present'),Icons.check_circle_outline),
+                metric('Absent',attendanceStatusCount(allRows,'absent'),Icons.person_off_outlined),
+                metric('Leave',attendanceStatusCount(allRows,'leave'),Icons.event_available),
+              ]else ...[
+                metric('Recorded check-ins', _uniqueCount('checkIn'), Icons.login),
+                metric('Recorded check-outs', _uniqueCount('checkOut'), Icons.logout),
+              ],
+              if (allRows.any((r) => r['lateArrival'] is bool)) metric('Late', allRows.where((r) => r['lateArrival'] == true).length, Icons.schedule),
+              if (allRows.any((r) => r['shortScanInterval'] is bool)) metric('Half-day review', allRows.where((r) => r['shortScanInterval'] == true).length, Icons.timelapse),
+              if (_todayView && _rosterReady) ...[
+                metric('Local directory', _roster.length, Icons.groups),
+                if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
+                if (_role != 'student' && _leaveReady)
+                  metric('Approved leave', allRows.where((r) => _rowStatus(r).startsWith('Approved ')).length, Icons.event_available),
+              ],
+            ]),
+            if (!_todayView) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Historical report: recorded evidence only. Historical roster membership is not verified.')),
+            if (_role == 'student' && _studentLeaveReady)
+              Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
+                crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                  Row(children:[
+                    const Expanded(child:Text('Student leave requests',style:TextStyle(fontWeight:FontWeight.bold))),
+                    Text('${_studentLeaveRequests.where((r)=>r['status']=='pending').length} pending'),
+                  ]),
+                  if(_studentLeaveRequests.isEmpty) const Text('No student leave requests.')
+                  else for(final request in _studentLeaveRequests.take(30))
+                    ListTile(contentPadding:EdgeInsets.zero,
+                      title:Text('${request['studentName'] ?? 'Student'} • ${request['startDate']} – ${request['endDate']}'),
+                      subtitle:Text('${request['reason'] ?? ''} • ${request['status'] ?? 'pending'}'),
+                      trailing:request['status']=='pending'
+                        ?Wrap(children:[
+                          IconButton(tooltip:'Approve leave',onPressed:_studentLeaveSaving?null:()=>_reviewStudentLeave(request,'approved'),icon:const Icon(Icons.check_circle_outline)),
+                          IconButton(tooltip:'Reject leave',onPressed:_studentLeaveSaving?null:()=>_reviewStudentLeave(request,'rejected'),icon:const Icon(Icons.cancel_outlined)),
+                        ])
+                        :Text(request['status'].toString().toUpperCase()),
+                    ),
+                ],
+              ))),
+            const SizedBox(height: 12),
+            const Text('Sync details: open the Sync Engine page for verified Cloudflare ACK and Google Drive delivery status.'),
+            Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
+              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Row(children:[
+                  const Expanded(child:Text('School sync status',style:TextStyle(fontWeight:FontWeight.bold))),
+                  TextButton.icon(onPressed:_syncStatusLoading?null:_refreshSyncStatus,
+                    icon:_syncStatusLoading?const SizedBox(width:14,height:14,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.refresh),
+                    label:const Text('Refresh')),
+                ]),
+                if(_syncStatus==null&&!_syncStatusLoading)
+                  const Text('Refresh to read the latest verified Cloudflare ACK and Google Drive delivery status.'),
+                if(_syncStatusError!=null)Text('Status refresh failed: $_syncStatusError'),
+                if(_syncStatus!=null)...[
+                  Text('Last verified school-data Cloudflare ACK (this PC): ${_syncStatus!['scopeVerified']==true&&_syncStatus!['lastCloudAckMillis'] is int&&(_syncStatus!['lastCloudAckMillis'] as int)>0
+                    ? '${schoolDateKey(attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(_syncStatus!['lastCloudAckMillis'] as int)))} ${_time(_syncStatus!['lastCloudAckMillis'])} IST'
+                    : 'Not available for this school/device scope'}'),
+                  Text('Cloudflare-owned Drive pending: ${_syncStatus!['scopeVerified']==true?_syncStatus!['cloudflareOwnedPendingDrive']??'Unavailable':'Unavailable'}'),
+                  if(_syncStatus!['enabled']==true)
+                    Text(cloudTransferMessage(_syncStatus!)??'Cloudflare background queues clear; latest device ACK shown above.'),
+                  if(_syncStatus!['enabled']==false)
+                    const Text('Cloudflare live status is disabled for this school connection.'),
+                  if(!_syncStatus!.containsKey('enabled'))
+                    const Text('Cloudflare server queue status is unavailable; local verified receipts remain separate.'),
+                  for(final message in driveSaveMessages(_syncStatus!).take(3))
+                    Text(message),
+                  if(measuredDriveProgress(_syncStatus!) case final progress?)
+                    if(progress['state']=='uploading'&&progress['percent'] is num)...[
+                      Text('Google Drive upload: ${(progress['percent'] as num).toStringAsFixed(0)}%'),
+                      LinearProgressIndicator(value:((progress['percent'] as num).toDouble()/100).clamp(0,1)),
+                    ]else if(progress['state']=='verifying')
+                      const Text('Google Drive: verifying stored bytes and receipt…')
+                    else if(progress['state']=='completed')
+                      const Text('Google Drive: latest recorded delivery is complete; check history for its receipt.'),
+                ],
+              ],
+            ))),
+            if(_role=='student'&&_todayView) ...[
+              if(_pendingClassError!=null) Text(_pendingClassError!),
+              if(allRows.any((r)=>r['_cloudflarePending']==true))
+                Text('${allRows.where((r)=>r['_cloudflarePending']==true).length} verified Cloudflare rows awaiting local records. Official reports exclude these rows.'),
+            ],
+            const Text('Mobile attendance • local school records • India time (IST)'),
+            const Text('Missing records do not confirm absence.'),
+            const SizedBox(height: 10),
+            TextField(
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search name / class / ID'),
+              onChanged: (v) => setState(() { _search = v.trim().toLowerCase(); _pageIndex = 0; }),
+            ),
+            const SizedBox(height: 8),
+            Wrap(spacing: 10, runSpacing: 8, children: [
+              if (_role == 'student') ...[
+                filter('Class', _classFilter, allRows.map((r) => _value(r,'studentClass')), (v) { _classFilter = v; _sectionFilter = ''; }),
+                filter('Section', _sectionFilter, allRows.where((r) => _classFilter.isEmpty || _value(r,'studentClass') == _classFilter).map((r) => _value(r,'section')), (v) => _sectionFilter = v),
+              ],
+              filter('Status', _statusFilter, allRows.map(_rowStatus), (v) => _statusFilter = v),
+            ]),
+            const SizedBox(height: 16),
+            if (_loading) const LinearProgressIndicator(),
+            if (_error != null)
+              Text(_error!, style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent))),
+            if (ready && allRows.isNotEmpty && visibleRecords.isEmpty)
+              const Padding(padding: EdgeInsets.all(16), child: Text('No records match your search.')),
+            if (ready && allRows.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 35),
+                child: Text('No attendance records for this period.'),
+              ),
+            if (desktop) Expanded(child: SingleChildScrollView(child: recordsTable))
+            else recordsTable,
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              Text('${visibleRecords.length} rows • Page ${page + 1} of $pages'),
+              IconButton(tooltip: 'Previous page', onPressed: page == 0 ? null : () => setState(() => _pageIndex = page - 1),
+                icon: const Icon(Icons.chevron_left)),
+              IconButton(tooltip: 'Next page', onPressed: page + 1 >= pages ? null : () => setState(() => _pageIndex = page + 1),
+                icon: const Icon(Icons.chevron_right)),
+            ]),
+          ],
+        );
+        if (desktop) {
+          return Padding(padding: const EdgeInsets.all(20), child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 330, child: SingleChildScrollView(child: cal)),
+              const SizedBox(width: 20),
+              Expanded(child: table),
+            ],
+          ));
+        }
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: c.maxWidth < 950
+              ? Column(children: [cal, const SizedBox(height: 20), table])
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(width: 350, child: cal),
+                    const SizedBox(width: 24),
+                    Expanded(child: table),
+                  ],
+                ),
+        );
+      },
+    ),
+  ); }
+}
+
+class WindowsSupportScreen extends StatefulWidget {
+  const WindowsSupportScreen({super.key, this.inbox});
+  final DeveloperInbox? inbox;
+  @override
+  State<WindowsSupportScreen> createState() => _WindowsSupportScreenState();
+}
+
+class _WindowsSupportScreenState extends State<WindowsSupportScreen> {
+  final _message = TextEditingController();
+  final _subject = TextEditingController();
+  Uint8List? _screenshot;
+  bool _choosingScreenshot = false;
+  String? _resolvingTicket;
+  String _category = 'General';
+  final _support = SchoolSupportClient();
+  late final DeveloperInbox _inbox = widget.inbox ?? DeveloperInbox();
+  bool get _ownsInbox => widget.inbox == null;
+  Timer? _inboxTimer;
+  @override
+  void initState() {
+    super.initState();
+    if (_ownsInbox) {
+      unawaited(_inbox.initialize());
+      _inboxTimer = Timer.periodic(const Duration(seconds: 15), (_) => unawaited(_inbox.tick()));
+      unawaited(_inbox.flushSupport());
+    }
+  }
+  bool _busy = false;
+  String? _error;
+  @override
+  void dispose() {
+    _inboxTimer?.cancel();
+    if (_ownsInbox) _inbox.dispose();
+    _subject.dispose();
+    _message.dispose();
+    super.dispose();
+  }
+
+  Future<void> _resolveRecentTicket(Map<String,dynamic> ticket) async {
+    if (_resolvingTicket != null || !_support.current || ticket['status'] == 'resolved') return;
+    if (!await confirmSupportResolution(context) || !mounted || _resolvingTicket != null) return;
+    setState(() => _resolvingTicket = ticket['id'] as String);
+    try {
+      final row = await _support.markResolved(ticket);
+      if (!mounted || !_support.current) return;
+      _inbox.acceptResolvedTicket(row);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ticket resolved. Saved in Complaint history.')));
+      unawaited(_inbox.refresh());
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', ''))));
+    } finally {
+      if (mounted) setState(() => _resolvingTicket = null);
+    }
+  }
+
+  Future<void> _chooseScreenshot() async {
+    if (_busy || _choosingScreenshot) return;
+    setState(()=>_choosingScreenshot=true);
+    try {
+      final account=await CentralSchoolCloud.saved();
+      if(account.isEmpty){
+        final remote=await WindowsFirebaseRemote.status();
+        if(!remote.authenticated||remote.schoolIdentity!=remote.projectId)throw StateError('Connect the original school administrator before attaching a screenshot.');
+      }
+      final file=await support_files.openFile(acceptedTypeGroups:[const support_files.XTypeGroup(label:'PNG screenshot',extensions:['png'])]);
+      if(file==null || !mounted) return;
+      if(await file.length()>5*1024*1024) throw StateError('Choose a PNG under 5 MB.');
+      final bytes=await file.readAsBytes();
+      if(bytes.length<33 || bytes.length>5*1024*1024 || bytes[0]!=137 || bytes[1]!=80 || bytes[2]!=78 || bytes[3]!=71) throw StateError('Choose a PNG screenshot.');
+      final header=ByteData.sublistView(bytes);
+      final w=header.getUint32(16),h=header.getUint32(20);
+      if(w<1||h<1||w>4096||h>4096) throw StateError('Use a screenshot no larger than 4096 × 4096.');
+      final decoded=support_image.decodePng(bytes);
+      if(decoded==null) throw StateError('PNG could not be read.');
+      Uint8List? safe;
+      for(final limit in [1280,960,720,480]){
+        final resized=w>limit||h>limit ? support_image.copyResize(decoded,width:w>=h?limit:null,height:h>w?limit:null) : decoded;
+        final clean=support_image.Image(width:resized.width,height:resized.height,numChannels:3);
+        support_image.compositeImage(clean,resized);
+        final png=support_image.encodePng(clean);
+        if(png.length<=98304){safe=png;break;}
+      }
+      if(safe==null) throw StateError('Screenshot is too detailed. Crop it to the relevant error and try again.');
+      final preview=safe;
+      if(!mounted) return;
+      final approved=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Review screenshot before attaching'),
+        content:SizedBox(width:680,child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Flexible(child:Image.memory(preview,fit:BoxFit.contain)),
+          const SizedBox(height:12),
+          const Text('Only attach the relevant error. Remove passwords, student names, IDs, photos and other private information first. This image will be visible to the developer.'),
+        ])),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Attach screenshot'))],
+      ));
+      if(mounted && approved==true) setState(()=>_screenshot=preview);
+    }catch(e){if(mounted)setState(()=>_error=e.toString().replaceFirst('Bad state: ',''));}
+    finally{if(mounted)setState(()=>_choosingScreenshot=false);}
+  }
+
+  Future<void> _send() async {
+    if (_busy || _choosingScreenshot) return;
+    final body = _message.text.trim();
+    final subject = _subject.text.trim();
+    if (subject.isEmpty || body.length < 10) {
+      setState(
+        () => _error = 'Enter a subject and describe the problem in at least 10 characters.',
+      );
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final account = await CentralSchoolCloud.saved();
+      String os = 'Windows';
+      try { if (Platform.isWindows) os = Platform.operatingSystemVersion; } catch (_) {}
+      final text = 'Subject: $subject\nCategory: $_category\nApp: ${WindowsPlatformClient.version}\nOS: $os\n\n$body';
+      if (text.length > 3000) throw StateError('Total complaint is too long.');
+      if(account.isNotEmpty&&(account['uid'] is! String||account['schoolId']!=FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']))throw StateError('School account changed.');
+      final sent=await _support.send(text,WindowsPlatformClient.version,screenshot:_screenshot==null?null:base64Encode(_screenshot!));
+      if (!mounted) return;
+      _message.clear();
+      _subject.clear();
+      _screenshot=null;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(sent
+          ? 'Complaint sent to the developer.'
+          : 'Complaint saved locally. Delivery pending — see Complaint history.')));
+      unawaited(_inbox.refresh());
+    } catch (e) {
+      if (mounted)
+        setState(() => _error = e.toString().replaceFirst('Bad state: ', ''));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) { WindowsAppearance.watch(context); return  Scaffold(
+    appBar: AppBar(title: const Text('App Support'), actions: [TextButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => WindowsComplaintHistory(onResolved: _inbox.acceptResolvedTicket))), icon: const Icon(Icons.history), label: const Text('Complaint history'))]),
+    body: Stack(children: [SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(28, 28, 92, 28),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Contact the developer',
+                style: TextStyle(fontFamily: 'Segoe UI', fontSize: 25, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Tell us which screen had a problem and what happened.',
+              ),
+              const SizedBox(height: 16),
+              AnimatedBuilder(animation: _inbox, builder: (context, _) {
+                final tickets = _inbox.supportTickets;
+                final activeTickets = tickets?.where((r) => r['status'] == 'open' || r['status'] == 'in_progress').toList() ?? <Map<String,dynamic>>[];
+                return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final entry in ['Total','Open','In progress','Resolved'])
+                      SizedBox(width: 145, child: Card(child: Padding(
+                        padding: const EdgeInsets.all(12), child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(entry),
+                            Text(tickets == null ? '—' : '${entry == 'Total' ? tickets.length : tickets.where((r) => r['status'] == entry.toLowerCase().replaceAll(' ','_')).length}',
+                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ))),
+                  ]),
+                  if (tickets == null || _inbox.error != null)
+                    const Text('Ticket totals require a verified refresh; cached information may be stale.'),
+                  if (tickets != null) ...[
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      const Expanded(child: Text('Recent tickets', style: TextStyle(fontWeight: FontWeight.bold))),
+                      TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => WindowsComplaintHistory(onResolved: _inbox.acceptResolvedTicket))), child: const Text('View history')),
+                    ]),
+                    if (activeTickets.isEmpty) const Text('No active support tickets.'),
+                    for (final ticket in activeTickets.take(3))
+                      Card(child: ListTile(
+                        title: Text(ticket['message']?.toString().split('\n').first ?? 'Support ticket', maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text('${ticket['status']} • ${formatNoticeIst(noticeMillis(ticket['createdAt']))}'),
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          TextButton.icon(
+                            onPressed: _resolvingTicket != null ? null : () => _resolveRecentTicket(ticket),
+                            icon: const Icon(Icons.check_circle_outline),
+                            label: Text(_resolvingTicket == ticket['id'] ? 'Resolving…' : 'Mark as Resolved'),
+                          ),
+                          const Icon(Icons.chevron_right),
+                        ]),
+                        onTap: () async {
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) =>
+                            WindowsComplaintThread(client: SchoolSupportClient(), complaint: ticket,
+                              onResolved: _inbox.acceptResolvedTicket)));
+                          if (mounted) unawaited(_inbox.refresh());
+                        },
+                      )),
+                  ],
+                ]);
+              }),
+              const SizedBox(height: 22),
+              TextField(controller: _subject, enabled: !_busy, maxLength: 120,
+                decoration: const InputDecoration(labelText: 'Subject')),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: _category,
+                decoration: const InputDecoration(labelText: 'Category'),
+                items: [for (final c in ['General','Sync Engine','Student Records','Fees','Exam Center','Attendance','Staff salary','App update','Other'])
+                  DropdownMenuItem(value: c, child: Text(c))],
+                onChanged: _busy ? null : (v) => setState(() => _category = v ?? 'General')),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _message,
+                enabled: !_busy,
+                minLines: 7,
+                maxLines: 12,
+                maxLength: 2800,
+                decoration: const InputDecoration(
+                  labelText: 'Your complaint',
+                  hintText: 'Describe the issue. Do not include passwords or student personal data.',
+                ),
+              ),
+              Wrap(spacing:8,runSpacing:8,children:[
+                OutlinedButton.icon(onPressed:_busy||_choosingScreenshot?null:_chooseScreenshot,
+                  icon:const Icon(Icons.attach_file),label:Text(_choosingScreenshot?'Preparing…':_screenshot==null?'Attach PNG screenshot':'Replace screenshot')),
+                if(_screenshot!=null) TextButton.icon(onPressed:_busy?null:()=>setState(()=>_screenshot=null),
+                  icon:const Icon(Icons.close),label:const Text('Remove screenshot')),
+              ]),
+              if(_screenshot!=null) Align(alignment:Alignment.centerLeft,child:SizedBox(height:100,child:Image.memory(_screenshot!,fit:BoxFit.contain))),
+              const Text('App version and Windows version are included. Do not include credentials or private school records.'),
+              if (_error != null)
+                Text(_error!, style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent))),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: _busy ? null : _send,
+                icon: const Icon(Icons.send_outlined),
+                label: Text(_busy ? 'Sending…' : 'Send complaint'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+      Positioned(top: 28, right: 28, child: AnimatedBuilder(
+        animation: _inbox,
+        builder: (context, _) { WindowsAppearance.watch(context); return  IconButton(
+          tooltip: 'Notifications',
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  DeveloperInboxScreen(inbox: _inbox); })),
+          icon: Badge(isLabelVisible: _inbox.unread > 0,
+            label: Text('${_inbox.unread}'), child: const Icon(Icons.notifications_outlined)),
+        ); },
+      )),
+    ]),
+  ); }
+}
+
+class SchoolPromotionService {
+  static int? nextClassNumber(int current) {
+    if (current < 1 || current > 12)
+      throw ArgumentError('Invalid student class.');
+    return current == 12 ? null : current + 1;
+  }
+
+  static Future<bool> forceEnabled() async =>
+      (await FirebaseFirestore.instance
+              .collection('school_settings')
+              .doc('promotion_policy')
+              .get())
+          .data()?['allowForcedPromotion'] ==
+      true;
+  static Future<bool> isFinal(
+    Map<String, dynamic> exam, {
+    DateTime? now,
+    int? rolloverMonth,
+    bool allowPreviousSession = false,
+  }) async {
+    final db = FirebaseFirestore.instance,
+        profile = FirebaseFirestore.instance.activeProfileId;
+    final id = exam['examId']?.toString() ?? '';
+    if (id.isEmpty) return false;
+    final definitions = await Future.wait([
+      db.collection('exams').doc(id).get(),
+      db.collection('_local_exam_center_exams').doc(id).get(),
+      db.collection('school_settings').doc('exam_$id').get(),
+    ]);
+    if (db.activeProfileId != profile)
+      throw StateError('School changed during final-exam verification.');
+    final month = rolloverMonth ?? await PromotionSessionPolicy.rolloverMonth();
+    final existing = definitions.where((d) => d.exists).toList();
+    final definition = existing.isEmpty ? null : existing.first.data();
+    return definition?['isFinal'] == true &&
+        PromotionSessionPolicy.matches(
+          definition!,
+          now ?? DateTime.now(),
+          month,
+          allowPreviousSession: allowPreviousSession,
+        );
+  }
+
+  /// A promotion is a stable-person class update, never a delete/create.
+  /// The durable local student + audit batch is sent by the existing Sync Engine.
+  static Future<String> apply({
+    required String studentId,
+    required Map<String, dynamic> student,
+    required Map<String, dynamic> exam,
+    required String result,
+    bool force = false,
+    String reason = '',
+  }) async {
+    final db = FirebaseFirestore.instance;
+    final profile = db.activeProfileId;
+    final school = db.activeProfileIdentity['schoolSyncId']?.toString() ?? '';
+    void own() {
+      if (db.activeProfileId != profile ||
+          (db.activeProfileIdentity['schoolSyncId']?.toString() ?? '') != school) {
+        throw StateError('School changed during promotion. Reopen Exam Center.');
+      }
+    }
+
+    final examId = exam['examId']?.toString().trim() ?? '';
+    if (studentId.isEmpty || examId.isEmpty || studentId.contains('/')) {
+      throw StateError('Valid exam and student IDs are required.');
+    }
+    if (force) {
+      await WindowsAdminSecurity.requireConsumedAction(
+        scope:'force-promotion',target:'$studentId/$examId');
+      own();
+    }
+    if (!await isFinal(exam, allowPreviousSession: force)) {
+      throw StateError('Only a verified completed Final Exam can change class.');
+    }
+    own();
+    final definition =
+        (await db.collection('exams').doc(examId).get()).data() ??
+        (await db.collection('_local_exam_center_exams').doc(examId).get()).data();
+    own();
+    if (definition == null || definition['isFinal'] != true) {
+      throw StateError('Final Exam definition is unavailable.');
+    }
+    final verifiedResult =
+        (await db.collection('exam_center_results')
+                .doc('${examId}_$studentId').get()).data() ??
+        (await db.collection('exam_results')
+                .doc('${examId}_$studentId').get()).data() ??
+        (await db.collection('_local_exam_center_results')
+                .doc('${examId}_$studentId').get()).data();
+    own();
+    if (verifiedResult == null ||
+        verifiedResult['examId'] != null && verifiedResult['examId'] != examId ||
+        verifiedResult['studentId'] != null &&
+            verifiedResult['studentId'] != studentId ||
+        verifiedResult['result'] != result ||
+        !{'PASS', 'FAIL'}.contains(result)) {
+      throw StateError('Save a matching verified final result before approval.');
+    }
+    final session = definition['academicSession']?.toString() ?? '';
+    final resultSession = verifiedResult['academicSession']?.toString() ?? '';
+    if (session != resultSession) {
+      throw StateError('Result and Final Exam academic sessions differ.');
+    }
+    final subjects = (definition['subjects'] as List? ?? [])
+        .map((s) => s.toString()).toList();
+    if (subjects.isEmpty ||
+        subjects.any((subject) => subject.trim().isEmpty) ||
+        subjects.map((s) => s.toLowerCase().trim()).toSet().length !=
+            subjects.length) {
+      throw StateError('Valid Final Exam subjects are required before promotion.');
+    }
+    {
+      final marks = verifiedResult['marks'];
+      final maximum = definition['fullMarks'] ?? verifiedResult['fullMarks'];
+      final pass = definition['passMarks'] ?? verifiedResult['passMarks'];
+      if (marks is! Map || maximum is! num || pass is! num ||
+          !maximum.isFinite || maximum <= 0 || !pass.isFinite ||
+          pass < 0 || pass > maximum ||
+          marks.length != subjects.length ||
+          marks.keys.any((k) => !subjects.contains(k)) ||
+          subjects.any((s) => marks[s] is! num ||
+              !(marks[s] as num).isFinite ||
+              (marks[s] as num) < 0 || (marks[s] as num) > maximum)) {
+        throw StateError('Final Exam subject marks must be complete and valid.');
+      }
+      final computed = subjects.every((s) => (marks[s] as num) >= pass)
+          ? 'PASS' : 'FAIL';
+      if (computed != result) {
+        throw StateError('Final result disagrees with saved marks.');
+      }
+    }
+    if (force && (reason.trim().isEmpty || reason.trim().length > 500)) {
+      throw StateError('Enter an admin override reason (maximum 500 characters).');
+    }
+    if (force && !await forceEnabled()) {
+      throw StateError('Administrator force-promotion policy is disabled.');
+    }
+    own();
+
+    final ref = db.collection('students_directory').doc(studentId);
+    final live = (await ref.get()).data();
+    own();
+    if (live == null) throw StateError('Student changed. Refresh Exam Center.');
+    if (live['deleted'] == true || live['_syncDeleted'] == true ||
+        live['active'] == false ||
+        live['status']?.toString().toLowerCase() == 'inactive') {
+      throw StateError('Inactive/deleted student cannot be promoted.');
+    }
+    if (live['schoolId'] != null && live['schoolId'] != school) {
+      throw StateError('This student belongs to another school.');
+    }
+    if (definition['schoolId'] != null && definition['schoolId'] != school ||
+        verifiedResult['schoolId'] != null && verifiedResult['schoolId'] != school) {
+      throw StateError('Foreign final exam or result.');
+    }
+    final stableId = live['mobileStableId'] ?? studentId;
+    if (verifiedResult['personId'] != null &&
+        verifiedResult['personId'] != stableId) {
+      throw StateError('Result belongs to a previous student identity.');
+    }
+    if (live['classMovement'] == 'GRADUATED') {
+      throw StateError('A graduated student cannot be promoted again.');
+    }
+    if (live['promotionExamId'] == examId) {
+      if (live['classMovement'] == 'RETAINED' &&
+          result == 'FAIL' && !force) return 'Already retained';
+      if (live['classMovement'] != 'RETAINED') return 'Already processed';
+    }
+    if (force && (result != 'FAIL' ||
+        live['classMovement'] != 'RETAINED' ||
+        live['promotionExamId'] != examId)) {
+      throw StateError('Override is allowed only for this retained Final Exam.');
+    }
+    int classNo(dynamic v) => int.tryParse(
+        v?.toString().replaceAll(RegExp(r'[^0-9]'), '') ?? '') ?? 0;
+    final currentClass = classNo(live['class']);
+    if (currentClass < 1 || currentClass > 12) {
+      throw StateError('Invalid current student class.');
+    }
+    final definedClass = classNo(definition['studentClass']);
+    final resultClass = classNo(verifiedResult['studentClass']);
+    if (live['studentClass'] != null &&
+        classNo(live['studentClass']) != currentClass) {
+      throw StateError('Conflicting student class fields; reconcile before promotion.');
+    }
+    if ((definedClass != 0 && definedClass != currentClass) ||
+        (resultClass != 0 && resultClass != currentClass)) {
+      throw StateError('Student class changed since the Final Exam result.');
+    }
+    final movement = result == 'FAIL' && !force ? 'RETAINED' :
+        currentClass == 12 ? 'GRADUATED' :
+        force ? 'FORCE_PROMOTED' : 'PROMOTED';
+    final nextClass = movement == 'PROMOTED' || movement == 'FORCE_PROMOTED'
+        ? 'Class ${currentClass + 1}' : live['class']?.toString() ?? '';
+    final roll = live['rollNo']?.toString() ?? '';
+    if (nextClass != live['class']) {
+      // Reject occupied slots; never generate a replacement student ID.
+      final directory = await db.collection('students_directory').get();
+      own();
+      if (directory.docs.any((row) =>
+          row.id != studentId &&
+          row.data()['class'] == nextClass &&
+          row.data()['rollNo']?.toString() == roll &&
+          (row.data()['section']?.toString().trim() ?? '') ==
+              (live['section']?.toString().trim() ?? '') &&
+          row.data()['deleted'] != true &&
+          row.data()['_syncDeleted'] != true)) {
+        throw StateError('Roll $roll in $nextClass is occupied. Resolve before promotion.');
+      }
+    }
+    own();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final shared = <String, dynamic>{
+      'promotionExamId': examId,
+      'lastExamResult': result,
+      'lastExamName': definition['examName'] ?? 'Final exam',
+      'lastExamTimestamp': now,
+      'classChangedBy': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
+      'promotionPending': true,
+      'promotionSyncState': 'Pending',
+      'promotionError': '',
+      'classChangedAt': FieldValue.serverTimestamp(),
+      'classMovement': movement,
+      'promotionTransactionId': 'promotion:$examId:$studentId',
+      if (force) 'promotionOverrideReason': reason.trim(),
+    };
+    final batch = db.batch();
+    // Local serialized compare-and-swap blocks stale/duplicate approvals.
+    batch.requireUnchanged(ref, live);
+    batch.set(ref, {
+      ...live, ...shared,
+      if (school.isNotEmpty) 'schoolId': school,
+      if (nextClass != live['class']) 'previousClass': live['class'],
+      'class': nextClass,
+      if (live.containsKey('studentClass')) 'studentClass': nextClass,
+    });
+    final eventRef = db.collection('school_settings')
+        .doc('promotion_event_${examId}_${studentId}_$movement');
+    if (eventRef.id.length > 200) {
+      throw StateError('Promotion audit identity too long; student needs review.');
+    }
+    batch.requireUnchanged(eventRef, null);
+    batch.set(
+      eventRef,
+      {
+        'schoolId': school,
+        'studentId': studentId, 'personId': stableId,
+        'examId': examId, 'academicSession': session,
+        'fromClass': live['class'], 'toClass': nextClass,
+        'result': result, 'movement': movement, 'at': now,
+        'reason': reason.trim(), 'manualAdminOverride': force,
+        'actor': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
+      },
+    );
+    batch.set(
+      db.collection('school_settings').doc('promotion_audit_${examId}_$studentId'),
+      {
+        'schoolId': school,
+        'studentId': studentId,
+        'personId': stableId,
+        'fromClass': live['class'],
+        'toClass': nextClass,
+        'examId': examId,
+        'academicSession': session,
+        'result': result,
+        'movement': movement,
+        'at': now,
+        'reason': reason.trim(),
+        'manualAdminOverride': force,
+        'actor': FirebaseAuth.instance.currentUser?.email ?? 'Admin',
+        'syncState': 'Pending',
+        'transactionId': 'promotion:$examId:$studentId',
+      },
+    );
+    own();
+    await batch.commit();
+    own();
+    if (movement == 'RETAINED') return 'Retained in $nextClass';
+    if (movement == 'GRADUATED') return 'Completed Class 12';
+    return 'Promoted to $nextClass • Roll $roll (sync pending)';
+  }
+}
+
+class PromotionPolicySwitch extends StatefulWidget {
+  const PromotionPolicySwitch({super.key});
+  @override
+  State<PromotionPolicySwitch> createState() => _PromotionPolicySwitchState();
+}
+
+class _PromotionPolicySwitchState extends State<PromotionPolicySwitch> {
+  bool _enabled = false;
+  @override
+  void initState() {
+    super.initState();
+    SchoolPromotionService.forceEnabled().then((v) {
+      if (mounted) setState(() => _enabled = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) { WindowsAppearance.watch(context); return  SwitchListTile(
+    value: _enabled,
+    title: const Text('Allow force promotion of retained students'),
+    subtitle: const Text(
+      'Final-exam FAIL normally keeps a student in the same class. This switch enables an administrator override.',
+    ),
+    onChanged: (v) async {
+      final db = FirebaseFirestore.instance;
+      final profile = db.activeProfileId;
+      try {
+        final approved=await requestWindowsAdminApproval(context,
+          scope:'protected-settings',target:'school_settings/promotion_policy');
+        if(approved==null || !mounted || db.activeProfileId!=profile)return;
+        await WindowsAdminSecurity.consumeApproval(token:approved,
+          scope:'protected-settings',target:'school_settings/promotion_policy');
+        if(!mounted || db.activeProfileId!=profile)return;
+        await db.collection('school_settings').doc('promotion_policy').set({
+          'allowForcedPromotion':v,
+          'updatedBy':FirebaseAuth.instance.currentUser?.email ?? 'Admin',
+          'updatedAt':FieldValue.serverTimestamp(),
+        });
+        if(mounted && db.activeProfileId==profile)setState(()=>_enabled=v);
+      }catch(error){
+        if(mounted)ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content:Text('Administrator approval failed: $error')));
+      }
+    },
+  ); }
+}
+).hasMatch(v))
+            .toSet()
+            .toList()
+          ..sort((a, b) => (int.tryParse(a.substring(6)) ?? 0).compareTo(int.tryParse(b.substring(6)) ?? 0));
+        final classCards = <Widget>[];
+        for (final className in classNames) {
+          final members = allRows.where((r) => _value(r, 'studentClass') == className).toList();
+          final submitted = members.where((r) => r['source'] == 'CLASS_TEACHER' || r['_cloudflarePending'] == true).length;
+          final notMarked = members.where((r) => r['_localUnrecorded'] == true).length;
+          final needsReview = members.where((r) => r['cloudflareState'] == 'needsAttention').length;
+          classCards.add(Container(
+            width: 145,
+            margin: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              border: Border.all(color: WindowsAppearance.foreground(Colors.white24)),
+              borderRadius: BorderRadius.circular(10),
+              color: WindowsAppearance.foreground(Colors.white).withOpacity(.035),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(className, style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text('Submitted: ' + submitted.toString() + ' / ' + members.length.toString(),
+                  style: const TextStyle(fontSize: 11)),
+                Text(
+                  needsReview > 0 ? needsReview.toString() + ' need review' : 'Not marked: ' + notMarked.toString(),
+                  style: TextStyle(fontSize: 11, color: needsReview > 0 ? Colors.orangeAccent : WindowsAppearance.foreground(Colors.white70)),
+                ),
+              ],
+            ),
+          ));
+        }
         Widget filter(String label, String value, Iterable<String> options, ValueChanged<String> change) {
           final values = options.where((v) => v.isNotEmpty).toSet().toList()..sort();
           return SizedBox(width: 155, child: DropdownButtonFormField<String>(
