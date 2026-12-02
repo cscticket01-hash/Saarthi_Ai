@@ -1325,7 +1325,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         for (final className in classNames) {
           final members = allRows.where((r) => _value(r, 'studentClass') == className).toList();
           final submitted = members.where((r) => r['source'] == 'CLASS_TEACHER' || r['_cloudflarePending'] == true).length;
-          final notMarked = members.where((r) => r['_localUnrecorded'] == true).length;
+          final notMarked = members.where((r) => _rowStatus(r) == 'Not marked locally').length;
           final needsReview = members.where((r) => r['cloudflareState'] == 'needsAttention').length;
           classCards.add(Container(
             width: 145,
@@ -1345,7 +1345,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 Text('Submitted: ' + submitted.toString() + ' / ' + members.length.toString(),
                   style: const TextStyle(fontSize: 11)),
                 Text(
-                  needsReview > 0 ? needsReview.toString() + ' need review' : 'Not marked: ' + notMarked.toString(),
+                  needsReview > 0 ? needsReview.toString() + ' need review' : _schoolOpen ? 'Not marked: ' + notMarked.toString() : 'School closed',
                   style: TextStyle(fontSize: 11, color: needsReview > 0 ? Colors.orangeAccent : WindowsAppearance.foreground(Colors.white70)),
                 ),
               ],
@@ -1528,8 +1528,9 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               if (_role == 'student') {
                 final id = _value(r, 'displayId').isNotEmpty ? _value(r, 'displayId') : _value(r, 'rollNo');
                 final classId = [_value(r, 'studentClass'), _value(r, 'section'), id].where((v) => v.isNotEmpty).join(' • ');
+                final pendingStatus = r['attendanceStatus']?.toString().toLowerCase() ?? '';
                 final status = r['_cloudflarePending'] == true
-                    ? (r['attendanceStatus'] == 'present' ? 'Present' : r['attendanceStatus'] == 'absent' ? 'Absent' : 'Leave')
+                    ? (pendingStatus == 'present' ? 'Present' : pendingStatus == 'absent' ? 'Absent' : pendingStatus == 'leave' ? 'Leave' : 'Status pending')
                     : _rowStatus(r);
                 final markedTime = _time(r['markedAt']);
                 final markedAt = markedTime == '—' ? '—' : (r['date']?.toString() ?? schoolDateKey(_day)) + ' ' + markedTime;
@@ -1650,7 +1651,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 metric('Leave',attendanceStatusCount(allRows,'leave'),Icons.event_available),
                 if (_todayView && _rosterReady) ...[
                   metric('Local directory', _roster.length, Icons.groups),
-                  if (_schoolOpen) metric('Not marked locally', allRows.where((r) => r['_localUnrecorded'] == true).length, Icons.pending_actions),
+                  if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
                   metric('Cloudflare pending', pendingClassCount, Icons.cloud_upload_outlined),
                 ],
               ]else ...[
@@ -1661,7 +1662,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               if (allRows.any((r) => r['shortScanInterval'] is bool)) metric('Half-day review', allRows.where((r) => r['shortScanInterval'] == true).length, Icons.timelapse),
               if (_role != 'student' && _todayView && _rosterReady) ...[
                 metric('Local directory', _roster.length, Icons.groups),
-                if (_schoolOpen) metric('Not marked locally', allRows.where((r) => r['_localUnrecorded'] == true).length, Icons.pending_actions),
+                if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
                 if (_leaveReady) metric('Approved leave', allRows.where((r) => _rowStatus(r).startsWith('Approved ')).length, Icons.event_available),
               ],
             ]),
