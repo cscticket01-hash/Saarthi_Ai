@@ -1,3 +1,4 @@
+# Owner-authorized Windows client publication after verified PR #473; existing release gates unchanged.
 # Publish the Windows renderer from PR #456.
 # Publish the reviewed PR #455 Windows ID card update.
 # Publish the reviewed PR #444 Windows update.
