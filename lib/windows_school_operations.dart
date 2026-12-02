@@ -1626,71 +1626,190 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               ],
             ]),
             if (!_todayView) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Historical report: recorded evidence only. Historical roster membership is not verified.')),
+            if (_role == 'student' && _todayView && _rosterReady)
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(9),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [
+                        const Expanded(child: Text('Class-wise attendance', style: TextStyle(fontWeight: FontWeight.w700))),
+                        Text(classNames.length.toString() + ' classes', style: const TextStyle(fontSize: 11)),
+                      ]),
+                      const SizedBox(height: 7),
+                      if (classCards.isEmpty)
+                        const Text('No valid class assignments found in the student directory.')
+                      else
+                        SizedBox(
+                          height: 74,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(children: classCards),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             if (_role == 'student' && _studentLeaveReady)
-              Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
-                crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-                  Row(children:[
-                    const Expanded(child:Text('Student leave requests',style:TextStyle(fontWeight:FontWeight.bold))),
-                    Text('${_studentLeaveRequests.where((r)=>r['status']=='pending').length} pending'),
-                  ]),
-                  if(_studentLeaveRequests.isEmpty) const Text('No student leave requests.')
-                  else for(final request in _studentLeaveRequests.take(30))
-                    ListTile(contentPadding:EdgeInsets.zero,
-                      title:Text('${request['studentName'] ?? 'Student'} • ${request['startDate']} – ${request['endDate']}'),
-                      subtitle:Text('${request['reason'] ?? ''} • ${request['status'] ?? 'pending'}'),
-                      trailing:request['status']=='pending'
-                        ?Wrap(children:[
-                          IconButton(tooltip:'Approve leave',onPressed:_studentLeaveSaving?null:()=>_reviewStudentLeave(request,'approved'),icon:const Icon(Icons.check_circle_outline)),
-                          IconButton(tooltip:'Reject leave',onPressed:_studentLeaveSaving?null:()=>_reviewStudentLeave(request,'rejected'),icon:const Icon(Icons.cancel_outlined)),
-                        ])
-                        :Text(request['status'].toString().toUpperCase()),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  SizedBox(
+                    width: desktop ? 520 : c.maxWidth - 28,
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(children: [
+                              const Expanded(child: Text('School sync status', style: TextStyle(fontWeight: FontWeight.w700))),
+                              TextButton.icon(
+                                onPressed: _syncStatusLoading ? null : _refreshSyncStatus,
+                                icon: _syncStatusLoading
+                                    ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2))
+                                    : const Icon(Icons.refresh, size: 15),
+                                label: const Text('Refresh'),
+                              ),
+                            ]),
+                            Row(children: [
+                              Expanded(child: Text(
+                                'Cloudflare ACK\n' + (_syncStatusLoading ? 'Checking…' : _syncStatusError != null ? 'Unavailable'
+                                  : _syncStatus == null ? 'Not checked'
+                                  : _syncStatus!['scopeVerified'] != true ? 'Not verified'
+                                  : _syncStatus!['lastCloudAckMillis'] is int && (_syncStatus!['lastCloudAckMillis'] as int) > 0
+                                      ? 'Verified ' + _time(_syncStatus!['lastCloudAckMillis']) + ' IST'
+                                      : 'No verified ACK'),
+                                maxLines: 2, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11),
+                              )),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text(
+                                'Google Drive\n' + (_syncStatusLoading ? 'Checking…' : _syncStatusError != null ? 'Unavailable'
+                                  : _syncStatus == null ? 'Not checked'
+                                  : measuredDriveProgress(_syncStatus)?['state'] == 'uploading'
+                                      ? 'Uploading ' + measuredDriveProgress(_syncStatus)!['percent'].toString() + '%'
+                                      : measuredDriveProgress(_syncStatus)?['state'] == 'verifying' ? 'Verifying receipt'
+                                      : measuredDriveProgress(_syncStatus)?['state'] == 'completed' ? 'Latest receipt verified'
+                                      : driveSaveMessages(_syncStatus).isNotEmpty ? 'Save pending'
+                                      : 'No measured progress'),
+                                maxLines: 2, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11),
+                              )),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text(
+                                'Local records\n' + (_loading ? 'Loading' : _error != null ? 'Read needs attention' : 'Records loaded'),
+                                maxLines: 2, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11),
+                              )),
+                            ]),
+                            if (_syncStatusError != null)
+                              Text(_syncStatusError!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 10, color: WindowsAppearance.foreground(Colors.redAccent))),
+                            if (measuredDriveProgress(_syncStatus)?['state'] == 'uploading'
+                                && measuredDriveProgress(_syncStatus)?['percent'] is num)
+                              LinearProgressIndicator(
+                                value: ((measuredDriveProgress(_syncStatus)!['percent'] as num).toDouble() / 100).clamp(0, 1),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
+                  ),
+                  SizedBox(
+                    width: desktop ? 215 : c.maxWidth - 28,
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      child: ExpansionTile(
+                        tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+                        childrenPadding: const EdgeInsets.symmetric(horizontal: 8),
+                        title: const Text('Student leave requests', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                        subtitle: Text(
+                          _studentLeaveRequests.where((r) => r['status'] == 'pending').length.toString()
+                            + ' pending • ' + _studentLeaveRequests.length.toString() + ' total',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        children: _studentLeaveRequests.isEmpty
+                            ? [const ListTile(title: Text('No student leave requests.'))]
+                            : _studentLeaveRequests.take(30).map((request) => ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(request['studentName']?.toString() ?? 'Student', maxLines: 1, overflow: TextOverflow.ellipsis),
+                                subtitle: Text(
+                                  (request['startDate']?.toString() ?? '') + ' – ' + (request['endDate']?.toString() ?? '')
+                                    + ' • ' + (request['status']?.toString() ?? 'pending'),
+                                  maxLines: 2, overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: request['status'] == 'pending'
+                                    ? Wrap(mainAxisSize: MainAxisSize.min, children: [
+                                        IconButton(tooltip: 'Approve leave', onPressed: _studentLeaveSaving ? null : () => _reviewStudentLeave(request, 'approved'),
+                                          icon: const Icon(Icons.check_circle_outline, size: 18)),
+                                        IconButton(tooltip: 'Reject leave', onPressed: _studentLeaveSaving ? null : () => _reviewStudentLeave(request, 'rejected'),
+                                          icon: const Icon(Icons.cancel_outlined, size: 18)),
+                                      ])
+                                    : Text(request['status'].toString().toUpperCase()),
+                              )).toList(),
+                      ),
+                    ),
+                  ),
                 ],
-              ))),
-            const SizedBox(height: 12),
-            const Text('Sync details: open the Sync Engine page for verified Cloudflare ACK and Google Drive delivery status.'),
-            Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
-              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-                Row(children:[
-                  const Expanded(child:Text('School sync status',style:TextStyle(fontWeight:FontWeight.bold))),
-                  TextButton.icon(onPressed:_syncStatusLoading?null:_refreshSyncStatus,
-                    icon:_syncStatusLoading?const SizedBox(width:14,height:14,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.refresh),
-                    label:const Text('Refresh')),
-                ]),
-                if(_syncStatus==null&&!_syncStatusLoading)
-                  const Text('Refresh to read the latest verified Cloudflare ACK and Google Drive delivery status.'),
-                if(_syncStatusError!=null)Text('Status refresh failed: $_syncStatusError'),
-                if(_syncStatus!=null)...[
-                  Text('Last verified school-data Cloudflare ACK (this PC): ${_syncStatus!['scopeVerified']==true&&_syncStatus!['lastCloudAckMillis'] is int&&(_syncStatus!['lastCloudAckMillis'] as int)>0
-                    ? '${schoolDateKey(attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(_syncStatus!['lastCloudAckMillis'] as int)))} ${_time(_syncStatus!['lastCloudAckMillis'])} IST'
-                    : 'Not available for this school/device scope'}'),
-                  Text('Cloudflare-owned Drive pending: ${_syncStatus!['scopeVerified']==true?_syncStatus!['cloudflareOwnedPendingDrive']??'Unavailable':'Unavailable'}'),
-                  if(_syncStatus!['enabled']==true)
-                    Text(cloudTransferMessage(_syncStatus!)??'Cloudflare background queues clear; latest device ACK shown above.'),
-                  if(_syncStatus!['enabled']==false)
-                    const Text('Cloudflare live status is disabled for this school connection.'),
-                  if(!_syncStatus!.containsKey('enabled'))
-                    const Text('Cloudflare server queue status is unavailable; local verified receipts remain separate.'),
-                  for(final message in driveSaveMessages(_syncStatus!).take(3))
-                    Text(message),
-                  if(measuredDriveProgress(_syncStatus!) case final progress?)
-                    if(progress['state']=='uploading'&&progress['percent'] is num)...[
-                      Text('Google Drive upload: ${(progress['percent'] as num).toStringAsFixed(0)}%'),
-                      LinearProgressIndicator(value:((progress['percent'] as num).toDouble()/100).clamp(0,1)),
-                    ]else if(progress['state']=='verifying')
-                      const Text('Google Drive: verifying stored bytes and receipt…')
-                    else if(progress['state']=='completed')
-                      const Text('Google Drive: latest recorded delivery is complete; check history for its receipt.'),
-                ],
-              ],
-            ))),
-            if(_role=='student'&&_todayView) ...[
-              if(_pendingClassError!=null) Text(_pendingClassError!),
-              if(allRows.any((r)=>r['_cloudflarePending']==true))
-                Text('${allRows.where((r)=>r['_cloudflarePending']==true).length} verified Cloudflare rows awaiting local records. Official reports exclude these rows.'),
-            ],
-            const Text('Mobile attendance • local school records • India time (IST)'),
-            const Text('Missing records do not confirm absence.'),
+              )
+            else
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  child: Row(children: [
+                    const Expanded(child: Text('School sync status', style: TextStyle(fontWeight: FontWeight.w700))),
+                    if (_syncStatusError != null)
+                      Expanded(child: Text(_syncStatusError!, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    TextButton.icon(onPressed: _syncStatusLoading ? null : _refreshSyncStatus,
+                      icon: const Icon(Icons.refresh, size: 15), label: const Text('Refresh')),
+                    const SizedBox(width: 8),
+                    Text(_syncStatus == null ? 'Not checked' : (_syncStatus!['scopeVerified'] == true ? 'School scope verified' : 'Not verified'),
+                      style: const TextStyle(fontSize: 11)),
+                  ]),
+                ),
+              ),
+            if (_role == 'student' && _todayView && _pendingClassError != null)
+              Card(
+                margin: const EdgeInsets.only(top: 6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(children: [
+                    const Icon(Icons.warning_amber_rounded, color: Colors.orangeAccent, size: 18),
+                    const SizedBox(width: 7),
+                    Expanded(child: Text(_pendingClassError!, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11))),
+                    TextButton.icon(
+                      onPressed: _pendingClassLoading ? null : () => unawaited(_refreshPendingClasses()),
+                      icon: _pendingClassLoading
+                        ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.refresh, size: 15),
+                      label: const Text('Retry'),
+                    ),
+                  ]),
+                ),
+              ),
+            if (_role == 'student' && _todayView && allRows.any((r) => r['_cloudflarePending'] == true))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  allRows.where((r) => r['_cloudflarePending'] == true).length.toString()
+                    + ' verified Cloudflare rows awaiting local records. Official reports exclude these rows.',
+                  style: const TextStyle(fontSize: 10),
+                ),
+              ),
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text('Mobile attendance • local school records • India time (IST). Missing records do not confirm absence.',
+                style: TextStyle(fontSize: 10)),
+            ),
             const SizedBox(height: 10),
             TextField(
               decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search name / class / ID'),
