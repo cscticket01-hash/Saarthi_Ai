@@ -1108,4 +1108,61 @@ void main() {
     }
   }, timeout: const Timeout(Duration(seconds: 30)));
 
+  testWidgets('Student attendance dashboard shows class overview and student-first columns', (tester) async {
+    tester.view.physicalSize = const Size(1500, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+    final day = schoolDateKey(now);
+    await tester.runAsync(() async {
+      await db.collection('students_directory').doc('attendance-student-1').set({
+        'name': 'Attendance Student One',
+        'class': 'Class 8',
+        'section': 'A',
+        'rollNo': '01',
+        'uid': 'STU-001',
+        'active': true,
+      });
+      await db.collection('students_directory').doc('attendance-student-2').set({
+        'name': 'Attendance Student Two',
+        'class': 'Class 8',
+        'section': 'A',
+        'rollNo': '02',
+        'uid': 'STU-002',
+        'active': true,
+      });
+      await db.collection('attendance_records').doc('class-attendance-fixture').set({
+        'role': 'student',
+        'date': day,
+        'personId': 'attendance-student-1',
+        'name': 'Attendance Student One',
+        'studentClass': 'Class 8',
+        'section': 'A',
+        'rollNo': '01',
+        'displayId': 'STU-001',
+        'source': 'CLASS_TEACHER',
+        'attendanceStatus': 'present',
+        'markedAt': now.millisecondsSinceEpoch,
+        'markedBy': 'Class Teacher',
+      });
+    });
+    try {
+      await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
+      await pumpAttendanceUntil(tester, find.text('Class-wise attendance'));
+      await pumpAttendanceUntil(tester, find.text('Attendance Student One'));
+      expect(find.text('Class 8'), findsWidgets);
+      expect(find.text('Submitted: 1 / 2'), findsOneWidget);
+      expect(find.text('Not marked: 1'), findsOneWidget);
+      expect(find.text('Student name'), findsOneWidget);
+      expect(find.text('Marked at IST'), findsOneWidget);
+      expect(find.text('Check-in'), findsNothing);
+      expect(find.text('Check-out'), findsNothing);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
 }
