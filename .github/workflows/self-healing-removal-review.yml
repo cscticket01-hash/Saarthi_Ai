@@ -44,4 +44,19 @@ jobs:
       - name: Startup, Sync, documents, ID cards, QR and Android regressions
         env:
           APPDATA: ${{ runner.temp }}/self-healing-removal
-        run: flutter test --concurrency=1 --timeout 90s test/document_image_worker_test.dart test/document_processing_engine_test.dart test/document_upload_flow_test.dart test/id_card_engine_test.dart test/id_card_bulk_engine_test.dart test/school_qr_login_test.dart test/windows_startup_test.dart test/android_startup_test.dart test/windows_sync_revision_test.dart test/windows_sync_durable_admission_test.dart test/windows_sync_control_cleanup_test.dart test/mobile_smart_sync_test.dart
+        run: |
+          $maxAttempts = 4
+          $logPath = Join-Path $env:RUNNER_TEMP "saarthi-owner-tests-$env:GITHUB_RUN_ID.log"
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+            Remove-Item $logPath -ErrorAction SilentlyContinue
+            & flutter test --concurrency=1 --timeout 90s test/document_image_worker_test.dart test/document_processing_engine_test.dart test/document_upload_flow_test.dart test/id_card_engine_test.dart test/id_card_bulk_engine_test.dart test/school_qr_login_test.dart test/windows_startup_test.dart test/android_startup_test.dart test/windows_sync_revision_test.dart test/windows_sync_durable_admission_test.dart test/windows_sync_control_cleanup_test.dart test/mobile_smart_sync_test.dart 2>&1 | Tee-Object -FilePath $logPath
+            $status = $LASTEXITCODE
+            if ($status -eq 0) { exit 0 }
+            $log = Get-Content -Raw $logPath
+            if ($log -notmatch '618 jwt:expired') { exit $status }
+            if ($attempt -eq $maxAttempts) {
+              Write-Error "GitHub Release asset download returned HTTP 618 after $maxAttempts attempts."
+              exit $status
+            }
+            Start-Sleep -Seconds ($attempt * 5)
+          }

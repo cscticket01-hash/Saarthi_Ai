@@ -510,11 +510,13 @@ jobs:
     - name: Analyze universal mobile app
       run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main_android.dart lib/mobile/school_session.dart lib/mobile/settings_screen.dart lib/mobile/school_notifications.dart lib/mobile/school_messaging.dart lib/platform/github_updates.dart
     - name: Verify shared Windows QR and Android login compatibility
-      run: flutter test test/complaint_retention_test.dart test/mobile_attendance_history_test.dart test/published_id_card_test.dart test/android_startup_test.dart test/qr_card_authorization_test.dart test/school_qr_login_test.dart test/mobile_boundary_test.dart test/sync_recovery_policy_test.dart test/mobile_dashboard_timeout_accuracy_test.dart test/mobile_smart_sync_test.dart test/mobile_settings_screen_test.dart test/mobile_attendance_outbox_test.dart test/mobile_attendance_permit_cache_test.dart
+      shell: bash
+      run: bash .github/scripts/retry-github-release-asset.sh flutter test test/complaint_retention_test.dart test/mobile_attendance_history_test.dart test/published_id_card_test.dart test/android_startup_test.dart test/qr_card_authorization_test.dart test/school_qr_login_test.dart test/mobile_boundary_test.dart test/sync_recovery_policy_test.dart test/mobile_dashboard_timeout_accuracy_test.dart test/mobile_smart_sync_test.dart test/mobile_settings_screen_test.dart test/mobile_attendance_outbox_test.dart test/mobile_attendance_permit_cache_test.dart
     - name: Build unsigned Android preview
       env:
         SAARTHI_SCHOOL_CLOUD_URL: ${{ inputs.test_school_cloud_url || ((github.ref_name == 'windows/easy-connect-draft' || github.head_ref == 'windows/easy-connect-draft' || github.ref_name == 'feature/smart-sync-3' || github.head_ref == 'feature/smart-sync-3') && 'https://saarthi-sync-v2-test.onrender.com/school-cloud') || vars.SAARTHI_SCHOOL_CLOUD_URL || 'https://saarthi-oauth-staging.onrender.com/school-cloud' }}
-      run: flutter build apk --debug -t lib/main_android.dart --build-name=1.0.500 --build-number=500 --dart-define=APP_VERSION=1.0.500-sync-test --dart-define=APP_BUILD=500 --dart-define=SAARTHI_SCHOOL_CLOUD_URL=$SAARTHI_SCHOOL_CLOUD_URL
+      shell: bash
+      run: bash .github/scripts/retry-github-release-asset.sh flutter build apk --debug -t lib/main_android.dart --build-name=1.0.500 --build-number=500 --dart-define=APP_VERSION=1.0.500-sync-test --dart-define=APP_BUILD=500 --dart-define=SAARTHI_SCHOOL_CLOUD_URL=$SAARTHI_SCHOOL_CLOUD_URL
     - name: Record Android TEST source commit
       run: echo "$GITHUB_SHA" > build/app/outputs/flutter-apk/TEST-COMMIT.txt
     - uses: actions/upload-artifact@v4
