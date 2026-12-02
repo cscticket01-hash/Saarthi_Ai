@@ -1053,7 +1053,12 @@ void main() {
       // No manual refresh: the local commit notification must reload the view.
       await pumpAttendanceUntil(tester, find.text('Mobile Fixture'));
       expect(find.text('Mobile Fixture'), findsOneWidget);
-      expect(find.text('1 recorded check-ins • 0 recorded check-outs'), findsOneWidget);
+      expect(find.text('Recorded class marks: 0 present / 0 absent / 0 leave'), findsOneWidget);
+      expect(find.text('Student name'), findsOneWidget);
+      expect(find.text('Attendance status'), findsOneWidget);
+      expect(find.text('Sync status'), findsOneWidget);
+      expect(find.text('Check-in'), findsNothing);
+      expect(find.text('Check-out'), findsNothing);
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox());
@@ -1074,11 +1079,11 @@ void main() {
     });
     try {
       await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
-      await pumpAttendanceUntil(tester, find.text('0 recorded check-ins • 0 recorded check-outs'));
+      await pumpAttendanceUntil(tester, find.text('Recorded class marks: 0 present / 0 absent / 0 leave'));
       await tester.tap(find.byTooltip('Attendance options'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('Schedule'));
+      await tester.tap(find.text('Attendance schedule'));
       await tester.pump();
       await pumpAttendanceUntil(tester, find.text('Student attendance schedule'));
       await tester.pump(const Duration(milliseconds: 300));
