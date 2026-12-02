@@ -41,9 +41,11 @@ jobs:
       - run: flutter pub get
       - name: Check retained feature owners
         run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/main_windows.dart lib/main_android.dart lib/document_pipeline.dart lib/document_image_worker.dart lib/id_card_engine.dart lib/id_card_bulk_engine.dart lib/qr_authentication_engine.dart lib/windows_sync_control_center.dart lib/mobile/school_session.dart lib/windows_connect/managed_school_session.dart lib/managed_developer_panel.dart
-      - name: Startup, Sync, documents, ID cards, QR and Android regressions
+      - name: Startup, Sync, documents, ID cards, QR and Android regressions (Windows)
+        if: runner.os == 'Windows'
         env:
           APPDATA: ${{ runner.temp }}/self-healing-removal
+        shell: pwsh
         run: |
           $maxAttempts = 4
           $logPath = Join-Path $env:RUNNER_TEMP "saarthi-owner-tests-$env:GITHUB_RUN_ID.log"
@@ -60,3 +62,9 @@ jobs:
             }
             Start-Sleep -Seconds ($attempt * 5)
           }
+      - name: Startup, Sync, documents, ID cards, QR and Android regressions (Linux)
+        if: runner.os != 'Windows'
+        env:
+          APPDATA: ${{ runner.temp }}/self-healing-removal
+        shell: bash
+        run: bash .github/scripts/retry-github-release-asset.sh flutter test --concurrency=1 --timeout 90s test/document_image_worker_test.dart test/document_processing_engine_test.dart test/document_upload_flow_test.dart test/id_card_engine_test.dart test/id_card_bulk_engine_test.dart test/school_qr_login_test.dart test/windows_startup_test.dart test/android_startup_test.dart test/windows_sync_revision_test.dart test/windows_sync_durable_admission_test.dart test/windows_sync_control_cleanup_test.dart test/mobile_smart_sync_test.dart
