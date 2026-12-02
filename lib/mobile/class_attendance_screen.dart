@@ -68,6 +68,8 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
     widget.session.classAttendanceAssignments.any((a)=>a['classId']==widget.classId);
   @override void initState(){super.initState();_origin=widget.session.link;_load();}
   Future<void> _load() async {
+    // Finish queued local draft writes before reading the durable snapshot.
+    await _draftWrite.catchError((_) {});
     setState((){_loading=true;_error=null;_notice='';_rosterVerified=false;});
     try{
       final roster=await widget.session.classAttendanceRoster(widget.classId);
