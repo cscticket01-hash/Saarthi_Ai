@@ -1116,6 +1116,7 @@ void main() {
     final now = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
     final day = schoolDateKey(now);
     await tester.runAsync(() async {
+      await db.collection('school_settings').doc('calendar').set({'closedWeekdays': []});
       await db.collection('students_directory').doc('attendance-student-1').set({
         'name': 'Attendance Student One',
         'class': 'Class 8',
