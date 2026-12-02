@@ -1310,6 +1310,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         final pages = visibleRecords.isEmpty ? 1 : (visibleRecords.length + _pageSize - 1) ~/ _pageSize;
         final page = _pageIndex >= pages ? pages - 1 : _pageIndex;
         final pageRows = visibleRecords.skip(page * _pageSize).take(_pageSize);
+        final classReceiptReady = _pendingClassDay == schoolDateKey(_day) && _pendingClassError == null;
+        final pendingClassCount = classReceiptReady
+            ? _pendingClassRecords.where((r) => r['cloudflareState'] != 'completed').length
+            : null;
         final classNames = _roster
             .map((r) => _value(r, 'studentClass'))
             .where((v) => RegExp(r'^Class (?:[1-9]|1[0-2])        Widget filter(String label, String value, Iterable<String> options, ValueChanged<String> change) {
@@ -1324,7 +1328,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         }
         final cal = Card(
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1536,16 +1540,9 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   enabled: !_scheduleSaving,
                   onSelected: (action) {
                     if (action == 'schedule') unawaited(_editSchedule());
-                    if (action == 'class_teacher' || action == 'proxy_teacher') {
-                      unawaited(showWindowsClassTeacherAssignment(context,
-                        profileId: _profileId, proxy: action == 'proxy_teacher',
-                        authorize: _authorizeAttendanceSetting));
-                    }
                   },
                   itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'schedule', child: Text('Schedule')),
-                    PopupMenuItem(value: 'class_teacher', child: Text('Class Teacher Assignment')),
-                    PopupMenuItem(value: 'proxy_teacher', child: Text('Proxy Teacher Assignment (Today)')),
+                    PopupMenuItem(value: 'schedule', child: Text('Attendance schedule')),
                   ],
                 ),
                 Wrap(spacing:6,children:[
@@ -1591,28 +1588,41 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 icon: const Icon(Icons.close), label: const Text('Clear person history filter')),
             ]),
             const SizedBox(height: 18),
-            Text(
-              _loading ? 'Loading attendance…' : _error != null ? 'Attendance read needs attention' :
-              '${_uniqueCount('checkIn')} recorded check-ins • ${_uniqueCount('checkOut')} recorded check-outs',
-              style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
-            ),
+            if (_role == 'student')
+              Text(
+                _loading ? 'Loading class attendance…' : _error != null ? 'Attendance read needs attention'
+                    : 'Verified class marks: ' + attendanceStatusCount(allRows, 'present').toString()
+                      + ' present / ' + attendanceStatusCount(allRows, 'absent').toString()
+                      + ' absent / ' + attendanceStatusCount(allRows, 'leave').toString() + ' leave',
+                style: TextStyle(fontSize: 11, color: WindowsAppearance.foreground(Colors.white54)),
+              )
+            else
+              Text(
+                _loading ? 'Loading attendance…' : _error != null ? 'Attendance read needs attention' :
+                'Recorded check-ins: ' + _uniqueCount('checkIn').toString() + ' • Recorded check-outs: ' + _uniqueCount('checkOut').toString(),
+                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
+              ),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: [
               if(_role=='student') ...[
                 metric('Present',attendanceStatusCount(allRows,'present'),Icons.check_circle_outline),
                 metric('Absent',attendanceStatusCount(allRows,'absent'),Icons.person_off_outlined),
                 metric('Leave',attendanceStatusCount(allRows,'leave'),Icons.event_available),
+                if (_todayView && _rosterReady) ...[
+                  metric('Local directory', _roster.length, Icons.groups),
+                  if (_schoolOpen) metric('Not marked locally', allRows.where((r) => r['_localUnrecorded'] == true).length, Icons.pending_actions),
+                  metric('Cloudflare pending', pendingClassCount, Icons.cloud_upload_outlined),
+                ],
               ]else ...[
                 metric('Recorded check-ins', _uniqueCount('checkIn'), Icons.login),
                 metric('Recorded check-outs', _uniqueCount('checkOut'), Icons.logout),
               ],
               if (allRows.any((r) => r['lateArrival'] is bool)) metric('Late', allRows.where((r) => r['lateArrival'] == true).length, Icons.schedule),
               if (allRows.any((r) => r['shortScanInterval'] is bool)) metric('Half-day review', allRows.where((r) => r['shortScanInterval'] == true).length, Icons.timelapse),
-              if (_todayView && _rosterReady) ...[
+              if (_role != 'student' && _todayView && _rosterReady) ...[
                 metric('Local directory', _roster.length, Icons.groups),
-                if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
-                if (_role != 'student' && _leaveReady)
-                  metric('Approved leave', allRows.where((r) => _rowStatus(r).startsWith('Approved ')).length, Icons.event_available),
+                if (_schoolOpen) metric('Not marked locally', allRows.where((r) => r['_localUnrecorded'] == true).length, Icons.pending_actions),
+                if (_leaveReady) metric('Approved leave', allRows.where((r) => _rowStatus(r).startsWith('Approved ')).length, Icons.event_available),
               ],
             ]),
             if (!_todayView) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Historical report: recorded evidence only. Historical roster membership is not verified.')),
@@ -1719,8 +1729,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         if (desktop) {
           return Padding(padding: const EdgeInsets.all(20), child: Row(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 330, child: SingleChildScrollView(child: cal)),
-              const SizedBox(width: 20),
+              SizedBox(width: 286, child: SingleChildScrollView(child: cal)),
+              const SizedBox(width: 12),
               Expanded(child: table),
             ],
           ));
