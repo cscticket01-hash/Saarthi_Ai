@@ -61,7 +61,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   Timer? _attendanceReload, _classReceiptTimer;
   List<Map<String,dynamic>> _pendingClassRecords = [];
   String? _pendingClassDay, _pendingClassError;
-  bool _pendingClassLoading=false;
+  bool _pendingClassLoading=false, _pendingClassAvailable=false;
   int _loadGeneration = 0;
   bool _calendarSaving = false, _scheduleSaving = false, _weekSaving = false;
   String _search = '';
@@ -268,7 +268,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     final classes=_roster.map((r)=>_value(r,'studentClass'))
       .where((c)=>RegExp(r'^Class (?:[1-9]|1[0-2])$').hasMatch(c)).map((c)=>c.substring(6)).toSet().toList();
     if(classes.isEmpty)return;
-    _pendingClassLoading=true;
+    setState(()=>_pendingClassLoading=true);
     try{
       final rows=<Map<String,dynamic>>[],seen=<String>{};
       final completed=<String,String>{};
@@ -335,6 +335,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       setState((){
         _pendingClassDay=day;
         _pendingClassRecords=rows;
+        _pendingClassAvailable=result['available']==true;
         _pendingClassError=null;
       });
     }catch(error){
@@ -1310,7 +1311,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         final pages = visibleRecords.isEmpty ? 1 : (visibleRecords.length + _pageSize - 1) ~/ _pageSize;
         final page = _pageIndex >= pages ? pages - 1 : _pageIndex;
         final pageRows = visibleRecords.skip(page * _pageSize).take(_pageSize);
-        final classReceiptReady = _pendingClassDay == schoolDateKey(_day) && _pendingClassError == null;
+        final classReceiptReady = _pendingClassDay == schoolDateKey(_day) && _pendingClassAvailable && _pendingClassError == null;
         final pendingClassCount = classReceiptReady
             ? _pendingClassRecords.where((r) => r['cloudflareState'] != 'completed').length
             : null;
@@ -1343,7 +1344,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   lastDate: DateTime(2100),
                   onDateChanged: (d) {
                     setState(() { _day = d; _records = []; _calendar = {}; _roster = []; _rosterReady = false; _pageIndex = 0;
-                      _classFilter = ''; _sectionFilter = ''; _statusFilter = ''; });
+                      _classFilter = ''; _sectionFilter = ''; _statusFilter = ''; _pendingClassRecords = []; _pendingClassDay = null; _pendingClassAvailable = false; _pendingClassError = null; });
                     _load();
                   },
                 ),
@@ -1389,6 +1390,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           if (value.contains('absent')) return Colors.redAccent;
           if (value.contains('leave')) return Colors.lightBlueAccent;
           if (value.contains('review')) return Colors.deepOrangeAccent;
+          if (value.contains('pending') || value.contains('processing') || value.contains('retry')) return Colors.orangeAccent;
+          if (value.contains('verified') || value.contains('saved')) return Colors.green;
           if (value.contains('not marked') || value.contains('school closed')) return Colors.orangeAccent;
           if (value.contains('late')) return Colors.amber;
           return WindowsAppearance.foreground(Colors.white70);
@@ -1491,7 +1494,9 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               if (_role == 'student') {
                 final id = _value(r, 'displayId').isNotEmpty ? _value(r, 'displayId') : _value(r, 'rollNo');
                 final classId = [_value(r, 'studentClass'), id].where((v) => v.isNotEmpty).join(' • ');
-                final status = _rowStatus(r);
+                final status = r['_cloudflarePending'] == true
+                    ? (r['attendanceStatus'] == 'present' ? 'Present' : r['attendanceStatus'] == 'absent' ? 'Absent' : 'Leave')
+                    : _rowStatus(r);
                 final markedTime = _time(r['markedAt']);
                 final markedAt = markedTime == '—' ? '—' : (r['date']?.toString() ?? schoolDateKey(_day)) + ' ' + markedTime;
                 final sync = rowSyncStatus(r);
@@ -1554,6 +1559,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                       onSelected:(_){
                         setState((){
                           _role=option[0];_records=[];_roster=[];_rosterReady=false;_pageIndex=0;
+                          _pendingClassRecords=[];_pendingClassDay=null;_pendingClassAvailable=false;_pendingClassError=null;
                           _classFilter='';_sectionFilter='';_statusFilter='';_personFilter='';
                         });
                         unawaited(_load());
@@ -1848,7 +1854,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         if (desktop) {
           return Padding(padding: const EdgeInsets.all(20), child: Row(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 286, child: SingleChildScrollView(child: cal)),
+              SizedBox(width: 320, child: SingleChildScrollView(child: cal)),
               const SizedBox(width: 12),
               Expanded(child: table),
             ],
