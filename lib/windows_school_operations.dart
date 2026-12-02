@@ -1326,7 +1326,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           final members = allRows.where((r) => _value(r, 'studentClass') == className).toList();
           final submitted = members.where((r) => r['source'] == 'CLASS_TEACHER' || r['_cloudflarePending'] == true).length;
           final notMarked = members.where((r) => _rowStatus(r) == 'Not marked locally').length;
-          final needsReview = members.where((r) => r['cloudflareState'] == 'needsAttention').length;
+          final needsReview = members.where((r) => _rowStatus(r).toLowerCase().contains('review')).length;
           classCards.add(Container(
             width: 145,
             margin: const EdgeInsets.only(right: 8),
