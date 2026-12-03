@@ -1053,7 +1053,13 @@ void main() {
       // No manual refresh: the local commit notification must reload the view.
       await pumpAttendanceUntil(tester, find.text('Mobile Fixture'));
       expect(find.text('Mobile Fixture'), findsOneWidget);
-      expect(find.text('1 recorded check-ins • 0 recorded check-outs'), findsOneWidget);
+      // A committed legacy Android QR check-in is valid present evidence.
+      expect(find.text('Recorded class marks: 1 present / 0 absent / 0 leave'), findsOneWidget);
+      expect(find.text('Student name'), findsOneWidget);
+      expect(find.text('Attendance status'), findsOneWidget);
+      expect(find.text('Sync status'), findsOneWidget);
+      expect(find.text('Check-in'), findsNothing);
+      expect(find.text('Check-out'), findsNothing);
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox());
@@ -1074,11 +1080,11 @@ void main() {
     });
     try {
       await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
-      await pumpAttendanceUntil(tester, find.text('0 recorded check-ins • 0 recorded check-outs'));
+      await pumpAttendanceUntil(tester, find.text('Recorded class marks: 0 present / 0 absent / 0 leave'));
       await tester.tap(find.byTooltip('Attendance options'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('Schedule'));
+      await tester.tap(find.text('Attendance schedule'));
       await tester.pump();
       await pumpAttendanceUntil(tester, find.text('Student attendance schedule'));
       await tester.pump(const Duration(milliseconds: 300));
@@ -1096,6 +1102,64 @@ void main() {
         await db.switchProfile(schoolA);
         expect((await db.collection('school_settings').doc('attendance_schedule').get()).data()?['startMinute'], 480);
       });
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    }
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  testWidgets('Student attendance dashboard shows class overview and student-first columns', (tester) async {
+    tester.view.physicalSize = const Size(1500, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+    final day = schoolDateKey(now);
+    await tester.runAsync(() async {
+      await db.collection('school_settings').doc('calendar').set({'closedWeekdays': []});
+      await db.collection('students_directory').doc('attendance-student-1').set({
+        'name': 'Attendance Student One',
+        'class': 'Class 8',
+        'section': 'A',
+        'rollNo': '01',
+        'uid': 'STU-001',
+        'active': true,
+      });
+      await db.collection('students_directory').doc('attendance-student-2').set({
+        'name': 'Attendance Student Two',
+        'class': 'Class 8',
+        'section': 'A',
+        'rollNo': '02',
+        'uid': 'STU-002',
+        'active': true,
+      });
+      await db.collection('attendance_records').doc('class-attendance-fixture').set({
+        'role': 'student',
+        'date': day,
+        'personId': 'attendance-student-1',
+        'name': 'Attendance Student One',
+        'studentClass': 'Class 8',
+        'section': 'A',
+        'rollNo': '01',
+        'displayId': 'STU-001',
+        'source': 'CLASS_TEACHER',
+        'attendanceStatus': 'present',
+        'markedAt': now.millisecondsSinceEpoch,
+        'markedBy': 'Class Teacher',
+      });
+    });
+    try {
+      await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
+      await pumpAttendanceUntil(tester, find.text('Class-wise attendance'));
+      await pumpAttendanceUntil(tester, find.text('Attendance Student One'));
+      expect(find.text('Class 8'), findsWidgets);
+      expect(find.text('Submitted: 1 / 2'), findsOneWidget);
+      expect(find.text('Not marked: 1'), findsOneWidget);
+      expect(find.text('Student name'), findsOneWidget);
+      expect(find.text('Marked at IST'), findsOneWidget);
+      expect(find.text('Check-in'), findsNothing);
+      expect(find.text('Check-out'), findsNothing);
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox());
