@@ -1339,6 +1339,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   }
 
   Widget _buildLiveDashboard(BuildContext context) {
+    // Inherit the school's active developer-selected theme; do not set a page theme.
     final colors = Theme.of(context).colorScheme;
     final students = _displayRows.where((r) => r['role'] == 'student' &&
       r['_syncDeleted'] != true && r['deleted'] != true).toList();
@@ -1381,10 +1382,12 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         onTap: () => setState(() => _liveStatus = filter),
         child: Center(child: Container(
           width: 104, height: 104,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: color.withOpacity(.10),
-            border: Border.all(color: color, width: _liveStatus == filter ? 3 : 1.5)),
+          decoration: BoxDecoration(shape: BoxShape.circle,
+            color: colors.surfaceContainerHighest.withValues(alpha: .45),
+            border: Border.all(color: _liveStatus == filter ? colors.primary : colors.outline,
+              width: _liveStatus == filter ? 3 : 1.5)),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(value, style: TextStyle(color: color,fontSize: 28,fontWeight: FontWeight.bold)),
+            Text(value, style: TextStyle(color: WindowsAppearance.foreground(color),fontSize: 28,fontWeight: FontWeight.bold)),
             Text(label, style: const TextStyle(fontSize: 12,fontWeight: FontWeight.w600)),
           ]),
         )),
@@ -1484,7 +1487,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           ]),
           if(_loading) const LinearProgressIndicator(),
           if(_error!=null || _liveReadError!=null) Text(_error??_liveReadError!,style:TextStyle(color:colors.error,fontSize:11)),
-          Container(color:colors.primary.withOpacity(.09),child:Row(children:[
+          Container(color:colors.surfaceContainerHighest,child:Row(children:[
             cell('Time',flex:2),cell('Name',flex:3),cell('Type',flex:2),cell('Class / Dept.',flex:2),
             cell('Roll'),cell('Change Status',flex:3),cell('IN / OUT',flex:2),
           ])),
@@ -1493,7 +1496,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               final event=events[index],row=event['row'] as Map<String,dynamic>;
               final role=_value(row,'role'),activity=event['activity'] as String;
               return Container(key:ValueKey(event['key']),decoration:BoxDecoration(
-                border:Border(bottom:BorderSide(color:colors.outline.withOpacity(.18)))),child:Row(children:[
+                border:Border(bottom:BorderSide(color:colors.outlineVariant))),child:Row(children:[
                 cell(_liveTime(event['at'] as int),flex:2),cell(_value(row,'name'),flex:3),
                 cell(_liveRoleName(role),flex:2),
                 cell(role=='student'?_value(row,'studentClass'):_value(row,'designation'),flex:2),
@@ -1524,7 +1527,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               Text(overview?'All classes – daily attendance register':
                 '${selectedClass.isEmpty?'All classes':selectedClass} • ${_liveStatus.isEmpty?'All statuses':_liveStatus}',
                 style:const TextStyle(fontWeight:FontWeight.bold)),
-              Container(color:colors.primary.withOpacity(.09),child:overview?Row(children:[
+              Container(color:colors.surfaceContainerHighest,child:overview?Row(children:[
                 cell('Class',flex:2),cell('Total'),cell('Present'),cell('Absent'),cell('Leave'),cell('Not marked'),
               ]):Row(children:[cell('Name',flex:3),cell('Class',flex:2),cell('Roll'),cell('Status',flex:2)])),
               Expanded(child:overview?ListView.builder(itemCount:classNames.length,
