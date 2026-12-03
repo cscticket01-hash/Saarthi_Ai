@@ -1053,7 +1053,8 @@ void main() {
       // No manual refresh: the local commit notification must reload the view.
       await pumpAttendanceUntil(tester, find.text('Mobile Fixture'));
       expect(find.text('Mobile Fixture'), findsOneWidget);
-      expect(find.text('Recorded class marks: 0 present / 0 absent / 0 leave'), findsOneWidget);
+      // A committed legacy Android QR check-in is valid present evidence.
+      expect(find.text('Recorded class marks: 1 present / 0 absent / 0 leave'), findsOneWidget);
       expect(find.text('Student name'), findsOneWidget);
       expect(find.text('Attendance status'), findsOneWidget);
       expect(find.text('Sync status'), findsOneWidget);
