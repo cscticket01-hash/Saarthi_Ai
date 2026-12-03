@@ -272,6 +272,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     try{
       final rows=<Map<String,dynamic>>[],seen=<String>{};
       final completed=<String,String>{};
+      var allChunksAvailable=true;
       for(var start=0;start<classes.length;start+=4){
         if(!current())return;
         final chunk=classes.skip(start).take(4).toList();
@@ -283,6 +284,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           result['classes'] is! List||!(result['classes'] as List).every(chunk.contains)||
           (result['classes'] as List).length!=chunk.length||result['rows'] is! List||
           result['available'] is! bool)throw StateError('Class receipt response could not be verified.');
+        allChunksAvailable=allChunksAvailable&&result['available']==true;
         if(result['available']==true){
           final receipts=result['receipts'];
           if(receipts is! List||receipts.length!=chunk.length)throw StateError('Incomplete class receipt inventory.');
@@ -335,7 +337,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       setState((){
         _pendingClassDay=day;
         _pendingClassRecords=rows;
-        _pendingClassAvailable=result['available']==true;
+        _pendingClassAvailable=allChunksAvailable;
         _pendingClassError=null;
       });
     }catch(error){
@@ -1787,7 +1789,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                                   maxLines: 2, overflow: TextOverflow.ellipsis,
                                 ),
                                 trailing: request['status'] == 'pending'
-                                    ? Wrap(mainAxisSize: MainAxisSize.min, children: [
+                                    ? Wrap(spacing: 2, children: [
                                         IconButton(tooltip: 'Approve leave', onPressed: _studentLeaveSaving ? null : () => _reviewStudentLeave(request, 'approved'),
                                           icon: const Icon(Icons.check_circle_outline, size: 18)),
                                         IconButton(tooltip: 'Reject leave', onPressed: _studentLeaveSaving ? null : () => _reviewStudentLeave(request, 'rejected'),
