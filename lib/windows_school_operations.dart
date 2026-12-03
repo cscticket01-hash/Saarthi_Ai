@@ -1326,9 +1326,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     return '${hour.toString().padLeft(2,'0')}:${d.minute.toString().padLeft(2,'0')}:${d.second.toString().padLeft(2,'0')} ${d.hour < 12 ? 'AM' : 'PM'}';
   }
 
-  void _switchAttendanceView(bool dashboard) {
+  void _switchAttendanceView(bool dashboard, {String role = 'student'}) {
     setState(() {
-      _liveDashboard = dashboard; _role = 'student'; _period = 'day';
+      _liveDashboard = dashboard; _role = role; _period = 'day';
+      _liveSearch = ''; _liveRole = 'all'; _liveClass = ''; _liveStatus = '';
       _search = ''; _classFilter = ''; _sectionFilter = ''; _statusFilter = '';
       _personFilter = ''; _pageIndex = 0; _records = []; _roster = [];
       _rosterReady = false; _liveOtherRows = [];
@@ -1451,7 +1452,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       ]),
       const SizedBox(height:8),
       Card(child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
-        circle('Present',ready?' ${count(confirmed,'present')}'.trim():'—',Colors.green,'present'),
+        circle('Present',ready?'${count(confirmed,'present')}':'—',Colors.green,'present'),
         circle('Absent',ready?'${count(confirmed,'absent')}':'—',Colors.redAccent,'absent'),
         circle('Leave',ready?'${count(confirmed,'leave')}':'—',Colors.orange,'leave'),
         circle('All Students',ready&&_rosterReady?'$rosterTotal':'—',colors.primary,''),
@@ -1514,9 +1515,9 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 onTap:()=>setState((){_liveClass='';_liveStatus='';})),
               for(final name in classNames) ListTile(dense:true,title:Text(name),selected:selectedClass==name,
                 onTap:()=>setState(()=>_liveClass=name)),
-              ListTile(dense:true,title:const Text('Teachers'),onTap:(){_switchAttendanceView(false);setState(()=>_role='teacher');unawaited(_load());}),
-              ListTile(dense:true,title:const Text('Office Staff'),onTap:(){_switchAttendanceView(false);setState(()=>_role='office_staff');unawaited(_load());}),
-              ListTile(dense:true,title:const Text('Other Staff'),onTap:(){_switchAttendanceView(false);setState(()=>_role='other_staff');unawaited(_load());}),
+              ListTile(dense:true,title:const Text('Teachers'),onTap:()=>_switchAttendanceView(false,role:'teacher')),
+              ListTile(dense:true,title:const Text('Office Staff'),onTap:()=>_switchAttendanceView(false,role:'office_staff')),
+              ListTile(dense:true,title:const Text('Other Staff'),onTap:()=>_switchAttendanceView(false,role:'other_staff')),
             ])),
             const VerticalDivider(width:12),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -1542,7 +1543,18 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           'Local attendance • IST • ${events.length} recorded events • ${students.where((r)=>r['_cloudflarePending']==true).length} Cloudflare rows pending local verification',
           maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11))),
         TextButton(onPressed:_syncStatusLoading?null:_refreshSyncStatus,child:const Text('Check sync status')),
-        if(_syncStatus!=null) Text(_syncStatus!['scopeVerified']==true?'School scope verified':'Sync scope not verified',style:const TextStyle(fontSize:11)),
+        if(_syncStatusError!=null) const Text('Sync status unavailable',style:TextStyle(fontSize:11)),
+        if(_syncStatus!=null && _syncStatusError==null) ...[
+          Text(_syncStatus!['scopeVerified']==true && _timestampMillis(_syncStatus!['lastCloudAckMillis'])>0
+            ? 'Cloudflare ACK: '+_time(_syncStatus!['lastCloudAckMillis']) : 'Cloudflare ACK not verified',style:const TextStyle(fontSize:11)),
+          const SizedBox(width:8),
+          Text(measuredDriveProgress(_syncStatus)?['state']=='uploading'
+            ? 'Drive uploading '+measuredDriveProgress(_syncStatus)!['percent'].toString()+'%'
+            : measuredDriveProgress(_syncStatus)?['state']=='verifying'?'Drive verifying'
+            : measuredDriveProgress(_syncStatus)?['state']=='completed'?'Drive receipt verified'
+            : driveSaveMessages(_syncStatus).isNotEmpty?'Drive save pending':'Drive progress not measured',
+            style:const TextStyle(fontSize:11)),
+        ],
       ]),
     ]);
     return LayoutBuilder(builder:(_,constraints){
