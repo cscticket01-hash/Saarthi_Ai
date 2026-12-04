@@ -53,7 +53,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   DateTime _day = DateTime.parse(attendanceDay(DateTime.now()));
   String _role = 'student';
   bool _liveDashboard = true;
-  String _liveRole = 'all', _liveSearch = '', _liveClass = '', _liveStatus = '';
+  String _liveRole = 'all', _liveSearch = '', _liveStatus = '';
   List<Map<String,dynamic>> _liveOtherRows = [];
   String? _liveReadError;
   static const _liveRoles = ['student','teacher','office_staff','other_staff'];
@@ -1097,6 +1097,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       (_classFilter.isEmpty || _value(r,'studentClass') == _classFilter) &&
       (_sectionFilter.isEmpty || _value(r,'section') == _sectionFilter) &&
       (_statusFilter.isEmpty || _rowStatus(r) == _statusFilter) &&
+      (_liveDashboard || _liveStatus.isEmpty || _dashboardStatus(r).toLowerCase() == _liveStatus) &&
       (_personFilter.isEmpty || attendanceReportIdentity(r) == _personFilter);
   }).toList()..sort((a,b) {
     final byDate = _value(b,'date').compareTo(_value(a,'date'));
@@ -1317,6 +1318,29 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   }
 
 
+  Future<void> _showClassLeaveRequests() async {
+    if(!_sameProfile||!_studentLeaveReady)return;
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Student leave requests'),
+      content:SizedBox(width:520,height:360,child:ListView(
+        children:_studentLeaveRequests.isEmpty?[const Text('No student leave requests.')]:
+        _studentLeaveRequests.take(30).map((request)=>ListTile(
+          title:Text(request['studentName']?.toString()??'Student'),
+          subtitle:Text('${request['startDate']??''} – ${request['endDate']??''} • ${request['status']??'pending'}'),
+          trailing:request['status']=='pending'?Wrap(children:[
+            IconButton(tooltip:'Approve leave',onPressed:_studentLeaveSaving?null:(){
+              Navigator.pop(ctx);unawaited(_reviewStudentLeave(request,'approved'));
+            },icon:const Icon(Icons.check_circle_outline)),
+            IconButton(tooltip:'Reject leave',onPressed:_studentLeaveSaving?null:(){
+              Navigator.pop(ctx);unawaited(_reviewStudentLeave(request,'rejected'));
+            },icon:const Icon(Icons.cancel_outlined)),
+          ]):null,
+        )).toList(),
+      )),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))],
+    ));
+  }
+
   String _liveRoleName(String role) => role == 'student' ? 'Student' :
     role == 'teacher' ? 'Teacher' : role == 'office_staff' ? 'Office Staff' : 'Other Staff';
 
@@ -1326,10 +1350,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     return '${hour.toString().padLeft(2,'0')}:${d.minute.toString().padLeft(2,'0')}:${d.second.toString().padLeft(2,'0')} ${d.hour < 12 ? 'AM' : 'PM'}';
   }
 
-  void _switchAttendanceView(bool dashboard, {String role = 'student'}) {
+  void _switchAttendanceView(bool dashboard, {String role = 'student', String status = ''}) {
     setState(() {
       _liveDashboard = dashboard; _role = role; _period = 'day';
-      _liveSearch = ''; _liveRole = 'all'; _liveClass = ''; _liveStatus = '';
+      _liveSearch = ''; _liveRole = 'all'; _liveStatus = dashboard ? '' : status;
       _search = ''; _classFilter = ''; _sectionFilter = ''; _statusFilter = '';
       _personFilter = ''; _pageIndex = 0; _records = []; _roster = [];
       _rosterReady = false; _liveOtherRows = [];
@@ -1337,6 +1361,15 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     });
     unawaited(_load());
   }
+
+  String _dashboardStatus(Map<String,dynamic> row) {
+      if (row['_cloudflarePending'] == true) return 'Pending verification';
+      if (row['_localUnrecorded'] == true) return _rowStatus(row);
+      for (final status in ['present','absent','leave']) {
+        if (attendanceStatusCount([row],status) == 1) return status == 'present' ? 'Present' : status == 'absent' ? 'Absent' : 'Leave';
+      }
+      return _rowStatus(row);
+    }
 
   Widget _buildLiveDashboard(BuildContext context) {
     // Inherit the school's active developer-selected theme; do not set a page theme.
@@ -1346,8 +1379,6 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     final confirmed = students.where((r) => r['_cloudflarePending'] != true).toList();
     final dayKey = schoolDateKey(_day);
     final ready = !_loading && _error == null;
-    final classNames = students.map((r) => _value(r,'studentClass')).where((v) => v.isNotEmpty).toSet().toList()..sort();
-    final selectedClass = classNames.contains(_liveClass) ? _liveClass : '';
     final events = <Map<String,dynamic>>[];
     final eventKeys = <String>{};
     for (final row in [...students, ..._liveOtherRows]) {
@@ -1376,23 +1407,23 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       final byTime = (b['at'] as int).compareTo(a['at'] as int);
       return byTime != 0 ? byTime : (a['key'] as String).compareTo(b['key'] as String);
     });
-    Widget circle(String label, String value, Color color, String filter) => Expanded(
-      child: InkWell(
+    Widget circle(String label, String value, Color color, String? filter) {
+      final content = Center(child: Container(
+        width: 104, height: 104,
+        decoration: BoxDecoration(shape: BoxShape.circle,
+          color: colors.surfaceContainerHighest.withValues(alpha: .45),
+          border: Border.all(color: colors.outline, width: 1.5)),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text(value, style: TextStyle(color: WindowsAppearance.foreground(color),fontSize: 28,fontWeight: FontWeight.bold)),
+          Text(label, style: const TextStyle(fontSize: 12,fontWeight: FontWeight.w600)),
+        ]),
+      ));
+      return Expanded(child: filter == null ? content : InkWell(
         borderRadius: BorderRadius.circular(60),
-        onTap: () => setState(() => _liveStatus = filter),
-        child: Center(child: Container(
-          width: 104, height: 104,
-          decoration: BoxDecoration(shape: BoxShape.circle,
-            color: colors.surfaceContainerHighest.withValues(alpha: .45),
-            border: Border.all(color: _liveStatus == filter ? colors.primary : colors.outline,
-              width: _liveStatus == filter ? 3 : 1.5)),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(value, style: TextStyle(color: WindowsAppearance.foreground(color),fontSize: 28,fontWeight: FontWeight.bold)),
-            Text(label, style: const TextStyle(fontSize: 12,fontWeight: FontWeight.w600)),
-          ]),
-        )),
-      ),
-    );
+        onTap: () => _switchAttendanceView(false,status:filter),
+        child: content,
+      ));
+    }
     Widget cell(String value, {int flex = 1}) => Expanded(flex: flex,
       child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5,vertical: 5),
         child: Text(value,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12))));
@@ -1401,27 +1432,6 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       Expanded(child:Text(title,style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold))),
     ]);
     int count(List<Map<String,dynamic>> rows,String status) => attendanceStatusCount(rows,status);
-    String statusOf(Map<String,dynamic> row) {
-      if (row['_cloudflarePending'] == true) return 'Pending verification';
-      if (row['_localUnrecorded'] == true) return _rowStatus(row);
-      for (final status in ['present','absent','leave']) {
-        if (count([row],status) == 1) return status == 'present' ? 'Present' : status == 'absent' ? 'Absent' : 'Leave';
-      }
-      return _rowStatus(row);
-    }
-    final members = confirmed.where((r) => (selectedClass.isEmpty || _value(r,'studentClass') == selectedClass) &&
-      (_liveStatus.isEmpty || statusOf(r).toLowerCase() == _liveStatus)).toList()
-      ..sort((a,b) => _value(a,'name').compareTo(_value(b,'name')));
-    final overview = selectedClass.isEmpty && _liveStatus.isEmpty;
-    Widget classSummary(String name) {
-      final rows = confirmed.where((r) => _value(r,'studentClass') == name).toList();
-      final unique = rows.map(attendanceReportIdentity).where((id) => id.isNotEmpty).toSet().length;
-      final p = count(rows,'present'), a = count(rows,'absent'), l = count(rows,'leave');
-      final unmarked = rows.where((r) => _rowStatus(r) == 'Not marked locally').map(attendanceReportIdentity).where((id) => id.isNotEmpty).toSet().length;
-      return InkWell(onTap:()=>setState(()=>_liveClass=name), child: Row(children:[
-        cell(name,flex:2),cell(_rosterReady ? '$unique' : '—'),cell('$p'),cell('$a'),cell('$l'),cell(_rosterReady && _schoolOpen ? '$unmarked' : '—'),
-      ]));
-    }
     final rosterTotal = _roster.map(attendanceReportIdentity).where((id)=>id.isNotEmpty).toSet().length;
     final panel = Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(children:[
@@ -1430,7 +1440,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             lastDate:DateTime.parse(attendanceDay(DateTime.now())));
           if(date==null||!mounted||!_sameProfile)return;
           setState((){_day=date;_records=[];_roster=[];_rosterReady=false;_liveOtherRows=[];
-            _liveClass='';_liveStatus='';_pendingClassRecords=[];_pendingClassDay=null;});
+            _liveStatus='';_pendingClassRecords=[];_pendingClassDay=null;});
           unawaited(_load());
         }),
         const SizedBox(width:12),
@@ -1438,19 +1448,17 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           hintText:'Search student, teacher or staff',isDense:true),
           onChanged:(v)=>setState(()=>_liveSearch=v.trim().toLowerCase()))),
         PopupMenuButton<String>(tooltip:'Attendance options',onSelected:(action) {
-          if(action=='register') _switchAttendanceView(false);
-          if(action=='class') setState((){_liveClass='';_liveStatus='';});
+          if(action=='class') _switchAttendanceView(false);
           if(action=='schedule') unawaited(_editSchedule());
           if(action=='pdf') unawaited(_export(false));
           if(action=='excel') unawaited(_export(false,xlsx:true));
           if(action=='csv') unawaited(_export(true));
         },itemBuilder:(_)=>[
-          const PopupMenuItem(value:'register',child:Text('Attendance register / calendar')),
+          const PopupMenuItem(value:'schedule',child:Text('Attendance schedule')),
+          const PopupMenuItem(value:'class',child:Text('Class-wise Attendance')),
           PopupMenuItem(value:'pdf',enabled:ready && confirmed.isNotEmpty,child:const Text('A4 Print • student register')),
           PopupMenuItem(value:'excel',enabled:ready && confirmed.isNotEmpty,child:const Text('Excel • student register')),
           PopupMenuItem(value:'csv',enabled:ready && confirmed.isNotEmpty,child:const Text('CSV • student register')),
-          const PopupMenuItem(value:'class',child:Text('Class-wise Attendance')),
-          const PopupMenuItem(value:'schedule',child:Text('Attendance schedule')),
         ]),
       ]),
       const SizedBox(height:4),
@@ -1467,7 +1475,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         circle('Present',ready?'${count(confirmed,'present')}':'—',Colors.green,'present'),
         circle('Absent',ready?'${count(confirmed,'absent')}':'—',Colors.redAccent,'absent'),
         circle('Leave',ready?'${count(confirmed,'leave')}':'—',Colors.orange,'leave'),
-        circle('All Students',ready&&_rosterReady?'$rosterTotal':'—',colors.primary,''),
+        circle('All Students',ready&&_rosterReady?'$rosterTotal':'—',colors.primary,null),
         Expanded(flex:2,child:Padding(padding:const EdgeInsets.all(8),child:Column(
           crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           const Text('Attendance Teacher',style:TextStyle(fontWeight:FontWeight.bold)),
@@ -1484,7 +1492,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           ),
         ]))),
       ]))),
-      Expanded(flex: 5,child:Card(child:Padding(padding:const EdgeInsets.all(9),child:Column(
+      Expanded(child:Card(child:Padding(padding:const EdgeInsets.all(9),child:Column(
         crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Row(children:[
             Expanded(child:heading('Live Attendance',Icons.sensors)),
@@ -1512,41 +1520,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                 cell(role=='student'?_value(row,'rollNo'):'—'),
                 Expanded(flex:3,child:TextButton(
                   onPressed:!ready||_correctionSaving||row['_cloudflarePending']==true?null:()=>_correctAttendance(row),
-                  child:Text(statusOf(row),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)))),
+                  child:Text(_dashboardStatus(row),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)))),
                 cell(activity,flex:2),
               ]));
             })),
-        ],
-      )))),
-      Expanded(flex: 4,child:Card(child:Padding(padding:const EdgeInsets.all(9),child:Column(
-        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          heading('Class-wise Attendance',Icons.bar_chart),
-          Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            SizedBox(width:145,child:ListView(children:[
-              ListTile(dense:true,title:const Text('ALL'),selected:selectedClass.isEmpty,
-                onTap:()=>setState((){_liveClass='';_liveStatus='';})),
-              for(final name in classNames) ListTile(dense:true,title:Text(name),selected:selectedClass==name,
-                onTap:()=>setState(()=>_liveClass=name)),
-              ListTile(dense:true,title:const Text('Teachers'),onTap:()=>_switchAttendanceView(false,role:'teacher')),
-              ListTile(dense:true,title:const Text('Office Staff'),onTap:()=>_switchAttendanceView(false,role:'office_staff')),
-              ListTile(dense:true,title:const Text('Other Staff'),onTap:()=>_switchAttendanceView(false,role:'other_staff')),
-            ])),
-            const VerticalDivider(width:12),
-            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              Text(overview?'All classes – daily attendance register':
-                '${selectedClass.isEmpty?'All classes':selectedClass} • ${_liveStatus.isEmpty?'All statuses':_liveStatus}',
-                style:const TextStyle(fontWeight:FontWeight.bold)),
-              Container(color:colors.surfaceContainerHighest,child:overview?Row(children:[
-                cell('Class',flex:2),cell('Total'),cell('Present'),cell('Absent'),cell('Leave'),cell('Not marked'),
-              ]):Row(children:[cell('Name',flex:3),cell('Class',flex:2),cell('Roll'),cell('Status',flex:2)])),
-              Expanded(child:overview?ListView.builder(itemCount:classNames.length,
-                itemBuilder:(_,i)=>classSummary(classNames[i])):ListView.builder(itemCount:members.length,
-                itemBuilder:(_,i){final row=members[i];return Row(children:[
-                  cell(_value(row,'name'),flex:3),cell(_value(row,'studentClass'),flex:2),cell(_value(row,'rollNo')),
-                  cell(statusOf(row),flex:2),
-                ]);})),
-            ])),
-          ])),
         ],
       )))),
       Row(children:[
@@ -1587,15 +1564,13 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     }
     return Scaffold(
     appBar: AppBar(
-      title: const Text('Attendance'),
+      title: Text(_liveDashboard ? 'Attendance' : 'Class-wise Attendance'),
+      leading: _liveDashboard ? null : BackButton(onPressed:()=>_switchAttendanceView(true)),
       actions: [
-        if (!_liveDashboard) TextButton.icon(onPressed:()=>_switchAttendanceView(true),
-          icon:const Icon(Icons.sensors),label:const Text('Live Attendance')),
         IconButton(tooltip: 'Refresh local attendance', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
     ),
     body: _liveDashboard ? _buildLiveDashboard(context) : LayoutBuilder(
       builder: (ctx, c) {WindowsAppearance.watch(ctx);
-        final desktop = c.maxWidth >= 1100 && c.maxHeight >= 750;
         final allRows = _displayRows;
         final visibleRecords = _filterRecords(allRows);
         final pages = visibleRecords.isEmpty ? 1 : (visibleRecords.length + _pageSize - 1) ~/ _pageSize;
@@ -1605,43 +1580,18 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         final pendingClassCount = classReceiptReady
             ? _pendingClassRecords.where((r) => r['cloudflareState'] != 'completed').length
             : null;
-        final classNames = _roster
-            .map((r) => _value(r, 'studentClass'))
-            .where((v) => RegExp(r'^Class (?:[1-9]|1[0-2])$').hasMatch(v))
-            .toSet()
-            .toList()
-          ..sort((a, b) => (int.tryParse(a.substring(6)) ?? 0).compareTo(int.tryParse(b.substring(6)) ?? 0));
-        final classCards = <Widget>[];
-        for (final className in classNames) {
-          final members = allRows.where((r) => _value(r, 'studentClass') == className).toList();
-          final submitted = members.where((r) => r['source'] == 'CLASS_TEACHER' || r['_cloudflarePending'] == true).length;
-          final notMarked = members.where((r) => _rowStatus(r) == 'Not marked locally').length;
-          final needsReview = members.where((r) => _rowStatus(r).toLowerCase().contains('review')).length;
-          classCards.add(Container(
-            width: 145,
-            margin: const EdgeInsets.only(right: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              border: Border.all(color: WindowsAppearance.foreground(Colors.white24)),
-              borderRadius: BorderRadius.circular(10),
-              color: WindowsAppearance.foreground(Colors.white).withOpacity(.035),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(className, style: const TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 4),
-                Text('Submitted: ' + submitted.toString() + ' / ' + members.length.toString(),
-                  style: const TextStyle(fontSize: 11)),
-                Text(
-                  needsReview > 0 ? needsReview.toString() + ' need review' : _schoolOpen ? 'Not marked: ' + notMarked.toString() : 'School closed',
-                  style: TextStyle(fontSize: 11, color: needsReview > 0 ? Colors.orangeAccent : WindowsAppearance.foreground(Colors.white70)),
-                ),
-              ],
-            ),
-          ));
-        }
+        final classNames = allRows.map((r)=>_value(r,'studentClass'))
+            .where((v)=>v.isNotEmpty).toSet().toList()
+          ..sort((a,b) {
+            int order(String s) {
+              final n=int.tryParse(s.replaceFirst('Class ',''));
+              if(n!=null)return n;
+              final lower=s.toLowerCase();
+              return lower.contains('nursery')?-3:lower=='lkg'?-2:lower=='ukg'?-1:100;
+            }
+            final byOrder=order(a).compareTo(order(b));
+            return byOrder!=0?byOrder:a.compareTo(b);
+          });
         Widget filter(String label, String value, Iterable<String> options, ValueChanged<String> change) {
           final values = options.where((v) => v.isNotEmpty).toSet().toList()..sort();
           return SizedBox(width: 155, child: DropdownButtonFormField<String>(
@@ -1652,63 +1602,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             onChanged: (v) => setState(() { change(v ?? ''); _pageIndex = 0; }),
           ));
         }
-        final cal = Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'School calendar',
-                  style: TextStyle(fontFamily: 'Segoe UI', fontSize: 18, fontWeight: FontWeight.w700),
-                ),
-                CalendarDatePicker(
-                  initialDate: _day,
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime(2100),
-                  onDateChanged: (d) {
-                    setState(() { _day = d; _records = []; _calendar = {}; _roster = []; _rosterReady = false; _pageIndex = 0;
-                      _classFilter = ''; _sectionFilter = ''; _statusFilter = ''; _pendingClassRecords = []; _pendingClassDay = null; _pendingClassAvailable = false; _pendingClassError = null; });
-                    _load();
-                  },
-                ),
-                Text(
-                  _loading ? 'Reading calendar…' : _error != null ? 'Calendar status unavailable' :
-                    _schoolOpen ? 'School open' : 'School closed',
-                  style: const TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.bold),
-                ),
-                if ((_calendar['reason']?.toString() ?? '').isNotEmpty)
-                  Text(_calendar['reason'].toString()),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: _loading || _error != null || _calendarSaving ? null : _calendarEdit,
-                  icon: const Icon(Icons.edit_calendar),
-                  label: const Text('Set open / closed'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _loading || _error != null || _weekSaving ? null : _editWeeklyHolidays,
-                  icon: const Icon(Icons.date_range), label: const Text('Weekly holidays'),
-                ),
-              ],
-            ),
-          ),
-        );
         final ready = !_loading && _error == null;
-        Widget metric(String label, Object? count, IconData icon) => Card(
-          margin: EdgeInsets.zero,
-          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9), child: Row(
-            mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 22), const SizedBox(width: 9),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(label, style: const TextStyle(fontSize: 11)),
-                Text(ready ? (count?.toString() ?? '—') : '—',
-                  style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
-              ]),
-            ],
-          )),
-        );
         Color rowStatusColor(String status) {
           final value = status.toLowerCase();
           if (value.contains('pending') || value.contains('processing') || value.contains('retry')) return Colors.orangeAccent;
@@ -1850,354 +1744,142 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             }).toList(),
           ),
         );
-        final table = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              runSpacing: 10,
-              children: [
-                Text(
-                  attendanceReportPeriod(_day, _period),
-                  style: const TextStyle(fontFamily: 'Segoe UI', 
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                PopupMenuButton<String>(
-                  tooltip: 'Attendance options', icon: const Icon(Icons.more_vert),
-                  enabled: !_scheduleSaving,
-                  onSelected: (action) {
-                    if (action == 'schedule') unawaited(_editSchedule());
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'schedule', child: Text('Attendance schedule')),
-                  ],
-                ),
-                Wrap(spacing:6,children:[
-                  for(final option in const <List<String>>[
-                    ['student','Students'],['teacher','Teachers'],
-                    ['office_staff','Office Staff'],['other_staff','Other Staff'],
-                  ])
-                    ChoiceChip(label:Text(option[1]),selected:_role==option[0],
-                      onSelected:(_){
-                        setState((){
-                          _role=option[0];_records=[];_roster=[];_rosterReady=false;_pageIndex=0;
-                          _pendingClassRecords=[];_pendingClassDay=null;_pendingClassAvailable=false;_pendingClassError=null;
-                          _classFilter='';_sectionFilter='';_statusFilter='';_personFilter='';
-                        });
-                        unawaited(_load());
-                      }),
-                ]),
-                ]),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (_role == 'student') Wrap(spacing: 8, runSpacing: 8, children: [
-              OutlinedButton.icon(
-                onPressed: !_sameProfile ? null : () => showWindowsClassTeacherAssignment(context,
-                  profileId: _profileId, proxy: false, authorize: _authorizeAttendanceSetting),
-                icon: const Icon(Icons.groups), label: const Text('Class Teacher Assignment')),
-              OutlinedButton.icon(
-                onPressed: !_sameProfile ? null : () => showWindowsClassTeacherAssignment(context,
-                  profileId: _profileId, proxy: true, authorize: _authorizeAttendanceSetting),
-                icon: const Icon(Icons.person_add_alt_1), label: const Text('Proxy Teacher (Today)')),
-            ]),
-            Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              SegmentedButton<String>(
-                segments: const [ButtonSegment(value: 'day', label: Text('Daily')),
-                  ButtonSegment(value: 'month', label: Text('Monthly')), ButtonSegment(value: 'year', label: Text('Yearly'))],
-                selected: {_period}, onSelectionChanged: (v) => _changePeriod(v.first)),
-              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(false),
-                icon: const Icon(Icons.print), label: const Text('A4 preview / PDF')),
-              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(false, xlsx: true),
-                icon: const Icon(Icons.table_chart), label: const Text('Excel XLSX')),
-              OutlinedButton.icon(onPressed: !ready || _exporting || visibleRecords.isEmpty ? null : () => _export(true),
-                icon: const Icon(Icons.download), label: const Text('CSV')),
-              if (_personFilter.isNotEmpty) TextButton.icon(onPressed: () => setState(() { _personFilter = ''; _pageIndex = 0; }),
-                icon: const Icon(Icons.close), label: const Text('Clear person history filter')),
-            ]),
-            const SizedBox(height: 18),
-            if (_role == 'student')
-              Text(
-                _loading ? 'Loading class attendance…' : _error != null ? 'Attendance read needs attention'
-                    : 'Recorded class marks: ' + attendanceStatusCount(allRows, 'present').toString()
-                      + ' present / ' + attendanceStatusCount(allRows, 'absent').toString()
-                      + ' absent / ' + attendanceStatusCount(allRows, 'leave').toString() + ' leave',
-                style: TextStyle(fontSize: 11, color: WindowsAppearance.foreground(Colors.white54)),
-              )
-            else
-              Text(
-                _loading ? 'Loading attendance…' : _error != null ? 'Attendance read needs attention' :
-                'Recorded check-ins: ' + _uniqueCount('checkIn').toString() + ' • Recorded check-outs: ' + _uniqueCount('checkOut').toString(),
-                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
-              ),
-            const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              if(_role=='student') ...[
-                metric('Present',attendanceStatusCount(allRows,'present'),Icons.check_circle_outline),
-                metric('Absent',attendanceStatusCount(allRows,'absent'),Icons.person_off_outlined),
-                metric('Leave',attendanceStatusCount(allRows,'leave'),Icons.event_available),
-                if (_todayView && _rosterReady) ...[
-                  metric('Local directory', _roster.length, Icons.groups),
-                  if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
-                  metric('Cloudflare pending', pendingClassCount, Icons.cloud_upload_outlined),
-                ],
-              ]else ...[
-                metric('Recorded check-ins', _uniqueCount('checkIn'), Icons.login),
-                metric('Recorded check-outs', _uniqueCount('checkOut'), Icons.logout),
-              ],
-              if (allRows.any((r) => r['lateArrival'] is bool)) metric('Late', allRows.where((r) => r['lateArrival'] == true).length, Icons.schedule),
-              if (allRows.any((r) => r['shortScanInterval'] is bool)) metric('Half-day review', allRows.where((r) => r['shortScanInterval'] == true).length, Icons.timelapse),
-              if (_role != 'student' && _todayView && _rosterReady) ...[
-                metric('Local directory', _roster.length, Icons.groups),
-                if (_schoolOpen) metric('Not marked locally', allRows.where((r) => _rowStatus(r) == 'Not marked locally').length, Icons.pending_actions),
-                if (_leaveReady) metric('Approved leave', allRows.where((r) => _rowStatus(r).startsWith('Approved ')).length, Icons.event_available),
-              ],
-            ]),
-            if (!_todayView) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Historical report: recorded evidence only. Historical roster membership is not verified.')),
-            if (_role == 'student' && _todayView && _rosterReady)
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(9),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(children: [
-                        const Expanded(child: Text('Class-wise attendance', style: TextStyle(fontWeight: FontWeight.w700))),
-                        Text(classNames.length.toString() + ' classes', style: const TextStyle(fontSize: 11)),
-                      ]),
-                      const SizedBox(height: 7),
-                      if (classCards.isEmpty)
-                        const Text('No valid class assignments found in the student directory.')
-                      else
-                        SizedBox(
-                          height: 74,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(children: classCards),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            if (_role == 'student' && _studentLeaveReady)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  SizedBox(
-                    width: desktop ? c.maxWidth - 583 : c.maxWidth - 28,
-                    child: Card(
-                      margin: EdgeInsets.zero,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(children: [
-                              const Expanded(child: Text('School sync status', style: TextStyle(fontWeight: FontWeight.w700))),
-                              TextButton.icon(
-                                onPressed: _syncStatusLoading ? null : _refreshSyncStatus,
-                                icon: _syncStatusLoading
-                                    ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2))
-                                    : const Icon(Icons.refresh, size: 15),
-                                label: const Text('Refresh'),
-                              ),
-                            ]),
-                            Row(children: [
-                              Expanded(child: Text(
-                                'Cloudflare ACK\n' + (_syncStatusLoading ? 'Checking…' : _syncStatusError != null ? 'Unavailable'
-                                  : _syncStatus == null ? 'Not checked'
-                                  : _syncStatus!['scopeVerified'] != true ? 'Not verified'
-                                  : _syncStatus!['lastCloudAckMillis'] is int && (_syncStatus!['lastCloudAckMillis'] as int) > 0
-                                      ? 'Verified ' + _time(_syncStatus!['lastCloudAckMillis']) + ' IST'
-                                      : 'No verified ACK'),
-                                maxLines: 2, overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11),
-                              )),
-                              const SizedBox(width: 8),
-                              Expanded(child: Text(
-                                'Google Drive\n' + (_syncStatusLoading ? 'Checking…' : _syncStatusError != null ? 'Unavailable'
-                                  : _syncStatus == null ? 'Not checked'
-                                  : measuredDriveProgress(_syncStatus)?['state'] == 'uploading'
-                                      ? 'Uploading ' + measuredDriveProgress(_syncStatus)!['percent'].toString() + '%'
-                                      : measuredDriveProgress(_syncStatus)?['state'] == 'verifying' ? 'Verifying receipt'
-                                      : measuredDriveProgress(_syncStatus)?['state'] == 'completed' ? 'Latest receipt verified'
-                                      : driveSaveMessages(_syncStatus).isNotEmpty ? 'Save pending'
-                                      : 'No measured progress'),
-                                maxLines: 2, overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11),
-                              )),
-                              const SizedBox(width: 8),
-                              Expanded(child: Text(
-                                'Local records\n' + (_loading ? 'Loading' : _error != null ? 'Read needs attention' : 'Records loaded'),
-                                maxLines: 2, overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11),
-                              )),
-                            ]),
-                            if (_syncStatusError != null)
-                              Text(_syncStatusError!, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 10, color: WindowsAppearance.foreground(Colors.redAccent))),
-                            if (measuredDriveProgress(_syncStatus)?['state'] == 'uploading'
-                                && measuredDriveProgress(_syncStatus)?['percent'] is num)
-                              LinearProgressIndicator(
-                                value: ((measuredDriveProgress(_syncStatus)!['percent'] as num).toDouble() / 100).clamp(0, 1),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: desktop ? 215 : c.maxWidth - 28,
-                    child: Card(
-                      margin: EdgeInsets.zero,
-                      child: ExpansionTile(
-                        tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-                        childrenPadding: const EdgeInsets.symmetric(horizontal: 8),
-                        title: const Text('Student leave requests', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                        subtitle: Text(
-                          _studentLeaveRequests.where((r) => r['status'] == 'pending').length.toString()
-                            + ' pending • ' + _studentLeaveRequests.length.toString() + ' total',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        children: _studentLeaveRequests.isEmpty
-                            ? [const ListTile(title: Text('No student leave requests.'))]
-                            : _studentLeaveRequests.take(30).map((request) => ListTile(
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(request['studentName']?.toString() ?? 'Student', maxLines: 1, overflow: TextOverflow.ellipsis),
-                                subtitle: Text(
-                                  (request['startDate']?.toString() ?? '') + ' – ' + (request['endDate']?.toString() ?? '')
-                                    + ' • ' + (request['status']?.toString() ?? 'pending'),
-                                  maxLines: 2, overflow: TextOverflow.ellipsis,
-                                ),
-                                trailing: request['status'] == 'pending'
-                                    ? Wrap(spacing: 2, children: [
-                                        IconButton(tooltip: 'Approve leave', onPressed: _studentLeaveSaving ? null : () => _reviewStudentLeave(request, 'approved'),
-                                          icon: const Icon(Icons.check_circle_outline, size: 18)),
-                                        IconButton(tooltip: 'Reject leave', onPressed: _studentLeaveSaving ? null : () => _reviewStudentLeave(request, 'rejected'),
-                                          icon: const Icon(Icons.cancel_outlined, size: 18)),
-                                      ])
-                                    : Text(request['status'].toString().toUpperCase()),
-                              )).toList(),
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            else
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  child: Row(children: [
-                    const Expanded(child: Text('School sync status', style: TextStyle(fontWeight: FontWeight.w700))),
-                    if (_syncStatusError != null)
-                      Expanded(child: Text(_syncStatusError!, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    TextButton.icon(onPressed: _syncStatusLoading ? null : _refreshSyncStatus,
-                      icon: const Icon(Icons.refresh, size: 15), label: const Text('Refresh')),
-                    const SizedBox(width: 8),
-                    Text(_syncStatus == null ? 'Not checked' : (_syncStatus!['scopeVerified'] == true ? 'School scope verified' : 'Not verified'),
-                      style: const TextStyle(fontSize: 11)),
-                  ]),
-                ),
-              ),
-            if (_role == 'student' && _todayView && _pendingClassError != null)
-              Card(
-                margin: const EdgeInsets.only(top: 6),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  child: Row(children: [
-                    const Icon(Icons.warning_amber_rounded, color: Colors.orangeAccent, size: 18),
-                    const SizedBox(width: 7),
-                    Expanded(child: Text(_pendingClassError!, maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11))),
-                    TextButton.icon(
-                      onPressed: _pendingClassLoading ? null : () => unawaited(_refreshPendingClasses()),
-                      icon: _pendingClassLoading
-                        ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.refresh, size: 15),
-                      label: const Text('Retry'),
-                    ),
-                  ]),
-                ),
-              ),
-            if (_role == 'student' && _todayView && allRows.any((r) => r['_cloudflarePending'] == true))
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  allRows.where((r) => r['_cloudflarePending'] == true).length.toString()
-                    + ' verified Cloudflare rows awaiting local records. Official reports exclude these rows.',
-                  style: const TextStyle(fontSize: 10),
-                ),
-              ),
-            const Padding(
-              padding: EdgeInsets.only(top: 4),
-              child: Text('Mobile attendance • local school records • India time (IST). Missing records do not confirm absence.',
-                style: TextStyle(fontSize: 10)),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search name / class / ID'),
-              onChanged: (v) => setState(() { _search = v.trim().toLowerCase(); _pageIndex = 0; }),
-            ),
-            const SizedBox(height: 8),
-            Wrap(spacing: 10, runSpacing: 8, children: [
-              if (_role == 'student') ...[
-                filter('Class', _classFilter, allRows.map((r) => _value(r,'studentClass')), (v) { _classFilter = v; _sectionFilter = ''; }),
-                filter('Section', _sectionFilter, allRows.where((r) => _classFilter.isEmpty || _value(r,'studentClass') == _classFilter).map((r) => _value(r,'section')), (v) => _sectionFilter = v),
-              ],
-              filter('Status', _statusFilter, allRows.map(_rowStatus), (v) => _statusFilter = v),
-            ]),
-            const SizedBox(height: 16),
-            if (_loading) const LinearProgressIndicator(),
-            if (_error != null)
-              Text(_error!, style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent))),
-            if (ready && allRows.isNotEmpty && visibleRecords.isEmpty)
-              const Padding(padding: EdgeInsets.all(16), child: Text('No records match your search.')),
-            if (ready && allRows.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 35),
-                child: Text('No attendance records for this period.'),
-              ),
-            if (desktop) Expanded(child: SingleChildScrollView(child: recordsTable))
-            else recordsTable,
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              Text('${visibleRecords.length} rows • Page ${page + 1} of $pages'),
-              IconButton(tooltip: 'Previous page', onPressed: page == 0 ? null : () => setState(() => _pageIndex = page - 1),
-                icon: const Icon(Icons.chevron_left)),
-              IconButton(tooltip: 'Next page', onPressed: page + 1 >= pages ? null : () => setState(() => _pageIndex = page + 1),
-                icon: const Icon(Icons.chevron_right)),
-            ]),
+        final colors=Theme.of(ctx).colorScheme;
+        final summary=_role=='student' && _classFilter.isEmpty && _liveStatus.isEmpty &&
+          _search.isEmpty && _personFilter.isEmpty && _statusFilter.isEmpty && _period=='day';
+        Widget summaryTable() => SingleChildScrollView(child:DataTable(
+          columns: const [
+            DataColumn(label:Text('Class')),DataColumn(label:Text('Total')),
+            DataColumn(label:Text('Present')),DataColumn(label:Text('Absent')),
+            DataColumn(label:Text('Leave')),DataColumn(label:Text('Not marked')),
           ],
+          rows: classNames.map((name){
+            final rows=allRows.where((r)=>_value(r,'studentClass')==name && r['_cloudflarePending']!=true).toList();
+            final ids=rows.map(attendanceReportIdentity).where((id)=>id.isNotEmpty).toSet();
+            final notMarked=rows.where((r)=>_rowStatus(r)=='Not marked locally')
+                .map(attendanceReportIdentity).where((id)=>id.isNotEmpty).toSet().length;
+            return DataRow(onSelectChanged:(_)=>setState((){_classFilter=name;_pageIndex=0;}),
+              cells:[
+                DataCell(Text(name)),DataCell(Text(_rosterReady?ids.length.toString():'—')),
+                for(final status in ['present','absent','leave'])
+                  DataCell(Text(attendanceStatusCount(rows,status).toString())),
+                DataCell(Text(_rosterReady&&_schoolOpen?'$notMarked':'—')),
+              ]);
+          }).toList(),
+          showCheckboxColumn:false,
+        ));
+        final classMembers=allRows.where((r)=>_value(r,'studentClass')==_classFilter).toList();
+        final submitted=classMembers.where((r)=>r['source']=='CLASS_TEACHER'||r['_cloudflarePending']==true).length;
+        final notMarked=classMembers.where((r)=>_rowStatus(r)=='Not marked locally').length;
+        Widget selector(String name,String role,{String className=''}) => ListTile(
+          dense:true, title:Text(name),
+          selected:_role==role&&_classFilter==className,
+          onTap:(){
+            if(_role!=role){_switchAttendanceView(false,role:role);return;}
+            setState((){_classFilter=className;_sectionFilter='';_statusFilter='';_liveStatus='';
+              _personFilter='';_pageIndex=0;});
+          },
         );
-        if (desktop) {
-          return Padding(padding: const EdgeInsets.all(20), child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 320, child: SingleChildScrollView(child: cal)),
-              const SizedBox(width: 12),
-              Expanded(child: table),
+        final layout=Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            OutlinedButton.icon(icon:const Icon(Icons.calendar_today),
+              label:Text(attendanceReportPeriod(_day,_period)),onPressed:()async{
+                final date=await showDatePicker(context:context,initialDate:_day,firstDate:DateTime(2000),
+                  lastDate:DateTime.parse(attendanceDay(DateTime.now())));
+                if(date==null||!mounted||!_sameProfile)return;
+                setState((){_day=date;_records=[];_calendar={};_roster=[];_rosterReady=false;_pageIndex=0;
+                  _pendingClassRecords=[];_pendingClassDay=null;_pendingClassAvailable=false;_pendingClassError=null;});
+                unawaited(_load());
+              }),
+            SegmentedButton<String>(segments:const [
+              ButtonSegment(value:'day',label:Text('Daily')),
+              ButtonSegment(value:'month',label:Text('Monthly')),
+              ButtonSegment(value:'year',label:Text('Yearly')),
+            ],selected:{_period},onSelectionChanged:(v)=>_changePeriod(v.first)),
+            OutlinedButton.icon(onPressed:!ready||_exporting||visibleRecords.isEmpty?null:()=>_export(false),
+              icon:const Icon(Icons.print),label:const Text('A4 Print')),
+            OutlinedButton.icon(onPressed:!ready||_exporting||visibleRecords.isEmpty?null:()=>_export(false,xlsx:true),
+              icon:const Icon(Icons.table_chart),label:const Text('Excel')),
+            OutlinedButton.icon(onPressed:!ready||_exporting||visibleRecords.isEmpty?null:()=>_export(true),
+              icon:const Icon(Icons.download),label:const Text('CSV')),
+            PopupMenuButton<String>(tooltip:'Class-wise settings',onSelected:(action){
+              if(action=='schedule')unawaited(_editSchedule());
+              if(action=='calendar')unawaited(_calendarEdit());
+              if(action=='holidays')unawaited(_editWeeklyHolidays());
+              if(action=='leave')unawaited(_showClassLeaveRequests());
+            },itemBuilder:(_)=>[
+              PopupMenuItem(value:'schedule',enabled:!_scheduleSaving,child:const Text('Attendance schedule')),
+              PopupMenuItem(value:'calendar',enabled:ready&&!_calendarSaving,child:const Text('Set open / closed')),
+              PopupMenuItem(value:'holidays',enabled:ready&&!_weekSaving,child:const Text('Weekly holidays')),
+              if(_role=='student'&&_studentLeaveReady)
+                PopupMenuItem(value:'leave',child:Text('Student leave requests (${_studentLeaveRequests.where((r)=>r['status']=='pending').length} pending)')),
+            ]),
+          ]),
+          const SizedBox(height:8),
+          Text(ready?(_schoolOpen?'School open':'School closed'):'Reading calendar…'),
+          if((_calendar['reason']?.toString()??'').isNotEmpty)Text(_calendar['reason'].toString()),
+          if(_role=='student') Text(ready
+            ? 'Recorded class marks: ${attendanceStatusCount(allRows,'present')} present / ${attendanceStatusCount(allRows,'absent')} absent / ${attendanceStatusCount(allRows,'leave')} leave'
+            : 'Loading class attendance…',style:const TextStyle(fontSize:12))
+          else Text('Recorded check-ins: ${_uniqueCount('checkIn')} • Recorded check-outs: ${_uniqueCount('checkOut')}'
+            + (_leaveReady?' • Approved leave: ${allRows.where((r)=>_rowStatus(r).startsWith('Approved ')).length}':''),
+            style:const TextStyle(fontSize:12)),
+          if(_role=='student'&&_todayView&&_rosterReady&&_classFilter.isNotEmpty)
+            Text('Submitted: $submitted / ${classMembers.length} • Not marked: $notMarked'),
+          if(!_todayView)const Text('Historical report: recorded evidence only. Historical roster membership is not verified.'),
+          if(_pendingClassError!=null&&_role=='student'&&_todayView)
+            Row(children:[
+              Expanded(child:Text(_pendingClassError!,maxLines:2,overflow:TextOverflow.ellipsis)),
+              TextButton(onPressed:_pendingClassLoading?null:()=>unawaited(_refreshPendingClasses()),child:const Text('Retry')),
+            ]),
+          if(pendingClassCount!=null&&_role=='student')Text('Cloudflare pending: $pendingClassCount'),
+          if(_loading)const LinearProgressIndicator(),
+          if(_error!=null)Text(_error!,style:TextStyle(color:colors.error)),
+          const SizedBox(height:8),
+          Expanded(child:Card(child:Padding(padding:const EdgeInsets.all(10),child:Row(
+            crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              SizedBox(width:155,child:ListView(children:[
+                selector('ALL','student'),
+                for(final name in classNames)selector(name,'student',className:name),
+                selector('Teachers','teacher'),
+                selector('Office Staff','office_staff'),
+                selector('Other Staff','other_staff'),
+              ])),
+              const VerticalDivider(width:16),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Text(_role=='student'?(_classFilter.isEmpty?'All classes – daily attendance register':_classFilter):
+                  _liveRoleName(_role),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+                Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+                  SizedBox(width:260,child:TextField(key:ValueKey(_role),decoration:const InputDecoration(
+                    prefixIcon:Icon(Icons.search),labelText:'Search name / class / ID',isDense:true),
+                    onChanged:(v)=>setState((){_search=v.trim().toLowerCase();_pageIndex=0;}))),
+                  if(_role=='student') filter('Section',_sectionFilter,allRows.where((r)=>_classFilter.isEmpty||
+                    _value(r,'studentClass')==_classFilter).map((r)=>_value(r,'section')),(v)=>_sectionFilter=v),
+                  filter('Status',_statusFilter,allRows.map(_rowStatus),(v)=>_statusFilter=v),
+                  if(_liveStatus.isNotEmpty)InputChip(label:Text(_liveStatus),onDeleted:()=>setState(()=>_liveStatus='')),
+                  if(_personFilter.isNotEmpty)InputChip(label:const Text('Person history'),onDeleted:()=>setState(()=>_personFilter='')),
+                ]),
+                const SizedBox(height:8),
+                Expanded(child:summary
+                  ? Align(alignment:Alignment.topLeft,child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:summaryTable()))
+                  : visibleRecords.isEmpty?const Center(child:Text('No attendance records for this selection.'))
+                  : SingleChildScrollView(child:recordsTable)),
+                if(!summary)Row(mainAxisAlignment:MainAxisAlignment.end,children:[
+                  Text('${visibleRecords.length} rows • Page ${page+1} of $pages'),
+                  IconButton(tooltip:'Previous page',onPressed:page==0?null:()=>setState(()=>_pageIndex=page-1),
+                    icon:const Icon(Icons.chevron_left)),
+                  IconButton(tooltip:'Next page',onPressed:page+1>=pages?null:()=>setState(()=>_pageIndex=page+1),
+                    icon:const Icon(Icons.chevron_right)),
+                ]),
+              ])),
             ],
-          ));
-        }
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: c.maxWidth < 950
-              ? Column(children: [cal, const SizedBox(height: 20), table])
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(width: 350, child: cal),
-                    const SizedBox(width: 24),
-                    Expanded(child: table),
-                  ],
-                ),
-        );
+          )))),
+        ]);
+        return SingleChildScrollView(scrollDirection:Axis.horizontal,child:SizedBox(
+          width:c.maxWidth<860?860:c.maxWidth,
+          child:SingleChildScrollView(child:SizedBox(height:c.maxHeight<620?620:c.maxHeight,
+            child:Padding(padding:const EdgeInsets.all(8),child:layout))),
+        ));
       },
     ),
   ); }
