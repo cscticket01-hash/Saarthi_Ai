@@ -1453,7 +1453,16 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           const PopupMenuItem(value:'schedule',child:Text('Attendance schedule')),
         ]),
       ]),
-      const SizedBox(height:8),
+      const SizedBox(height:4),
+      Row(children:[
+        Expanded(child:Text(ready
+          ? 'Recorded class marks: ${count(confirmed,'present')} present / ${count(confirmed,'absent')} absent / ${count(confirmed,'leave')} leave'
+          : _loading ? 'Loading attendance…' : 'Attendance read needs attention',
+          style: const TextStyle(fontSize:11))),
+        Text(ready ? (_schoolOpen ? 'School open' : 'School closed') : 'Calendar not verified',
+          style: TextStyle(fontSize:11,color:colors.onSurface)),
+      ]),
+      const SizedBox(height:4),
       Card(child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
         circle('Present',ready?'${count(confirmed,'present')}':'—',Colors.green,'present'),
         circle('Absent',ready?'${count(confirmed,'absent')}':'—',Colors.redAccent,'absent'),
@@ -1492,7 +1501,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             cell('Roll'),cell('Change Status',flex:3),cell('IN / OUT',flex:2),
           ])),
           Expanded(child:events.isEmpty?Center(child:Text(_loading?'Loading attendance…':'No recorded attendance events')):
-            ListView.builder(itemCount:events.length,itemBuilder:(context,index){
+            ListView.builder(key:const ValueKey('live-attendance-events'),itemCount:events.length,itemBuilder:(context,index){
               final event=events[index],row=event['row'] as Map<String,dynamic>;
               final role=_value(row,'role'),activity=event['activity'] as String;
               return Container(key:ValueKey(event['key']),decoration:BoxDecoration(
