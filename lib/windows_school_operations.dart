@@ -52,6 +52,11 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   late final String _profileId;
   DateTime _day = DateTime.parse(attendanceDay(DateTime.now()));
   String _role = 'student';
+  bool _liveDashboard = true;
+  String _liveRole = 'all', _liveSearch = '', _liveClass = '', _liveStatus = '';
+  List<Map<String,dynamic>> _liveOtherRows = [];
+  String? _liveReadError;
+  static const _liveRoles = ['student','teacher','office_staff','other_staff'];
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _records = [];
@@ -233,8 +238,23 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         }
         leaveReady = true;
       }
+      final otherRows = <Map<String,dynamic>>[];
+      String? liveReadError;
+      if (_liveDashboard && role == 'student' && period == 'day') {
+        try {
+          final groups = await Future.wait(_liveRoles.skip(1).map((otherRole) async {
+            final rows = await db.readAttendanceRange(otherRole, schoolDateKey(first), schoolDateKey(next));
+            return rows.where((row) => row['role'] == otherRole &&
+              row['_syncDeleted'] != true && row['deleted'] != true &&
+              attendanceReportIncludes(row['date'], day, period, now)).toList();
+          }));
+          for (final group in groups) { otherRows.addAll(group); }
+        } catch (_) { liveReadError = 'Other attendance records unavailable. Refresh to retry.'; }
+      }
       if (current())
         setState(() {
+          _liveOtherRows = otherRows;
+          _liveReadError = liveReadError;
           _leaveReady = leaveReady;
           _studentLeaveReady = studentLeaveReady;
           _studentLeaveRequests = studentLeaveRequests;
@@ -522,8 +542,9 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       await _correctClassAttendance(row);
       return;
     }
-    final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
-    if(personId.isEmpty||date.isEmpty) return;
+    final role = _value(row,'role');
+    final date = _value(row,'date'), personId = attendanceReportIdentity(row);
+    if (!_liveRoles.contains(role) || personId.isEmpty || date.isEmpty) return;
     final day=DateTime.tryParse(date);if(day==null) return;
     final oldEntry=_timestampMillis(row['entryCapturedAt']??row['checkIn']);
     final oldExit=_timestampMillis(row['exitCapturedAt']??row['checkOut']);
@@ -1295,6 +1316,270 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     }
   }
 
+
+  String _liveRoleName(String role) => role == 'student' ? 'Student' :
+    role == 'teacher' ? 'Teacher' : role == 'office_staff' ? 'Office Staff' : 'Other Staff';
+
+  String _liveTime(int millis) {
+    final d = attendanceIndiaTime(DateTime.fromMillisecondsSinceEpoch(millis));
+    final hour = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    return '${hour.toString().padLeft(2,'0')}:${d.minute.toString().padLeft(2,'0')}:${d.second.toString().padLeft(2,'0')} ${d.hour < 12 ? 'AM' : 'PM'}';
+  }
+
+  void _switchAttendanceView(bool dashboard, {String role = 'student'}) {
+    setState(() {
+      _liveDashboard = dashboard; _role = role; _period = 'day';
+      _liveSearch = ''; _liveRole = 'all'; _liveClass = ''; _liveStatus = '';
+      _search = ''; _classFilter = ''; _sectionFilter = ''; _statusFilter = '';
+      _personFilter = ''; _pageIndex = 0; _records = []; _roster = [];
+      _rosterReady = false; _liveOtherRows = [];
+      _pendingClassRecords = []; _pendingClassDay = null; _pendingClassAvailable = false;
+    });
+    unawaited(_load());
+  }
+
+  Widget _buildLiveDashboard(BuildContext context) {
+    // Inherit the school's active developer-selected theme; do not set a page theme.
+    final colors = Theme.of(context).colorScheme;
+    final students = _displayRows.where((r) => r['role'] == 'student' &&
+      r['_syncDeleted'] != true && r['deleted'] != true).toList();
+    final confirmed = students.where((r) => r['_cloudflarePending'] != true).toList();
+    final dayKey = schoolDateKey(_day);
+    final ready = !_loading && _error == null;
+    final classNames = students.map((r) => _value(r,'studentClass')).where((v) => v.isNotEmpty).toSet().toList()..sort();
+    final selectedClass = classNames.contains(_liveClass) ? _liveClass : '';
+    final events = <Map<String,dynamic>>[];
+    final eventKeys = <String>{};
+    for (final row in [...students, ..._liveOtherRows]) {
+      if (row['date'] != dayKey || row['_localUnrecorded'] == true ||
+          !_liveRoles.contains(row['role'])) continue;
+      final role = _value(row,'role');
+      final person = attendanceReportIdentity(row);
+      if (person.isEmpty) continue;
+      if (_liveRole == 'staff' ? !['office_staff','other_staff'].contains(role) :
+          _liveRole != 'all' && _liveRole != role) continue;
+      if (_liveSearch.isNotEmpty && !['name','studentClass','rollNo','designation','displayId','personId']
+          .any((key) => _value(row,key).toLowerCase().contains(_liveSearch))) continue;
+      void add(dynamic raw, String activity) {
+        final at = _timestampMillis(raw);
+        if (at <= 0 || !eventKeys.add('$role/$person/$dayKey/$activity/$at')) return;
+        events.add({'row':row,'at':at,'activity':activity,'key':'$role/$person/$activity/$at'});
+      }
+      if (row['source'] == 'CLASS_TEACHER' || row['_cloudflarePending'] == true) {
+        add(row['markedAt'], 'Class mark');
+      } else {
+        add(row['entryCapturedAt'] ?? row['checkIn'], 'IN');
+        add(row['exitCapturedAt'] ?? row['checkOut'], 'OUT');
+      }
+    }
+    events.sort((a,b) {
+      final byTime = (b['at'] as int).compareTo(a['at'] as int);
+      return byTime != 0 ? byTime : (a['key'] as String).compareTo(b['key'] as String);
+    });
+    Widget circle(String label, String value, Color color, String filter) => Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(60),
+        onTap: () => setState(() => _liveStatus = filter),
+        child: Center(child: Container(
+          width: 104, height: 104,
+          decoration: BoxDecoration(shape: BoxShape.circle,
+            color: colors.surfaceContainerHighest.withValues(alpha: .45),
+            border: Border.all(color: _liveStatus == filter ? colors.primary : colors.outline,
+              width: _liveStatus == filter ? 3 : 1.5)),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text(value, style: TextStyle(color: WindowsAppearance.foreground(color),fontSize: 28,fontWeight: FontWeight.bold)),
+            Text(label, style: const TextStyle(fontSize: 12,fontWeight: FontWeight.w600)),
+          ]),
+        )),
+      ),
+    );
+    Widget cell(String value, {int flex = 1}) => Expanded(flex: flex,
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5,vertical: 5),
+        child: Text(value,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12))));
+    Widget heading(String title, IconData icon) => Row(children:[
+      Icon(icon,size:20,color:colors.primary), const SizedBox(width:8),
+      Expanded(child:Text(title,style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold))),
+    ]);
+    int count(List<Map<String,dynamic>> rows,String status) => attendanceStatusCount(rows,status);
+    String statusOf(Map<String,dynamic> row) {
+      if (row['_cloudflarePending'] == true) return 'Pending verification';
+      if (row['_localUnrecorded'] == true) return _rowStatus(row);
+      for (final status in ['present','absent','leave']) {
+        if (count([row],status) == 1) return status == 'present' ? 'Present' : status == 'absent' ? 'Absent' : 'Leave';
+      }
+      return _rowStatus(row);
+    }
+    final members = confirmed.where((r) => (selectedClass.isEmpty || _value(r,'studentClass') == selectedClass) &&
+      (_liveStatus.isEmpty || statusOf(r).toLowerCase() == _liveStatus)).toList()
+      ..sort((a,b) => _value(a,'name').compareTo(_value(b,'name')));
+    final overview = selectedClass.isEmpty && _liveStatus.isEmpty;
+    Widget classSummary(String name) {
+      final rows = confirmed.where((r) => _value(r,'studentClass') == name).toList();
+      final unique = rows.map(attendanceReportIdentity).where((id) => id.isNotEmpty).toSet().length;
+      final p = count(rows,'present'), a = count(rows,'absent'), l = count(rows,'leave');
+      final unmarked = rows.where((r) => _rowStatus(r) == 'Not marked locally').map(attendanceReportIdentity).where((id) => id.isNotEmpty).toSet().length;
+      return InkWell(onTap:()=>setState(()=>_liveClass=name), child: Row(children:[
+        cell(name,flex:2),cell(_rosterReady ? '$unique' : '—'),cell('$p'),cell('$a'),cell('$l'),cell(_rosterReady && _schoolOpen ? '$unmarked' : '—'),
+      ]));
+    }
+    final rosterTotal = _roster.map(attendanceReportIdentity).where((id)=>id.isNotEmpty).toSet().length;
+    final panel = Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[
+        OutlinedButton.icon(icon:const Icon(Icons.calendar_today),label:Text(dayKey),onPressed:() async {
+          final date = await showDatePicker(context:context,initialDate:_day,firstDate:DateTime(2000),
+            lastDate:DateTime.parse(attendanceDay(DateTime.now())));
+          if(date==null||!mounted||!_sameProfile)return;
+          setState((){_day=date;_records=[];_roster=[];_rosterReady=false;_liveOtherRows=[];
+            _liveClass='';_liveStatus='';_pendingClassRecords=[];_pendingClassDay=null;});
+          unawaited(_load());
+        }),
+        const SizedBox(width:12),
+        Expanded(child:TextField(decoration:const InputDecoration(prefixIcon:Icon(Icons.search),
+          hintText:'Search student, teacher or staff',isDense:true),
+          onChanged:(v)=>setState(()=>_liveSearch=v.trim().toLowerCase()))),
+        PopupMenuButton<String>(tooltip:'Attendance options',onSelected:(action) {
+          if(action=='register') _switchAttendanceView(false);
+          if(action=='class') setState((){_liveClass='';_liveStatus='';});
+          if(action=='schedule') unawaited(_editSchedule());
+          if(action=='pdf') unawaited(_export(false));
+          if(action=='excel') unawaited(_export(false,xlsx:true));
+          if(action=='csv') unawaited(_export(true));
+        },itemBuilder:(_)=>[
+          const PopupMenuItem(value:'register',child:Text('Attendance register / calendar')),
+          PopupMenuItem(value:'pdf',enabled:ready && confirmed.isNotEmpty,child:const Text('A4 Print • student register')),
+          PopupMenuItem(value:'excel',enabled:ready && confirmed.isNotEmpty,child:const Text('Excel • student register')),
+          PopupMenuItem(value:'csv',enabled:ready && confirmed.isNotEmpty,child:const Text('CSV • student register')),
+          const PopupMenuItem(value:'class',child:Text('Class-wise Attendance')),
+          const PopupMenuItem(value:'schedule',child:Text('Attendance schedule')),
+        ]),
+      ]),
+      const SizedBox(height:4),
+      Row(children:[
+        Expanded(child:Text(ready
+          ? 'Recorded class marks: ${count(confirmed,'present')} present / ${count(confirmed,'absent')} absent / ${count(confirmed,'leave')} leave'
+          : _loading ? 'Loading attendance…' : 'Attendance read needs attention',
+          style: const TextStyle(fontSize:11))),
+        Text(ready ? (_schoolOpen ? 'School open' : 'School closed') : 'Calendar not verified',
+          style: TextStyle(fontSize:11,color:colors.onSurface)),
+      ]),
+      const SizedBox(height:4),
+      Card(child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
+        circle('Present',ready?'${count(confirmed,'present')}':'—',Colors.green,'present'),
+        circle('Absent',ready?'${count(confirmed,'absent')}':'—',Colors.redAccent,'absent'),
+        circle('Leave',ready?'${count(confirmed,'leave')}':'—',Colors.orange,'leave'),
+        circle('All Students',ready&&_rosterReady?'$rosterTotal':'—',colors.primary,''),
+        Expanded(flex:2,child:Padding(padding:const EdgeInsets.all(8),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          const Text('Attendance Teacher',style:TextStyle(fontWeight:FontWeight.bold)),
+          PopupMenuButton<bool>(
+            tooltip:'Select attendance teacher assignment',enabled:_sameProfile,
+            onSelected:(proxy)=>showWindowsClassTeacherAssignment(context,profileId:_profileId,
+              proxy:proxy,authorize:_authorizeAttendanceSetting),
+            itemBuilder:(_)=>const [
+              PopupMenuItem(value:false,child:Text('Assigned Class Teacher')),
+              PopupMenuItem(value:true,child:Text('Proxy Teacher')),
+            ],
+            child:InputDecorator(decoration:const InputDecoration(border:OutlineInputBorder(),isDense:true),
+              child:Row(children:const [Expanded(child:Text('Assigned Class Teacher')),Icon(Icons.expand_more)])),
+          ),
+        ]))),
+      ]))),
+      Expanded(flex: 5,child:Card(child:Padding(padding:const EdgeInsets.all(9),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Row(children:[
+            Expanded(child:heading('Live Attendance',Icons.sensors)),
+            Wrap(spacing:4,children:[
+              for(final option in const [['all','All'],['student','Student'],['teacher','Teacher'],['staff','Staff']])
+                ChoiceChip(label:Text(option[1]),selected:_liveRole==option[0],
+                  onSelected:(_)=>setState(()=>_liveRole=option[0])),
+            ]),
+          ]),
+          if(_loading) const LinearProgressIndicator(),
+          if(_error!=null || _liveReadError!=null) Text(_error??_liveReadError!,style:TextStyle(color:colors.error,fontSize:11)),
+          Container(color:colors.surfaceContainerHighest,child:Row(children:[
+            cell('Time',flex:2),cell('Name',flex:3),cell('Type',flex:2),cell('Class / Dept.',flex:2),
+            cell('Roll'),cell('Change Status',flex:3),cell('IN / OUT',flex:2),
+          ])),
+          Expanded(child:events.isEmpty?Center(child:Text(_loading?'Loading attendance…':'No recorded attendance events')):
+            ListView.builder(key:const ValueKey('live-attendance-events'),itemCount:events.length,itemBuilder:(context,index){
+              final event=events[index],row=event['row'] as Map<String,dynamic>;
+              final role=_value(row,'role'),activity=event['activity'] as String;
+              return Container(key:ValueKey(event['key']),decoration:BoxDecoration(
+                border:Border(bottom:BorderSide(color:colors.outlineVariant))),child:Row(children:[
+                cell(_liveTime(event['at'] as int),flex:2),cell(_value(row,'name'),flex:3),
+                cell(_liveRoleName(role),flex:2),
+                cell(role=='student'?_value(row,'studentClass'):_value(row,'designation'),flex:2),
+                cell(role=='student'?_value(row,'rollNo'):'—'),
+                Expanded(flex:3,child:TextButton(
+                  onPressed:!ready||_correctionSaving||row['_cloudflarePending']==true?null:()=>_correctAttendance(row),
+                  child:Text(statusOf(row),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)))),
+                cell(activity,flex:2),
+              ]));
+            })),
+        ],
+      )))),
+      Expanded(flex: 4,child:Card(child:Padding(padding:const EdgeInsets.all(9),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          heading('Class-wise Attendance',Icons.bar_chart),
+          Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            SizedBox(width:145,child:ListView(children:[
+              ListTile(dense:true,title:const Text('ALL'),selected:selectedClass.isEmpty,
+                onTap:()=>setState((){_liveClass='';_liveStatus='';})),
+              for(final name in classNames) ListTile(dense:true,title:Text(name),selected:selectedClass==name,
+                onTap:()=>setState(()=>_liveClass=name)),
+              ListTile(dense:true,title:const Text('Teachers'),onTap:()=>_switchAttendanceView(false,role:'teacher')),
+              ListTile(dense:true,title:const Text('Office Staff'),onTap:()=>_switchAttendanceView(false,role:'office_staff')),
+              ListTile(dense:true,title:const Text('Other Staff'),onTap:()=>_switchAttendanceView(false,role:'other_staff')),
+            ])),
+            const VerticalDivider(width:12),
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              Text(overview?'All classes – daily attendance register':
+                '${selectedClass.isEmpty?'All classes':selectedClass} • ${_liveStatus.isEmpty?'All statuses':_liveStatus}',
+                style:const TextStyle(fontWeight:FontWeight.bold)),
+              Container(color:colors.surfaceContainerHighest,child:overview?Row(children:[
+                cell('Class',flex:2),cell('Total'),cell('Present'),cell('Absent'),cell('Leave'),cell('Not marked'),
+              ]):Row(children:[cell('Name',flex:3),cell('Class',flex:2),cell('Roll'),cell('Status',flex:2)])),
+              Expanded(child:overview?ListView.builder(itemCount:classNames.length,
+                itemBuilder:(_,i)=>classSummary(classNames[i])):ListView.builder(itemCount:members.length,
+                itemBuilder:(_,i){final row=members[i];return Row(children:[
+                  cell(_value(row,'name'),flex:3),cell(_value(row,'studentClass'),flex:2),cell(_value(row,'rollNo')),
+                  cell(statusOf(row),flex:2),
+                ]);})),
+            ])),
+          ])),
+        ],
+      )))),
+      Row(children:[
+        Expanded(child:Text(_loading?'Reading local attendance…':
+          _error!=null?'Attendance read needs review':
+          'Local attendance • IST • ${events.length} recorded events • ${students.where((r)=>r['_cloudflarePending']==true).length} Cloudflare rows pending local verification',
+          maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11))),
+        TextButton(onPressed:_syncStatusLoading?null:_refreshSyncStatus,child:const Text('Check sync status')),
+        if(_syncStatusError!=null) const Text('Sync status unavailable',style:TextStyle(fontSize:11)),
+        if(_syncStatus!=null && _syncStatusError==null) ...[
+          Text(_syncStatus!['scopeVerified']==true && _timestampMillis(_syncStatus!['lastCloudAckMillis'])>0
+            ? 'Cloudflare ACK: '+_time(_syncStatus!['lastCloudAckMillis']) : 'Cloudflare ACK not verified',style:const TextStyle(fontSize:11)),
+          const SizedBox(width:8),
+          Text(measuredDriveProgress(_syncStatus)?['state']=='uploading'
+            ? 'Drive uploading '+measuredDriveProgress(_syncStatus)!['percent'].toString()+'%'
+            : measuredDriveProgress(_syncStatus)?['state']=='verifying'?'Drive verifying'
+            : measuredDriveProgress(_syncStatus)?['state']=='completed'?'Drive receipt verified'
+            : driveSaveMessages(_syncStatus).isNotEmpty?'Drive save pending':'Drive progress not measured',
+            style:const TextStyle(fontSize:11)),
+        ],
+      ]),
+    ]);
+    return LayoutBuilder(builder:(_,constraints){
+      final height=constraints.maxHeight;
+      final width=constraints.maxWidth;
+      return SingleChildScrollView(scrollDirection:Axis.horizontal,child:SizedBox(
+        width:width<860?860:width,
+        child:SingleChildScrollView(child:SizedBox(height:height<620?620:height,
+          child:Padding(padding:const EdgeInsets.all(8),child:panel))),
+      ));
+    });
+  }
+
   @override
   Widget build(BuildContext context) { WindowsAppearance.watch(context);
     if (FirebaseFirestore.instance.activeProfileId != _profileId) {
@@ -1302,10 +1587,13 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     }
     return Scaffold(
     appBar: AppBar(
-      title: const Text('Attendance & school calendar'),
-      actions: [IconButton(tooltip: 'Refresh local attendance', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
+      title: const Text('Attendance'),
+      actions: [
+        if (!_liveDashboard) TextButton.icon(onPressed:()=>_switchAttendanceView(true),
+          icon:const Icon(Icons.sensors),label:const Text('Live Attendance')),
+        IconButton(tooltip: 'Refresh local attendance', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
     ),
-    body: LayoutBuilder(
+    body: _liveDashboard ? _buildLiveDashboard(context) : LayoutBuilder(
       builder: (ctx, c) {WindowsAppearance.watch(ctx);
         final desktop = c.maxWidth >= 1100 && c.maxHeight >= 750;
         final allRows = _displayRows;

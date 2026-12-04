@@ -1032,6 +1032,15 @@ void main() {
     expect(target, findsOneWidget, reason: 'Attendance UI did not reach the expected state');
   }
 
+  Future<void> openAttendanceRegister(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Attendance options'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Attendance register / calendar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
   testWidgets('Attendance overview refreshes committed mobile records and configured school closure', (tester) async {
     tester.view.physicalSize = const Size(1500, 1000);
     tester.view.devicePixelRatio = 1;
@@ -1054,6 +1063,34 @@ void main() {
       await pumpAttendanceUntil(tester, find.text('Mobile Fixture'));
       expect(find.text('Mobile Fixture'), findsOneWidget);
       // A committed legacy Android QR check-in is valid present evidence.
+      expect(find.text('Recorded class marks: 1 present / 0 absent / 0 leave'), findsOneWidget);
+      expect(find.text('Live Attendance'), findsOneWidget);
+      final eventList = find.byKey(const ValueKey('live-attendance-events'));
+      Finder eventName(String name) => find.descendant(of:eventList,matching:find.text(name));
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      await tester.runAsync(() async {
+        await db.collection('attendance_records').doc('live-teacher-fixture').set({
+          'role':'teacher','date':day,'personId':'teacher-fixture','name':'Teacher Fixture',
+          'checkIn':stamp-2000,'checkOut':stamp,'source':'ANDROID_QR',
+        });
+        await db.collection('attendance_records').doc('live-staff-fixture').set({
+          'role':'office_staff','date':day,'personId':'staff-fixture','name':'Staff Fixture',
+          'checkIn':stamp-1000,'source':'ANDROID_QR',
+        });
+      });
+      await pumpAttendanceUntil(tester,eventName('Staff Fixture'));
+      expect(eventName('Teacher Fixture'),findsNWidgets(2));
+      expect(eventName('Staff Fixture'),findsOneWidget);
+      expect(tester.getTopLeft(eventName('Teacher Fixture').first).dy,
+        lessThan(tester.getTopLeft(eventName('Staff Fixture')).dy));
+      expect(tester.getTopLeft(eventName('Staff Fixture')).dy,
+        lessThan(tester.getTopLeft(eventName('Teacher Fixture').last).dy));
+      expect(tester.getTopLeft(eventName('Teacher Fixture').last).dy,
+        lessThan(tester.getTopLeft(eventName('Mobile Fixture')).dy));
+      expect(find.descendant(of:eventList,matching:find.text('OUT')),findsOneWidget);
+      // The role-specific register must remain reachable and retain its original columns.
+      await openAttendanceRegister(tester);
+      await pumpAttendanceUntil(tester,find.text('Mobile Fixture'));
       expect(find.text('Recorded class marks: 1 present / 0 absent / 0 leave'), findsOneWidget);
       expect(find.text('Student name'), findsOneWidget);
       expect(find.text('Attendance status'), findsOneWidget);
@@ -1151,8 +1188,19 @@ void main() {
     });
     try {
       await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
-      await pumpAttendanceUntil(tester, find.text('Class-wise attendance'));
+      await pumpAttendanceUntil(tester, find.text('Class-wise Attendance'));
       await pumpAttendanceUntil(tester, find.text('Attendance Student One'));
+      expect(find.text('Live Attendance'),findsOneWidget);
+      expect(find.text('Class mark'),findsOneWidget);
+      expect(find.text('IN'),findsNothing); // A class mark must not manufacture a scan.
+      expect(find.text('Recorded class marks: 1 present / 0 absent / 0 leave'),findsOneWidget);
+      await tester.tap(find.widgetWithText(ListTile,'Class 8'));
+      await tester.pump();
+      expect(find.text('Attendance Student Two'),findsOneWidget);
+      expect(find.text('Not marked locally'),findsOneWidget);
+      await openAttendanceRegister(tester);
+      await pumpAttendanceUntil(tester,find.text('Class-wise attendance'));
+      await pumpAttendanceUntil(tester,find.text('Attendance Student One'));
       expect(find.text('Class 8'), findsWidgets);
       expect(find.text('Submitted: 1 / 2'), findsOneWidget);
       expect(find.text('Not marked: 1'), findsOneWidget);
