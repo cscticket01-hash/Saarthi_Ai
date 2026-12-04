@@ -1746,7 +1746,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         );
         final colors=Theme.of(ctx).colorScheme;
         final summary=_role=='student' && _classFilter.isEmpty && _liveStatus.isEmpty &&
-          _search.isEmpty && _personFilter.isEmpty && _statusFilter.isEmpty && _period=='day';
+          _search.isEmpty && _personFilter.isEmpty && _statusFilter.isEmpty && _sectionFilter.isEmpty && _period=='day';
         Widget summaryTable() => SingleChildScrollView(child:DataTable(
           columns: const [
             DataColumn(label:Text('Class')),DataColumn(label:Text('Total')),
@@ -1776,7 +1776,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           selected:_role==role&&_classFilter==className,
           onTap:(){
             if(_role!=role){_switchAttendanceView(false,role:role);return;}
-            setState((){_classFilter=className;_sectionFilter='';_statusFilter='';_liveStatus='';
+            setState((){_classFilter=className;_sectionFilter='';_statusFilter='';
+              if(className.isEmpty)_liveStatus='';
               _personFilter='';_pageIndex=0;});
           },
         );
@@ -1856,7 +1857,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   if(_role=='student') filter('Section',_sectionFilter,allRows.where((r)=>_classFilter.isEmpty||
                     _value(r,'studentClass')==_classFilter).map((r)=>_value(r,'section')),(v)=>_sectionFilter=v),
                   filter('Status',_statusFilter,allRows.map(_rowStatus),(v)=>_statusFilter=v),
-                  if(_liveStatus.isNotEmpty)InputChip(label:Text(_liveStatus),onDeleted:()=>setState(()=>_liveStatus='')),
+                  if(_liveStatus.isNotEmpty)InputChip(label:Text(_liveStatus),onDeleted:()=>setState((){_liveStatus='';_pageIndex=0;})),
                   if(_personFilter.isNotEmpty)InputChip(label:const Text('Person history'),onDeleted:()=>setState(()=>_personFilter='')),
                 ]),
                 const SizedBox(height:8),
