@@ -9555,7 +9555,7 @@ function VS_mobileAction(b){
   const safePerson=VS_safePerson(session.person);
   const revisions={},result={person:safePerson,attendancePolicy:policy,sessionExpiresAt:session.doc.expiresAt};
   if(session.role==='teacher')result.classAttendanceAssignments={day:VS_day(),classes:VS_classAssignments(session,VS_day())};
-  const groups={school:'school_config',templates:'school_settings',notices:'school_notices',calendar:'school_calendar',documents:'documents',examinations:'exams'};
+  const groups={school:'school_config',templates:'school_settings',notices:'school_notices',calendar:'school_calendar',documents:'documents',examinations:'exams',mobileNotices:'school_settings'};
   if(session.role==='student')Object.assign(groups,{reportCards:'exam_results',fees:'fee_ledger',payments:'fee_payments',feeStructures:'fee_settings'});
   else if(session.role==='teacher')groups.salary='teacher_salary';
   else {groups.salary='teacher_salary';delete groups.documents;delete groups.examinations;}
@@ -9598,6 +9598,17 @@ function VS_mobileAction(b){
    else if(key==='examinations')result.examinations=VS_query(col);
    else if(key==='feeStructures'){const normalize=value=>String(value||'').toLowerCase().replace(/[ _]/g,'').replace(/^class/,'');const assigned=normalize(session.person.class);result.feeStructures=VS_query(col).filter(row=>assigned&&normalize(row.className||row.class||String(row.id).split('__')[0])===assigned);}
    else if(key==='calendar')result.calendar=VS_query(col);
+   else if(key==='examinations'&&session.role==='student'){
+    const classId=VS_classNumber(session.person.class);
+    result.examinations=VS_query(col).filter(row=>classId&&VS_classNumber(row.studentClass||row.class)===classId);
+   }
+   else if(key==='mobileNotices'){
+    const classIds=session.role==='student'?[VS_classNumber(session.person.class)].filter(Boolean):
+     session.role==='teacher'?VS_classAssignments(session,VS_day()).map(a=>VS_classNumber(a.classId)).filter(Boolean):[];
+    result.mobileNotices=VS_query('school_settings').filter(row=>row.kind==='mobile_notice'&&row.status!=='deleted'&&
+     (row.audience==='school'||(row.audience==='class'&&classIds.includes(VS_classNumber(row.classId)))))
+     .sort((a,b)=>Number(b.timestamp||0)-Number(a.timestamp||0)).slice(0,100);
+   }
    else if(key==='salary'){
     const ownerField=session.role==='teacher'?'teacherId':'staffId';
     const ownerId=session.role==='teacher'?(session.person.teacherId||session.person.id):session.person.id;
@@ -9690,6 +9701,35 @@ function VS_mobileAction(b){
    submittedAt:Date.now(),updatedAt:Date.now(),auditHistory:[{action:'submitted',by:'student',at:Date.now(),status:'pending'}]};
   VS_set('school_settings',id,row);
   return {success:true,leaveRequest:row,duplicate:false};
+ }
+ if(action==='mobile_notice_create'){
+  if(session.role!=='teacher')throw new Error('Only teachers can publish mobile notices');
+  const title=String(b.title||'').trim(),description=String(b.description||'').trim();
+  if(title.length<3||title.length>100||description.length<5||description.length>1200)throw new Error('Notice title or message is invalid');
+  const classId=VS_classNumber(b.classId),audience=String(b.audience||'');
+  if(!classId||!['class','school'].includes(audience))throw new Error('Select a valid assigned class and audience');
+  const assignment=VS_classRoster(session,classId,VS_day());
+  if(!assignment)throw new Error('This class is not assigned to you today');
+  if(audience==='school'&&assignment.kind!=='permanent')throw new Error('Proxy teachers can publish only to their assigned class');
+  const clientId=String(b.clientNoticeId||'');
+  if(!/^[A-Za-z0-9_-]{16,100}$/.test(clientId))throw new Error('Invalid notice request identity');
+  const id='mobile_notice_'+VS_hash(JSON.stringify([VS_project(),session.personId,clientId]));
+  const existing=VS_get('school_settings',id);
+  if(existing){
+   if(existing.createdByPersonId!==session.personId)throw new Error('Notice request identity is already in use');
+   return {success:true,notice:existing,recipientPersonIds:audience==='class'?assignment.roster.map(p=>p.personId):[]};
+  }
+  const timestamp=Date.now();
+  const notice={id:id,schoolId:VS_project(),kind:'mobile_notice',status:'published',audience:audience,
+   classId:audience==='class'?classId:'',title:title,description:description,
+   createdByPersonId:session.personId,createdByName:String(session.person.name||'Teacher'),
+   authorRole:'teacher',assignmentKind:assignment.kind,timestamp:timestamp,createdAt:timestamp,updatedAt:timestamp};
+  const operationId=VS_hash('mobile-notice-create:'+VS_project()+':'+clientId);
+  const ack=VS_managedRecordUnlocked({operation:'write',collection:'school_settings',id:id,data:notice,
+   syncProtocol:2,operationId:operationId,expectedRecordRevision:''},readContext);
+  if(!ack||ack.syncProtocol!==2||typeof ack.recordRevision!=='string'||!ack.recordRevision)
+   throw new Error('School did not return a verified notice acknowledgement');
+  return {success:true,notice:notice,recipientPersonIds:audience==='class'?assignment.roster.map(p=>p.personId):[]};
  }
  if(action==='mobile_profile_update'){
   if(session.role!=='student')throw new Error('Only student profiles can update the parent mobile number');
