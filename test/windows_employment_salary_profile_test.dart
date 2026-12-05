@@ -104,6 +104,13 @@ void main() {
       );
     });
 
+    test('legacy salary structures without increment metadata do not gain invented increments', () {
+      expect(
+        WindowsEmploymentSalaryProfile.effectiveBasicPaise({'basicPaise': 3000000}, '2027-12'),
+        3000000,
+      );
+    });
+
     test('keeps salary structure document ids stable and employee-specific', () {
       expect(
         WindowsEmploymentSalaryProfile.structureId('teacher:one'),
