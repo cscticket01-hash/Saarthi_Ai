@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/windows_staff_payroll.dart';
+import '../lib/windows_employment_salary_profile.dart';
 import '../lib/windows_salary_payment_correction.dart';
 import '../lib/main_dashboard_screen_windows.dart' show TeachersDirectoryScreen, WindowsSectionLocks;
 import '../lib/windows_salary_history.dart';
@@ -40,6 +41,12 @@ void main() {
     ui.WindowsUiLanguage.change('en');
     await WindowsRuntimeFlags.setLocalStorageEnabled(false);
     await db.switchProfile('payroll-${DateTime.now().microsecondsSinceEpoch}');
+  });
+  test('attendance reports default to the last completed month and year', () {
+    final now=DateTime(2026,12,5,7,19);
+    expect(attendanceReportDay(attendanceReportDefaultDate('day',now)),'2026-12-05');
+    expect(attendanceReportDay(attendanceReportDefaultDate('month',now)),'2026-11-30');
+    expect(attendanceReportDay(attendanceReportDefaultDate('year',now)),'2025-12-31');
   });
   testWidgets('embedded Teachers Directory keeps only the outer header Back', (tester) async {
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(body:
@@ -599,8 +606,10 @@ void main() {
   });
   test('other staff directory feeds payroll without changing teachers or mixing schools', () async {
     final profile = db.activeProfileId;
+    final salaryProfile=WindowsEmploymentSalaryProfile.build(staffId:'pending-staff',employmentType:'Permanent',joiningDate:'01/01/2026',contractEndDate:'',basicPaise:150000,incrementType:'No Increment');
     final teacherRecord = await teacher();
     await OtherStaffDirectory.save(profile, {
+      'salaryProfile': salaryProfile,
       'id': 'staff:guard',
       'name': 'School Guard',
       'employeeId': 'G-1',
@@ -612,6 +621,10 @@ void main() {
       'active': true,
     });
     final savedGuard = (await OtherStaffDirectory.load(profile)).single;
+    final savedSalaryProfile=await StaffPayroll.structure(profile,savedGuard['id'].toString());
+    expect(savedSalaryProfile?['employmentType'],'Permanent');
+    expect(savedSalaryProfile?['basicPaise'],150000);
+    expect(savedGuard['joiningDate'],'01/01/2026');
     expect(savedGuard['country'], 'India');
     expect(savedGuard['state'], 'Assam');
     expect(savedGuard['district'], 'Sribhumi');
@@ -634,6 +647,7 @@ void main() {
     );
     await expectLater(
       OtherStaffDirectory.save(profile, {
+        'salaryProfile': salaryProfile,
         'name': 'Duplicate',
         'employeeId': 'g-1',
         'role': 'Other staff',
@@ -643,6 +657,7 @@ void main() {
     );
     await expectLater(
       OtherStaffDirectory.save(profile, {
+        'salaryProfile': salaryProfile,
         'name': 'Duplicate Teacher',
         'employeeId': 'T-11',
         'role': 'Other staff',
@@ -670,8 +685,10 @@ void main() {
   });
   test('other staff requires manual designation and preserves legacy staff until edited', () async {
     final profile = db.activeProfileId;
+    final salaryProfile=WindowsEmploymentSalaryProfile.build(staffId:'pending-staff',employmentType:'Permanent',joiningDate:'01/01/2026',contractEndDate:'',basicPaise:150000,incrementType:'No Increment');
     await expectLater(
       OtherStaffDirectory.save(profile, {
+        'salaryProfile': salaryProfile,
         'name': 'New Guard',
         'employeeId': 'G-2',
         'role': 'Other staff',
@@ -706,14 +723,32 @@ void main() {
     expect(payrollPerson['employeeId'], 'G-OLD');
     expect((await OtherStaffDirectory.load(profile)).single, legacy);
 
+    // The UI requires an employment/salary profile when a legacy employee
+    // is first edited. Keep the original staff identity and attach the new
+    // salary structure to that same identity.
+    final legacySalaryProfile = WindowsEmploymentSalaryProfile.build(
+      staffId: legacy['id'].toString(),
+      employmentType: 'Permanent',
+      joiningDate: '01/01/2026',
+      contractEndDate: '',
+      basicPaise: 150000,
+      incrementType: 'No Increment',
+    );
     await OtherStaffDirectory.save(profile, {
       ...legacy,
+      'salaryProfile': legacySalaryProfile,
       'designation': OtherStaffDirectory.suggestedDesignation(legacy),
     });
     final edited = (await OtherStaffDirectory.load(profile)).single;
     expect(edited['id'], 'staff:legacy-guard');
     expect(edited['role'], 'Guard');
     expect(edited['designation'], 'Guard');
+    final savedSalary = await db
+        .collection('school_settings')
+        .doc(WindowsEmploymentSalaryProfile.structureId('staff:legacy-guard'))
+        .get();
+    expect(savedSalary.data()?['staffId'], 'staff:legacy-guard');
+    expect(savedSalary.data()?['basicPaise'], 150000);
   });
   test('promotion rejects invented final flags, unsaved results and mismatched results', () async {
     final exam = {'examId': 'final-check', 'isFinal': true};
@@ -1032,16 +1067,16 @@ void main() {
     expect(target, findsOneWidget, reason: 'Attendance UI did not reach the expected state');
   }
 
-  Future<void> openClassWiseAttendance(WidgetTester tester) async {
+  Future<void> openAttendanceReports(WidgetTester tester) async {
     await tester.tap(find.byTooltip('Attendance options'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Attendance register / calendar'),findsNothing);
     expect(tester.getTopLeft(find.text('Attendance schedule')).dy,
-      lessThan(tester.getTopLeft(find.text('Class-wise Attendance')).dy));
-    expect(tester.getTopLeft(find.text('Class-wise Attendance')).dy,
+      lessThan(tester.getTopLeft(find.text('Attendance Reports')).dy));
+    expect(tester.getTopLeft(find.text('Attendance Reports')).dy,
       lessThan(tester.getTopLeft(find.text('A4 Print • student register')).dy));
-    await tester.tap(find.text('Class-wise Attendance'));
+    await tester.tap(find.text('Attendance Reports'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Live Attendance'),findsNothing);
@@ -1061,13 +1096,13 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
       await pumpAttendanceUntil(tester, find.text('School closed'));
       expect(find.text('School closed'), findsOneWidget);
-      expect(find.text('Class-wise Attendance'),findsNothing);
+      expect(find.text('Attendance Reports'),findsNothing);
       final totalCard=find.text('All Students');
       expect(find.ancestor(of:totalCard,matching:find.byType(InkWell)),findsNothing);
       await tester.tap(totalCard,warnIfMissed:false);
       await tester.pump();
       expect(find.text('Live Attendance'),findsOneWidget);
-      expect(find.text('Class-wise Attendance'),findsNothing);
+      expect(find.text('Attendance Reports'),findsNothing);
       await tester.runAsync(() => db.collection('attendance_records').doc('mobile-fixture').set({
         'role': 'student', 'date': day, 'personId': 'fixture-1', 'name': 'Mobile Fixture',
         'studentClass': 'VI', 'rollNo': '1', 'checkIn': 1, 'source': 'ANDROID_QR',
@@ -1118,7 +1153,19 @@ void main() {
       await tester.pump();
       expect(eventName('Mobile Fixture'),findsOneWidget);
       // The separate class page retains detailed records and protected actions.
-      await openClassWiseAttendance(tester);
+      await openAttendanceReports(tester);
+      await tester.tap(find.widgetWithText(ListTile,'Staff'));
+      await tester.pump();
+      await pumpAttendanceUntil(tester,find.text('Other Staff Fixture'));
+      expect(find.text('Staff Fixture'),findsOneWidget);
+      expect(find.text('Other Staff Fixture'),findsOneWidget);
+      expect(find.text('Teacher Fixture'),findsNothing);
+      await tester.tap(find.widgetWithText(ListTile,'All'));
+      await tester.pump();
+      await pumpAttendanceUntil(tester,find.text('Teacher Fixture'));
+      expect(find.text('Mobile Fixture'),findsOneWidget);
+      await tester.tap(find.widgetWithText(ListTile,'Students'));
+      await tester.pump();
       final classTile=find.widgetWithText(ListTile,'Class 6');
       await pumpAttendanceUntil(tester,classTile);
       await tester.tap(classTile);
@@ -1222,7 +1269,7 @@ void main() {
     try {
       await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
       await pumpAttendanceUntil(tester, find.text('Attendance Student One'));
-      expect(find.text('Class-wise Attendance'),findsNothing);
+      expect(find.text('Attendance Reports'),findsNothing);
       expect(find.text('Live Attendance'),findsOneWidget);
       expect(find.text('Class mark'),findsOneWidget);
       expect(find.text('IN'),findsNothing); // A class mark must not manufacture a scan.
@@ -1231,12 +1278,14 @@ void main() {
       await tester.tap(find.text('Present').first);
       await tester.pump();
       await pumpAttendanceUntil(tester,find.text('Attendance Student One'));
-      expect(find.text('Class-wise Attendance'),findsOneWidget);
+      expect(find.text('Attendance Reports'),findsOneWidget);
       expect(find.text('Attendance Student Two'),findsNothing);
       await tester.tap(find.byType(BackButton));
       await tester.pump();
       await pumpAttendanceUntil(tester,find.text('Attendance Student One'));
-      await openClassWiseAttendance(tester);
+      await openAttendanceReports(tester);
+      await tester.tap(find.widgetWithText(ListTile,'Students'));
+      await tester.pump();
       final classTile=find.widgetWithText(ListTile,'Class 8');
       await pumpAttendanceUntil(tester,classTile);
       await tester.tap(classTile);

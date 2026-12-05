@@ -1,4 +1,5 @@
 import 'windows_person_fields.dart';
+import 'windows_employment_salary_profile.dart';
 import 'windows_admin_security.dart';
 import 'windows_school_identity.dart';
 import 'windows_appearance.dart';
@@ -113,6 +114,9 @@ class OtherStaffDirectory {
         throw ArgumentError(
           'Name, unique Employee ID and staff category are required.',
         );
+      final salaryRaw=person['salaryProfile'];
+      if(salaryRaw is! Map)throw ArgumentError('Employment and salary details are required when adding staff.');
+      final salaryProfile=Map<String,dynamic>.from(salaryRaw);
       final designation = person['designation']?.toString().trim() ?? '';
       if (categoryFor(person) == 'Other staff' && designation.isEmpty) {
         throw ArgumentError('Enter a designation for Other Staff.');
@@ -146,15 +150,19 @@ class OtherStaffDirectory {
           previous['employeeId'] != employee) {
         throw StateError('Existing Employee ID is permanent. Retain the original payroll identity.');
       }
+      final cleanPerson=Map<String,dynamic>.from(person)..remove('salaryProfile');
       final record = {
         ...?previous,
-        ...person,
+        ...cleanPerson,
         if (previous?['mobileStableId'] != null) 'mobileStableId': previous!['mobileStableId']
         else if (index < 0) 'mobileStableId': SchoolPersonIdentity.newGeneration(),
         'id': id,
         'name': name,
         'employeeId': employee,
         'designation': designation,
+        'joiningDate':WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(salaryProfile['joiningDate'])!),
+        'employmentType':salaryProfile['employmentType'],
+        'contractEndDate':salaryProfile['contractEndDate'],
         'active': person['active'] != false,
         'updatedAt': DateTime.now().millisecondsSinceEpoch,
       };
@@ -163,9 +171,17 @@ class OtherStaffDirectory {
       else
         people[index] = record;
       requireSchool(profile);
+      final salaryRef=FirebaseFirestore.instance.collection('school_settings')
+          .doc(WindowsEmploymentSalaryProfile.structureId(id));
+      final oldSalary=(await salaryRef.get()).data();
+      requireSchool(profile);
+      if(oldSalary!=null&&oldSalary['staffId']!=id)throw StateError('Salary structure identity mismatch.');
       final batch = FirebaseFirestore.instance.batch();
       batch.requireUnchanged(directoryRef, originalDirectory);
+      batch.requireUnchanged(salaryRef, oldSalary);
       batch.set(directoryRef, {'staff': people}, SetOptions(merge: true));
+      batch.set(salaryRef,{...salaryProfile,'staffId':id,
+        'updatedAt':DateTime.now().millisecondsSinceEpoch});
       await batch.commit();
     });
     _tail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
@@ -341,6 +357,12 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
   }
 
   Future<void> _edit([Map<String, dynamic>? existing]) async {
+    final oldSalary=existing==null?null:(await FirebaseFirestore.instance.collection('school_settings')
+        .doc(WindowsEmploymentSalaryProfile.structureId(existing['id'].toString())).get()).data();
+    OtherStaffDirectory.requireSchool(profile);
+    final existingJoining=existing?['joiningDate']?.toString().trim()??'';
+    final joinedDefault=WindowsEmploymentSalaryProfile.parseDate(existingJoining)??DateTime.now();
+    final defaultIncrement=DateTime(joinedDefault.year+1,joinedDefault.month,joinedDefault.day);
     final name = TextEditingController(
           text: existing?['name']?.toString() ?? '',
         ),
@@ -356,13 +378,29 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
           text: existing?['mobile']?.toString() ?? '',
         ),
         joining = TextEditingController(
-          text: existing?['joiningDate']?.toString() ?? '',
+          text: existingJoining.isNotEmpty
+              ? (WindowsEmploymentSalaryProfile.parseDate(existingJoining)==null ? existingJoining : WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(existingJoining)!))
+              : WindowsEmploymentSalaryProfile.formatDate(joinedDefault),
         );
     final birth = TextEditingController(text: existing?['dateOfBirth']?.toString() ?? '');
     final address = TextEditingController(text: existing?['address']?.toString() ?? '');
     final country = TextEditingController(text: existing?['country']?.toString().trim().isNotEmpty == true ? existing!['country'].toString() : 'India');
     final state = TextEditingController(text: existing?['state']?.toString() ?? '');
     final district = TextEditingController(text: existing?['district']?.toString() ?? '');
+    final contractEnd=TextEditingController(text:WindowsEmploymentSalaryProfile.parseDate(oldSalary?['contractEndDate'])==null?'':WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(oldSalary?['contractEndDate'])!));
+    final basic=TextEditingController(text:oldSalary?['basicPaise'] is int?WindowsEmploymentSalaryProfile.formatPaise(oldSalary!['basicPaise'] as int):'');
+    final allowance=TextEditingController(text:oldSalary?['allowancePaise'] is int?WindowsEmploymentSalaryProfile.formatPaise(oldSalary!['allowancePaise'] as int):'0');
+    final recurringDeduction=TextEditingController(text:oldSalary?['deductionPaise'] is int?WindowsEmploymentSalaryProfile.formatPaise(oldSalary!['deductionPaise'] as int):'0');
+    final incrementValue=TextEditingController(text:oldSalary?['incrementType']=='Fixed Amount'
+      ?WindowsEmploymentSalaryProfile.formatPaise((oldSalary?['incrementAmountPaise'] as num?)?.toInt()??0)
+      :oldSalary?['incrementType']=='Percentage'?(((oldSalary?['incrementPercentBps'] as num?)?.toInt()??1000)/100).toStringAsFixed(2):'10');
+    final firstIncrement=TextEditingController(text:WindowsEmploymentSalaryProfile.parseDate(oldSalary?['firstIncrementDate'])==null
+      ?WindowsEmploymentSalaryProfile.formatDate(defaultIncrement)
+      :WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(oldSalary?['firstIncrementDate'])!));
+    var employmentType='';
+    try{employmentType=WindowsEmploymentSalaryProfile.normalizeEmploymentType(oldSalary?['employmentType']?.toString()??'');}catch(_){}
+    var incrementType='';
+    try{incrementType=WindowsEmploymentSalaryProfile.normalizeIncrementType(oldSalary?['incrementType']?.toString()??'');}catch(_){}
     var role = existing?['role']?.toString() ?? category,
         active = existing?['active'] != false;
     if (!OtherStaffDirectory.roles.contains(role) &&
@@ -416,8 +454,42 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     WindowsDateOfBirthField(controller: birth, enabled: !saving),
                     WindowsDateOfBirthField(
                       controller: joining, isBirthDate: false, enabled: !saving,
-                      decoration: const InputDecoration(labelText: 'Joining date (DD/MM/YYYY)'),
+                      decoration: const InputDecoration(labelText: 'Joining date (DD/MM/YYYY) *'),
                     ),
+                    const SizedBox(height:10),
+                    const Align(alignment:Alignment.centerLeft,child:Text('Employment & Salary Details *',style:TextStyle(fontWeight:FontWeight.bold))),
+                    DropdownButtonFormField<String>(value:employmentType.isEmpty?null:employmentType,
+                      decoration:const InputDecoration(labelText:'Employment Type *'),hint:const Text('Select employment type'),
+                      items:const [DropdownMenuItem(value:'Permanent',child:Text('Permanent')),
+                        DropdownMenuItem(value:'Contractual',child:Text('Contractual')),
+                        DropdownMenuItem(value:'Guest',child:Text('Guest'))],
+                      onChanged:saving?null:(v)=>setD(()=>employmentType=v??employmentType)),
+                    if(employmentType.isNotEmpty&&employmentType!='Permanent')WindowsDateOfBirthField(
+                      controller:contractEnd,isBirthDate:false,enabled:!saving,
+                      decoration:const InputDecoration(labelText:'Contract End Date *')),
+                    TextField(controller:basic,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                      decoration:const InputDecoration(labelText:'Fixed Monthly Salary (₹) *')),
+                    Row(children:[
+                      Expanded(child:TextField(controller:allowance,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                        decoration:const InputDecoration(labelText:'Monthly Allowance (₹)'))),
+                      const SizedBox(width:8),
+                      Expanded(child:TextField(controller:recurringDeduction,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                        decoration:const InputDecoration(labelText:'Monthly Deduction (₹)'))),
+                    ]),
+                    DropdownButtonFormField<String>(value:incrementType.isEmpty?null:incrementType,
+                      decoration:const InputDecoration(labelText:'Yearly Increment Policy *'),hint:const Text('Select increment policy'),
+                      items:const [DropdownMenuItem(value:'Percentage',child:Text('Percentage')),
+                        DropdownMenuItem(value:'Fixed Amount',child:Text('Fixed Amount')),
+                        DropdownMenuItem(value:'No Increment',child:Text('No Increment'))],
+                      onChanged:saving?null:(v)=>setD((){incrementType=v??incrementType;incrementValue.text=incrementType=='Percentage'?'10':'';})),
+                    if(incrementType.isNotEmpty&&incrementType!='No Increment')Row(children:[
+                      Expanded(child:TextField(controller:incrementValue,enabled:!saving,
+                        keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                        decoration:InputDecoration(labelText:incrementType=='Percentage'?'Yearly Increment (%) *':'Yearly Increment Amount (₹) *'))),
+                      const SizedBox(width:8),
+                      Expanded(child:WindowsDateOfBirthField(controller:firstIncrement,isBirthDate:false,enabled:!saving,
+                        decoration:const InputDecoration(labelText:'First Increment Date *'))),
+                    ]),
                     TextField(controller: address, decoration: const InputDecoration(labelText: 'Address')),
                     const SizedBox(height: 10),
                     IndiaAddressFields(country: country, state: state, district: district, enabled: !saving),
@@ -496,8 +568,31 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                               token:approved,scope:'protected-settings',
                               target:'school_settings/staff_payroll_directory/${existing['id']}');
                           }
+                          final salaryProfile=WindowsEmploymentSalaryProfile.build(
+                            staffId:existing?['id']?.toString()??'pending-staff',
+                            employmentType:employmentType,joiningDate:joining.text,
+                            contractEndDate:contractEnd.text,
+                            basicPaise:WindowsEmploymentSalaryProfile.moneyPaise(basic.text),
+                            allowancePaise:WindowsEmploymentSalaryProfile.moneyPaise(allowance.text),
+                            deductionPaise:WindowsEmploymentSalaryProfile.moneyPaise(recurringDeduction.text),
+                            incrementType:incrementType,incrementValue:incrementValue.text,
+                            firstIncrementDate:firstIncrement.text,
+                          );
+                          if(existing!=null){
+                            const salaryKeys=['employmentType','joiningDate','contractEndDate','basicPaise',
+                              'allowancePaise','deductionPaise','incrementType','incrementPercentBps',
+                              'incrementAmountPaise','firstIncrementDate'];
+                            final salaryChanged=oldSalary==null||salaryKeys.any((key)=>oldSalary[key]!=salaryProfile[key]);
+                            if(salaryChanged){
+                              final target='school_settings/${WindowsEmploymentSalaryProfile.structureId(existing['id'].toString())}';
+                              final approved=await requestWindowsAdminApproval(ctx,scope:'protected-settings',target:target);
+                              if(approved==null){if(ctx.mounted)setD(()=>saving=false);return;}
+                              await WindowsAdminSecurity.consumeApproval(token:approved,scope:'protected-settings',target:target);
+                            }
+                          }
                           await OtherStaffDirectory.save(profile, {
                             ...?existing,
+                            'salaryProfile':salaryProfile,
                             'name': name.text,
                             'employeeId': employee.text,
                             'role': role,
@@ -529,7 +624,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
       ),
     );
     await Future<void>.delayed(const Duration(milliseconds: 250));
-    for (final c in [name, employee, department, mobile, joining, birth, address, country, state, district]) c.dispose();
+    for (final c in [name, employee, department, mobile, joining, birth, address, country, state, district, contractEnd, basic, allowance, recurringDeduction, incrementValue, firstIncrement]) c.dispose();
     if (changed == true && mounted) await _load();
   }
 

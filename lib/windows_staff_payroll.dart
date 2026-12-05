@@ -1,7 +1,9 @@
 import 'windows_payment_confirmation.dart';
+import 'windows_employment_salary_profile.dart';
 import 'main_dashboard_screen_windows.dart' show WindowsSectionLocks;
 import 'windows_appearance.dart';
 import 'windows_other_staff.dart';
+import 'windows_person_fields.dart';
 import 'windows_school_identity.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -88,6 +90,7 @@ class StaffPayroll {
         'employeeId': d.data()['teacherId'] ?? d.id,
         'name': d.data()['name'] ?? d.data()['teacherName'] ?? d.id,
         'role': 'Teacher', 'designation': d.data()['designation'] ?? 'Teacher',
+        'joiningDate':d.data()['joiningDate']??'', 'employmentType':d.data()['employmentType']??'',
         'mobileStableId': d.data()['mobileStableId'],
       },
       for (final d in extra.where((p)=>p['active']!=false)) d,
@@ -124,17 +127,37 @@ class StaffPayroll {
   static int paid(Map<String, dynamic> row) => (row['paidPaise'] as num?)?.toInt() ??
       (row['status']?.toString().toLowerCase() == 'paid' ? total(row) : 0);
   static int total(Map<String, dynamic> row) => (row['netPaise'] as num?)?.toInt() ?? ((row['amount'] as num? ?? 0) * 100).round();
-  static Future<Set<String>> verifiedAttendanceDays(String profile,Map<String,dynamic> person,String month) async{
+  static String attendanceRole(Map<String,dynamic> person) {
+    final role=(person['role']??'').toString().toLowerCase().replaceAll('_',' ').trim();
+    if(role=='teacher')return 'teacher';
+    if(role=='office staff')return 'office_staff';
+    return 'other_staff';
+  }
+  static Future<Set<String>> _verifiedAttendanceDates(
+      String profile,Map<String,dynamic> person,String month,
+      {required bool absent}) async {
     _sameSchool(profile);
     final stable=person['mobileStableId']?.toString()??'';
     if(stable.isEmpty)return {};
-    final snapshot=await FirebaseFirestore.instance.collection('attendance_records').where('personId',isEqualTo:stable).get();
+    final role=attendanceRole(person);
+    final snapshot=await FirebaseFirestore.instance.collection('attendance_records')
+        .where('personId',isEqualTo:stable).get();
     _sameSchool(profile);
-    return {for(final doc in snapshot.docs)
-      if(doc.data()['_syncDeleted']!=true&&doc.data()['role']=='teacher'&&doc.data()['personId']==stable&&doc.data()['checkIn'] is num&&(doc.data()['checkIn'] as num).isFinite&&(doc.data()['checkIn'] as num)>0&&
-        _validAttendanceDate(doc.data()['date'],month))
-      doc.data()['date'].toString()};
+    return {
+      for(final doc in snapshot.docs)
+        if(doc.data()['_syncDeleted']!=true&&doc.data()['deleted']!=true&&
+          doc.data()['role']==role&&doc.data()['personId']==stable&&
+          (absent ? doc.data()['verifiedAbsent']==true :
+            doc.data()['checkIn'] is num&&(doc.data()['checkIn'] as num).isFinite&&
+            (doc.data()['checkIn'] as num)>0)&&
+          _validAttendanceDate(doc.data()['date'],month))
+          doc.data()['date'].toString()
+    };
   }
+  static Future<Set<String>> verifiedAttendanceDays(String profile,Map<String,dynamic> person,String month) =>
+      _verifiedAttendanceDates(profile,person,month,absent:false);
+  static Future<Set<String>> verifiedAbsentDays(String profile,Map<String,dynamic> person,String month) =>
+      _verifiedAttendanceDates(profile,person,month,absent:true);
   static bool _validAttendanceDate(dynamic value,String month) {
     if(value is! String||!value.startsWith('$month-')||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value))return false;
     final date=DateTime.tryParse(value);
@@ -402,19 +425,66 @@ class StaffPayroll {
     if(row!=null&&row['staffId']!=staffId)throw StateError('Salary structure identity mismatch.');
     return row;
   }
-  static Future<void> saveStructure(String profile,String staffId,{required int basic,required int allowance,required int deduction,required String adminPassword})=>_serial(()async{
+  static Future<void> saveStructure(String profile,String staffId,{required int basic,required int allowance,required int deduction,Map<String,dynamic>? employmentProfile,required String adminPassword})=>_serial(()async{
     await requireAdmin(profile,adminPassword);
     await _durable(profile);
     net(basic:basic,allowance:allowance,deduction:deduction);
     final people=await staff(profile);
-    if(people.where((p)=>p['id']==staffId).length!=1)throw StateError('Active staff not found.');
-    final ref=FirebaseFirestore.instance.collection('school_settings').doc(structureId(staffId));
+    final matching=people.where((p)=>p['id']==staffId).toList();
+    if(matching.length!=1)throw StateError('Active staff not found.');
+    Map<String,dynamic>? validatedProfile;
+    if(employmentProfile!=null){
+      final type=employmentProfile['incrementType']?.toString()??'No Increment';
+      final value=type=='Percentage'
+          ?(((employmentProfile['incrementPercentBps'] as num?)?.toInt()??0)/100).toStringAsFixed(2)
+          :type=='Fixed Amount'?WindowsEmploymentSalaryProfile.formatPaise((employmentProfile['incrementAmountPaise'] as num?)?.toInt()??0):'';
+      validatedProfile=WindowsEmploymentSalaryProfile.build(
+        staffId:staffId,employmentType:employmentProfile['employmentType']?.toString()??'',
+        joiningDate:employmentProfile['joiningDate']?.toString()??'',
+        contractEndDate:employmentProfile['contractEndDate']?.toString()??'',
+        basicPaise:basic,allowancePaise:allowance,deductionPaise:deduction,
+        incrementType:type,incrementValue:value,
+        firstIncrementDate:employmentProfile['firstIncrementDate']?.toString()??'',
+      );
+    }
+    final db=FirebaseFirestore.instance;
+    final ref=db.collection('school_settings').doc(structureId(staffId));
     final old=(await ref.get()).data();
     if(old!=null&&old['staffId']!=staffId)throw StateError('Salary structure identity mismatch.');
-    await requireAdmin(profile,adminPassword);
-    final batch=FirebaseFirestore.instance.batch();
+    final batch=db.batch();
     batch.requireUnchanged(ref,old);
-    batch.set(ref,{'staffId':staffId,'basicPaise':basic,'allowancePaise':allowance,'deductionPaise':deduction,'updatedAt':DateTime.now().millisecondsSinceEpoch});
+    batch.set(ref,{...?old,...?validatedProfile,'staffId':staffId,
+      'basicPaise':basic,'allowancePaise':allowance,'deductionPaise':deduction,
+      'updatedAt':DateTime.now().millisecondsSinceEpoch});
+    if(validatedProfile!=null&&staffId.startsWith('teacher:')){
+      final teacherRef=db.collection('teachers_directory').doc(staffId.substring('teacher:'.length));
+      final teacher=(await teacherRef.get()).data();
+      _sameSchool(profile);
+      if(teacher==null)throw StateError('Teacher record is unavailable for employment update.');
+      batch.requireUnchanged(teacherRef,teacher);
+      batch.set(teacherRef,{
+        'employmentType':validatedProfile['employmentType']=='Contractual'?'Contract':validatedProfile['employmentType'],
+        'joiningDate':WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(validatedProfile['joiningDate'])!),
+        'updatedAt':FieldValue.serverTimestamp(),
+      },const SetOptions(merge:true));
+    }
+    if(validatedProfile!=null&&staffId.startsWith('staff:')){
+      final directoryRef=db.collection('school_settings').doc('staff_payroll_directory');
+      final directory=(await directoryRef.get()).data();
+      _sameSchool(profile);
+      final staffRows=List<dynamic>.from(directory?['staff'] as List? ?? []);
+      final index=staffRows.indexWhere((row)=>row is Map&&row['id']==staffId);
+      if(index<0)throw StateError('Staff directory record is unavailable for employment update.');
+      final updated=Map<String,dynamic>.from(staffRows[index] as Map)
+        ..['joiningDate']=WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(validatedProfile['joiningDate'])!)
+        ..['employmentType']=validatedProfile['employmentType']
+        ..['contractEndDate']=validatedProfile['contractEndDate']
+        ..['updatedAt']=DateTime.now().millisecondsSinceEpoch;
+      staffRows[index]=updated;
+      batch.requireUnchanged(directoryRef,directory);
+      batch.set(directoryRef,{'staff':staffRows},const SetOptions(merge:true));
+    }
+    await requireAdmin(profile,adminPassword);
     await batch.commit();
   });
   static bool _matchesEmployee(Map<String,dynamic> row,Map<String,dynamic> person) =>
@@ -429,23 +499,45 @@ class StaffPayroll {
     final existing=(await db.collection('teacher_salary').where('month',isEqualTo:month).get()).docs.map((d)=>d.data()).toList();
     final batch=db.batch();
     int created=0,skipped=0,missing=0;
-    final now=DateTime.now().millisecondsSinceEpoch;
+    final now=DateTime.now();
+    final today=now.toIso8601String().substring(0,10);
     for(final p in people){
       _sameSchool(profile);
       final staffId=p['id'].toString();
       if(existing.any((r)=>_matchesEmployee(r,p))){skipped++;continue;}
       final template=await structure(profile,staffId);
       if(template==null){missing++;continue;}
-      final basic=template['basicPaise'],allowance=template['allowancePaise'],deduction=template['deductionPaise'];
-      if(basic is! int||allowance is! int||deduction is! int)throw StateError('Invalid saved salary structure for ${p['name']}.');
+      final fullWorking=await loadWorkingDays(profile,month);
+      final working=WindowsEmploymentSalaryProfile.eligibleWorkingDays(template,fullWorking);
+      if(working.isEmpty){skipped++;continue;}
+      final effectiveBasic=WindowsEmploymentSalaryProfile.effectiveBasicPaise(template,month);
+      final basic=(effectiveBasic*working.length/fullWorking.length).round();
+      final allowance=template['allowancePaise'],deduction=template['deductionPaise'];
+      if(allowance is! int||deduction is! int)throw StateError('Invalid saved salary structure for ${p['name']}.');
       final leave=await approvedLeave(profile,staffId,month);
-      final working=await loadWorkingDays(profile,month);
       final present=await verifiedAttendanceDays(profile,p,month);
-      final unpaid=approvedUnpaidDays(leave,working,present,DateTime.now());
-      final rate=unpaid.isEmpty?0:proratedDailyRate(basic,working.length);
-      final attendance=unpaid.length*rate;
-      if(unpaid.isNotEmpty&&rate<=0)throw StateError('Approved leave deduction rate requires review for '+p['name'].toString());
+      final verifiedAbsent=await verifiedAbsentDays(profile,p,month);
+      final unpaidLeave=approvedUnpaidDays(leave,working,present,now);
+      final paidLeave={for(final e in leave.entries)if(e.value=='paid'&&working.contains(e.key)&&e.key.compareTo(today)<0)e.key};
+      final absent={
+        for(final day in verifiedAbsent)
+          if(working.contains(day)&&!present.contains(day)&&!paidLeave.contains(day)&&!unpaidLeave.contains(day))day,
+      };
+      final deductionDays={...unpaidLeave,...absent}..removeAll(present);
+      final rate=deductionDays.isEmpty?0:proratedDailyRate(basic,working.length);
+      final attendance=deductionDays.length*rate;
+      if(deductionDays.isNotEmpty&&rate<=0)throw StateError('Verified attendance deduction requires review for '+p['name'].toString());
       final amount=net(basic:basic,allowance:allowance,deduction:deduction+attendance);
+      final elapsed=working.where((day)=>day.compareTo(today)<=0).toSet();
+      final presentDays=present.intersection(working);
+      final unmarked=elapsed.difference(presentDays).difference(paidLeave).difference(unpaidLeave).difference(absent);
+      final incrementCount=WindowsEmploymentSalaryProfile.incrementCount(template,month);
+      final snapshot={
+        'workingDays':working.length,'elapsedWorkingDays':elapsed.length,
+        'presentDays':presentDays.length,'verifiedAbsentDays':absent.length,
+        'approvedPaidLeaveDays':paidLeave.length,'approvedUnpaidLeaveDays':unpaidLeave.length,
+        'notMarkedDays':unmarked.length,
+      };
       final id=rowId(staffId,month);
       final ref=db.collection('teacher_salary').doc(id);
       if((await ref.get()).data()!=null){skipped++;continue;}
@@ -453,10 +545,28 @@ class StaffPayroll {
       batch.requireUnchanged(ref,null);
       batch.set(ref,{'id':id,'staffId':staffId,'teacherId':p['teacherId']??'','employeeId':p['employeeId']??p['teacherId']??'',
        'name':p['name'],'role':p['role'],'designation':p['designation'],'month':month,'basicPaise':basic,
-       'allowancePaise':allowance,'bonusPaise':0,'overtimePaise':0,'deductionPaise':deduction+attendance,'netPaise':amount,
-       if(unpaid.isNotEmpty)'attendanceAdjustment':{'unpaidDates':unpaid.toList()..sort(),'ratePaise':rate,'amountPaise':attendance,'reason':'Admin-approved leave; basic salary / school working days'},
-       if(unpaid.isNotEmpty)'attendanceSummary':'${unpaid.length} approved unpaid days',
-       'amount':amount/100,'paidPaise':0,'balancePaise':amount,'status':amount==0?'Paid':'Pending','updatedAt':now});
+       'allowancePaise':allowance,'bonusPaise':0,'bonusItems':[],'overtimePaise':0,
+       'deductionPaise':deduction+attendance,'netPaise':amount,
+       'salaryProfileSnapshot':{
+         'employmentType':template['employmentType']??'Permanent',
+         'joiningDate':template['joiningDate']??'',
+         'contractStartDate':template['contractStartDate']??'',
+         'contractEndDate':template['contractEndDate']??'',
+         'baseBasicPaise':template['basicPaise'],
+         'effectiveBasicPaise':effectiveBasic,
+         'incrementType':template['incrementType']??'No Increment',
+         'incrementCount':incrementCount,
+       },
+       'attendanceSnapshot':snapshot,
+       if(deductionDays.isNotEmpty)'attendanceAdjustment':{
+         'unpaidDates':unpaidLeave.toList()..sort(),
+         'verifiedAbsentDates':absent.toList()..sort(),
+         'ratePaise':rate,'amountPaise':attendance,
+         'reason':'Verified absent attendance and approved unpaid leave; school working days',
+       },
+       'attendanceSummary':'${presentDays.length}/${working.length} present • ${absent.length+unpaidLeave.length} verified unpaid • ${unmarked.length} not marked',
+       'amount':amount/100,'paidPaise':0,'balancePaise':amount,
+       'status':amount==0?'Paid':'Pending','updatedAt':now.millisecondsSinceEpoch});
       created++;
     }
     await requireAdmin(profile,adminPassword);
@@ -473,14 +583,19 @@ class StaffPayroll {
     final employee = current.single;
     await WindowsPayrollRecoveryPilot.guardStaff(employee['id'].toString());
     if(attendanceAdjustment!=null){
-      final dates=attendanceAdjustment['unpaidDates'],rate=attendanceAdjustment['ratePaise'],reason=attendanceAdjustment['reason'];
-      if(dates is! List||rate is! int||rate<0||reason is! String||reason.trim().isEmpty)throw StateError('Attendance adjustment requires approved dates, rate and reason.');
+      final unpaidDates=attendanceAdjustment['unpaidDates'] as List? ?? const [];
+      final absentDates=attendanceAdjustment['verifiedAbsentDates'] as List? ?? const [];
+      final dates=[...unpaidDates,...absentDates],rate=attendanceAdjustment['ratePaise'],reason=attendanceAdjustment['reason'];
+      if(rate is! int||rate<0||reason is! String||reason.trim().isEmpty)throw StateError('Attendance adjustment requires verified dates, rate and reason.');
       final present=await verifiedAttendanceDays(profile,employee,month);
+      final verifiedAbsent=await verifiedAbsentDays(profile,employee,month);
       final workingDays=await loadWorkingDays(profile,month);
       final checked=validatedUnpaidDays(month,dates.join(','),present,DateTime.now(),workingDays:workingDays);
       final leave=await approvedLeave(profile,employee['id'].toString(),month);
       final required=approvedUnpaidDays(leave,workingDays,present,DateTime.now());
-      if(!checked.containsAll(required)||checked.any((d)=>leave[d]=='paid'))throw StateError('Attendance deduction must include approved unpaid leave and exclude paid leave.');
+      final paidLeave=leave.entries.where((e)=>e.value=='paid').map((e)=>e.key).toSet();
+      final requiredAbsent=verifiedAbsent.intersection(workingDays).difference(present).difference(paidLeave);
+      if(!checked.containsAll(required)||!checked.containsAll(requiredAbsent)||checked.any((d)=>leave[d]=='paid'))throw StateError('Attendance deduction must include verified unpaid leave and verified absence, and exclude paid leave.');
       if(checked.length*rate>deduction||attendanceAdjustment['amountPaise']!=checked.length*rate)throw StateError('Invalid attendance deduction.');
       await requireAdmin(profile,adminPassword);
     }
@@ -488,11 +603,12 @@ class StaffPayroll {
       final leave=await approvedLeave(profile,employee['id'].toString(),month);
       if(leave.entries.any((e)=>e.value=='unpaid'&&e.key.compareTo(DateTime.now().toIso8601String().substring(0,10))<0))throw StateError('Review approved unpaid leave before saving salary.');
     }
-    final amount = net(basic: basic, allowance: allowance, bonus: bonus, overtime: overtime, deduction: deduction);
     final id = rowId(employee['id'].toString(), month);
     final ref = FirebaseFirestore.instance.collection('teacher_salary').doc(id);
     final before = (await ref.get()).data();
     final old = before ?? <String, dynamic>{};
+    final extraAllowance=(old['additionalAllowancePaise'] as num?)?.toInt()??0;
+    final amount = net(basic:basic,allowance:allowance+extraAllowance,bonus:bonus,overtime:overtime,deduction:deduction);
     _sameSchool(profile);
     if(before==null){
       final sameMonth=await FirebaseFirestore.instance.collection('teacher_salary').where('month',isEqualTo:month).get();
@@ -510,19 +626,106 @@ class StaffPayroll {
     final row = <String, dynamic>{...old, 'id': id, 'staffId': employee['id'],
       'teacherId': employee['teacherId'] ?? '', 'employeeId':employee['employeeId']??employee['teacherId']??'', 'name': employee['name'], 'role': employee['role'],
       'designation': employee['designation'], 'month': month, 'basicPaise': basic,
-      'allowancePaise': allowance, 'bonusPaise': bonus, 'overtimePaise': overtime,
-      'deductionPaise': deduction, 'netPaise': amount, 'amount': amount / 100,
+      'allowancePaise': allowance, 'bonusPaise': bonus,
+      if(bonus==0)'bonusItems':<Map<String,dynamic>>[]
+      else if(bonus!=((old['bonusPaise'] as num?)?.toInt()??0))'bonusItems':[{'name':'Bonus (salary editor)','amountPaise':bonus}],
+      'overtimePaise': overtime,
+      'deductionPaise': deduction, 'schoolAdjustmentPaise':0,
+      'netPaise': amount, 'amount': amount / 100,
       if(attendanceAdjustment!=null)'attendanceAdjustment':attendanceAdjustment,
-      if(attendanceAdjustment!=null)'attendanceSummary':'${(attendanceAdjustment['unpaidDates'] as List).length} approved unpaid days',
+      if(attendanceAdjustment!=null)'attendanceSummary':'${((attendanceAdjustment['unpaidDates'] as List? ?? const []).length+(attendanceAdjustment['verifiedAbsentDates'] as List? ?? const []).length)} verified unpaid / absent days',
       'paidPaise': alreadyPaid, 'balancePaise': amount - alreadyPaid,
       'status': alreadyPaid == amount ? 'Paid' : alreadyPaid == 0 ? 'Pending' : 'Part paid',
       'updatedAt': DateTime.now().millisecondsSinceEpoch};
+    if(before!=null&&old['schoolAdjustmentPaise']!=null){
+      row.remove('approvedBasePaise');
+      row.remove('salaryApproval');
+    }
     final batch = FirebaseFirestore.instance.batch();
     batch.requireUnchanged(ref, before);
     batch.set(ref, row);
     await batch.commit();
     return row;
   });
+  static Future<void> approveSalary(String profile,String id,{
+      required int approvedBasePaise,
+      required List<Map<String,dynamic>> bonusItems,
+      required List<Map<String,dynamic>> allowanceItems,
+      required String reason,
+      required String adminPassword,
+  })=>_serial(()async{
+    await requireAdmin(profile,adminPassword);
+    await _durable(profile);
+    final ref=FirebaseFirestore.instance.collection('teacher_salary').doc(id);
+    final row=(await ref.get()).data();
+    _sameSchool(profile);
+    if(row==null||row['netPaise'] is! num||row['month'] is! String)throw StateError('Monthly salary record is missing.');
+    await _requireMonthOpen(profile,row['month'] as String);
+    await WindowsPayrollRecoveryPilot.guardStaff(row['staffId']?.toString()??'');
+    if(row['salaryLocked']==true)throw StateError('Salary is approved and locked. Reopen it with Admin Password before changing.');
+    if(approvedBasePaise<0||reason.trim().isEmpty||reason.trim().length>500)throw ArgumentError('Enter an approved salary and a reason for the adjustment.');
+    List<Map<String,dynamic>> normalizeItems(List<Map<String,dynamic>> values,String label){
+      if(values.length>20)throw ArgumentError('A maximum of 20 $label entries is allowed.');
+      final result=<Map<String,dynamic>>[];
+      for(final item in values){
+        final name=item['name']?.toString().trim()??'',amount=item['amountPaise'];
+        if(name.isEmpty||name.length>100||amount is! int||amount<0||amount>99999999999)throw ArgumentError('Check every $label name and amount.');
+        if(amount>0)result.add({'name':name,'amountPaise':amount});
+      }
+      return result;
+    }
+    final bonuses=normalizeItems(bonusItems,'bonus');
+    final allowances=normalizeItems(allowanceItems,'allowance');
+    final bonusTotal=bonuses.fold<int>(0,(sum,item)=>sum+(item['amountPaise'] as int));
+    final additionalAllowance=allowances.fold<int>(0,(sum,item)=>sum+(item['amountPaise'] as int));
+    final basic=(row['basicPaise'] as num?)?.toInt()??0;
+    final allowance=(row['allowancePaise'] as num?)?.toInt()??0;
+    final overtime=(row['overtimePaise'] as num?)?.toInt()??0;
+    final deduction=(row['deductionPaise'] as num?)?.toInt()??0;
+    final attendance=row['attendanceAdjustment'] is Map
+        ?(row['attendanceAdjustment']['amountPaise'] as num?)?.toInt()??0:0;
+    if(basic<0||allowance<0||overtime<0||deduction<0||attendance<0||attendance>deduction)
+      throw StateError('Stored salary components require review.');
+    final calculatedBase=basic-attendance;
+    final otherDeduction=deduction-attendance;
+    final schoolAdjustment=approvedBasePaise-calculatedBase;
+    final netAmount=approvedBasePaise+allowance+additionalAllowance+bonusTotal+overtime-otherDeduction;
+    if(netAmount<0)throw ArgumentError('Deductions cannot exceed the approved salary.');
+    final alreadyPaid=paid(row);
+    if(netAmount<alreadyPaid)throw StateError('Approved salary cannot be lower than payments already recorded.');
+    final timestamp=DateTime.now().millisecondsSinceEpoch;
+    await WindowsLocalSecurity.initialize();
+    await requireAdmin(profile,adminPassword);
+    final event={
+      'id':'salary-approval:${SchoolPersonIdentity.newGeneration()}',
+      'calculatedBasePaise':calculatedBase,
+      'approvedBasePaise':approvedBasePaise,
+      'schoolAdjustmentPaise':schoolAdjustment,
+      'bonusPaise':bonusTotal,
+      'additionalAllowancePaise':additionalAllowance,
+      'reason':reason.trim(),
+      'approvedAt':timestamp,
+      if(WindowsLocalSecurity.configured)'approvedBy':WindowsLocalSecurity.adminId,
+    };
+    final history=List<dynamic>.from(row['salaryApprovalHistory'] as List? ?? []);
+    history.add(event);
+    final batch=FirebaseFirestore.instance.batch();
+    batch.requireUnchanged(ref,row);
+    batch.set(ref,{
+      'schoolAdjustmentPaise':schoolAdjustment,
+      'approvedBasePaise':approvedBasePaise,
+      'bonusPaise':bonusTotal,'bonusItems':bonuses,
+      'additionalAllowancePaise':additionalAllowance,
+      'additionalAllowanceItems':allowances,
+      'netPaise':netAmount,'amount':netAmount/100,
+      'paidPaise':alreadyPaid,'balancePaise':netAmount-alreadyPaid,
+      'status':alreadyPaid==netAmount?'Paid':alreadyPaid==0?'Pending':'Part paid',
+      'salaryApproval':event,'salaryApprovalHistory':history,
+      'updatedAt':timestamp,
+    },const SetOptions(merge:true));
+    await batch.commit();
+  });
+
   static Future<void> recordPayment(String profile, String id, int amount, {required String paymentId,
       required DateTime date, required String mode, String reference = ''}) => _serial(() async {
     await _durable(profile);
@@ -759,7 +962,7 @@ class StaffSalaryScreen extends StatefulWidget {
 class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
   late final String _profile;
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
-  List<Map<String, dynamic>> _staff = [], _rows = [];
+  List<Map<String, dynamic>> _staff = [], _rows = [], _contractAlerts = [];
   bool _loading = true, _local = true, _monthClosed=false;
   String _search = '', _role = 'All staff';
   String? _error;
@@ -792,6 +995,21 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       if(!mounted||generation!=_loadGeneration)return;
       StaffPayroll._sameSchool(_profile);
       final people = await StaffPayroll.staff(_profile);
+      final structures=await Future.wait(people.map((person)=>StaffPayroll.structure(_profile,person['id'].toString())));
+      final today=DateTime.now();
+      final todayDate=DateTime(today.year,today.month,today.day);
+      final alerts=<Map<String,dynamic>>[];
+      for(var i=0;i<people.length;i++){
+        final profile=structures[i];
+        if(profile==null)continue;
+        final type=profile['employmentType']?.toString()??'';
+        if(type!='Contractual'&&type!='Guest')continue;
+        final end=WindowsEmploymentSalaryProfile.parseDate(profile['contractEndDate']);
+        if(end==null)continue;
+        final days=end.difference(todayDate).inDays;
+        if(days<=30)alerts.add({'person':people[i],'daysLeft':days,'endDate':end,'employmentType':type});
+      }
+      alerts.sort((a,b)=>(a['daysLeft'] as int).compareTo(b['daysLeft'] as int));
       final query = FirebaseFirestore.instance.collection('teacher_salary').where('month',isEqualTo:month);
       final salary = await query.get();
       final branding=(await FirebaseFirestore.instance.collection('school_config').doc('school_profile_cache').get()).data();
@@ -800,7 +1018,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       StaffPayroll._sameSchool(_profile);
       if (mounted && generation == _loadGeneration) setState(() {
         _schoolName=branding?['schoolName']?.toString()??'';
-        _staff = people; _rows = salary.docs.map((d) => {...d.data(), 'id': d.id}).toList(); _local = local; _monthClosed=closed;
+        _staff = people; _rows = salary.docs.map((d) => {...d.data(), 'id': d.id}).toList(); _contractAlerts=alerts; _local = local; _monthClosed=closed;
       });
       if(mounted&&generation==_loadGeneration){
         _monthSubscription=FirebaseFirestore.instance.collection('school_settings').doc(StaffPayroll.monthControlId(month)).snapshots().listen((snapshot){
@@ -848,26 +1066,52 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     if ((old != null && adminPassword == null) || !mounted) return;
     const keys = ['basicPaise', 'allowancePaise', 'bonusPaise', 'overtimePaise', 'deductionPaise'];
     const labels = ['Basic salary', 'Allowances', 'Bonus', 'Overtime', 'Deductions / advance adjustment'];
-    final template=old==null?await StaffPayroll.structure(_profile,person['id'].toString()):null;
+    final template=await StaffPayroll.structure(_profile,person['id'].toString());
     if(!mounted)return;
+    if(old==null&&template==null){
+      setState(()=>_error='Complete Employment & Salary Structure before calculating this employee payroll.');
+      return;
+    }
+    final fullWorkingDays=await StaffPayroll.loadWorkingDays(_profile,month);
+    final dateProfile=old!=null&&old['salaryProfileSnapshot'] is Map
+        ?Map<String,dynamic>.from(old['salaryProfileSnapshot'] as Map)
+        :template??const <String,dynamic>{};
+    final workingDays=WindowsEmploymentSalaryProfile.eligibleWorkingDays(dateProfile,fullWorkingDays);
+    if(workingDays.isEmpty){
+      setState(()=>_error='This employee has no eligible school working days in $month. Review joining / contract dates.');
+      return;
+    }
+    final effectiveBasic=template==null?0:WindowsEmploymentSalaryProfile.effectiveBasicPaise(template,month);
+    final salaryDefaults=old??<String,dynamic>{
+      ...?template,
+      'basicPaise':(effectiveBasic*workingDays.length/fullWorkingDays.length).round(),
+      'allowancePaise':(((template?['allowancePaise'] as num?)?.toInt()??0)*workingDays.length/fullWorkingDays.length).round(),
+    };
     final present=await StaffPayroll.verifiedAttendanceDays(_profile,person,month);
-    final workingDays=await StaffPayroll.loadWorkingDays(_profile,month);
     final leave=await StaffPayroll.approvedLeave(_profile,person['id'].toString(),month);
     final approved=StaffPayroll.approvedUnpaidDays(leave,workingDays,present,DateTime.now());
+    final verifiedAbsent=await StaffPayroll.verifiedAbsentDays(_profile,person,month);
+    final paidLeave=leave.entries.where((e)=>e.value=='paid').map((e)=>e.key).toSet();
+    final verifiedAbsentForDeduction=verifiedAbsent.intersection(workingDays).difference(present).difference(paidLeave);
     if(!mounted)return;
     final priorAttendance=old?['attendanceAdjustment'] is Map?Map<String,dynamic>.from(old!['attendanceAdjustment'] as Map):<String,dynamic>{};
-    final controllers = [for (final k in keys) TextEditingController(text: StaffPayroll.format((((old??template)?[k] as num?)?.toInt() ?? 0)-(k=='deductionPaise'?((priorAttendance['amountPaise'] as num?)?.toInt()??0):0)))];
-    final unpaid=TextEditingController(text:(priorAttendance['unpaidDates'] as List? ?? []).join(', '));
+    final controllers = [for (final k in keys) TextEditingController(text: StaffPayroll.format(((salaryDefaults[k] as num?)?.toInt() ?? 0)-(k=='deductionPaise'?((priorAttendance['amountPaise'] as num?)?.toInt()??0):0)))];
+    final priorDates={...(priorAttendance['unpaidDates'] as List? ?? const []).whereType<String>(),
+      ...(priorAttendance['verifiedAbsentDates'] as List? ?? const []).whereType<String>()};
+    final unpaid=TextEditingController(text:priorDates.join(', '));
     final rate=TextEditingController(text:StaffPayroll.format((priorAttendance['ratePaise'] as num?)?.toInt()??0));
     final reason=TextEditingController(text:priorAttendance['reason']?.toString()??'');
     Map<String,dynamic>? adjustment(){
       final dates=StaffPayroll.validatedUnpaidDays(month,unpaid.text,present,DateTime.now(),workingDays:workingDays);
-      if(!dates.containsAll(approved)||dates.any((d)=>leave[d]=='paid'))throw StateError('Include approved unpaid leave; exclude paid leave.');
+      if(!dates.containsAll(approved)||!dates.containsAll(verifiedAbsentForDeduction)||dates.any((d)=>leave[d]=='paid'))throw StateError('Include verified absence and approved unpaid leave; exclude paid leave.');
       if(dates.isEmpty&&priorAttendance.isEmpty)return null;
       final perDay=StaffPayroll.money(rate.text);
       if(dates.isNotEmpty&&perDay<=0)throw StateError('Enter a positive approved deduction per day.');
       if(reason.text.trim().isEmpty)throw StateError('Enter the approved attendance adjustment reason.');
-      return {'unpaidDates':dates.toList()..sort(),'ratePaise':perDay,'amountPaise':dates.length*perDay,'reason':reason.text.trim()};
+      final absent=dates.intersection(verifiedAbsentForDeduction);
+      final unpaidLeave=dates.difference(absent);
+      return {'unpaidDates':unpaidLeave.toList()..sort(),'verifiedAbsentDates':absent.toList()..sort(),
+        'ratePaise':perDay,'amountPaise':dates.length*perDay,'reason':reason.text.trim()};
     }
     await _editor('${person['name']} • $month', (setD) {
       String net = '—';
@@ -875,9 +1119,9 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       return [for (var i = 0; i < controllers.length; i++) TextField(controller: controllers[i],
         keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setD(() {}),
         decoration: InputDecoration(labelText: labels[i], prefixText: '₹ ')),
-        Text('School working days: ${workingDays.length} • Recorded QR present days: ${present.where(workingDays.contains).length}. Closed days cannot be deducted. Missing scans do not establish absence. Enter only approved unpaid dates; paid leave is excluded.'),
+        Text('School working days: ${workingDays.length} • Present: ${present.intersection(workingDays).length} • Verified absent: ${verifiedAbsentForDeduction.length}. Missing scans do not establish absence; only verified absence and approved unpaid leave are deductible.'),
         Text('Approved paid leave: ${leave.values.where((v)=>v=='paid').length} • Eligible approved unpaid leave: ${approved.length}'),
-        OutlinedButton(onPressed:workingDays.isEmpty?null:(){try{final days=approved.toList()..sort();final daily=StaffPayroll.proratedDailyRate(StaffPayroll.money(controllers.first.text),workingDays.length);setD((){unpaid.text=days.join(', ');rate.text=StaffPayroll.format(daily);reason.text='Admin-approved leave; basic salary / school working days';});}catch(_){setD(()=>rate.text='');}},child:const Text('Apply approved unpaid leave')),
+        OutlinedButton(onPressed:workingDays.isEmpty?null:(){try{final days={...approved,...verifiedAbsentForDeduction}.toList()..sort();final daily=StaffPayroll.proratedDailyRate(StaffPayroll.money(controllers.first.text),workingDays.length);setD((){unpaid.text=days.join(', ');rate.text=StaffPayroll.format(daily);reason.text='Verified absence / approved unpaid leave; basic salary / school working days';});}catch(_){setD(()=>rate.text='');}},child:const Text('Apply verified absence & unpaid leave')),
         TextField(controller:unpaid,onChanged:(_)=>setD((){}),decoration:const InputDecoration(labelText:'Approved unpaid dates (YYYY-MM-DD, comma separated)')),
         TextField(controller:rate,onChanged:(_)=>setD((){}),keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Approved deduction per day',prefixText:'₹ ')),
         OutlinedButton(onPressed:workingDays.isEmpty?null:(){try{final daily=StaffPayroll.proratedDailyRate(StaffPayroll.money(controllers.first.text),workingDays.length);setD(()=>rate.text=StaffPayroll.format(daily));}catch(_){setD(()=>rate.text='');}},child:const Text('Calculate rate from basic salary / working days')),
@@ -897,31 +1141,196 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     for (final c in [...controllers,unpaid,rate,reason]) { c.dispose(); }
   }
   Future<void> _payment(Map<String, dynamic> row) async {
-    final amount = TextEditingController(text: StaffPayroll.format(StaffPayroll.total(row) - StaffPayroll.paid(row)));
-    final reference = TextEditingController();
-    var mode = 'Bank transfer'; var date = DateTime.now();
-    final paymentId = 'payment:${SchoolPersonIdentity.newGeneration()}';
-    await _editor('Record payment • ${row['name']}', (setD) => [
-      TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount', prefixText: '₹ ')),
-      DropdownButtonFormField<String>(isExpanded: true, initialValue: mode, items: ['Cash', 'Bank transfer', 'UPI', 'Cheque'].map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(), onChanged: (v) => setD(() => mode = v!)),
-      TextButton.icon(icon: Icon(Icons.event), label: Text('${date.day}/${date.month}/${date.year}'), onPressed: () async {
-        final selected = await showDatePicker(context: context, initialDate: date, firstDate: DateTime(2000), lastDate: DateTime.now());
-        if (selected != null) setD(() => date = DateTime(selected.year, selected.month, selected.day, date.hour, date.minute, date.second));
-      }),
-      TextButton.icon(icon: Icon(Icons.schedule), label: Text('Payment time: ${salaryPaymentTime(date)}'), onPressed: () async {
-        final selected = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(date));
-        if (selected != null) setD(() => date = DateTime(date.year, date.month, date.day, selected.hour, selected.minute));
-      }),
-      TextField(controller: reference, decoration: const InputDecoration(labelText: 'Payment reference / note')),
-      Text('This records a payment already made. It does not transfer money.'),
-    ], () => StaffPayroll.recordPayment(_profile, row['id'].toString(), StaffPayroll.money(amount.text), paymentId: paymentId, date: date, mode: mode, reference: reference.text), paymentName: row['name']?.toString() ?? 'Staff member',
-      paymentAmount: () {
-        final value = StaffPayroll.money(amount.text);
-        if (value <= 0 || value > StaffPayroll.total(row) - StaffPayroll.paid(row)) throw StateError('Enter an amount within the remaining salary balance.');
+    final staffId=row['staffId']?.toString()??'';
+    final matches=_staff.where((p)=>p['id']==staffId).toList();
+    if(matches.length!=1){if(mounted)setState(()=>_error='Employee profile is unavailable. Refresh before paying salary.');return;}
+    final person=matches.single;
+    final month=row['month']?.toString()??StaffPayroll.monthKey(_month);
+    Map<String,dynamic>? structure;
+    Map<String,dynamic>? attendance= row['attendanceSnapshot'] is Map
+        ? Map<String,dynamic>.from(row['attendanceSnapshot'] as Map) : null;
+    try{
+      structure=await StaffPayroll.structure(_profile,staffId);
+      StaffPayroll._sameSchool(_profile);
+      if(attendance==null){
+        final fullWorking=await StaffPayroll.loadWorkingDays(_profile,month);
+        final working=WindowsEmploymentSalaryProfile.eligibleWorkingDays(structure??const {},fullWorking);
+        final present=await StaffPayroll.verifiedAttendanceDays(_profile,person,month);
+        final verifiedAbsent=await StaffPayroll.verifiedAbsentDays(_profile,person,month);
+        final leave=await StaffPayroll.approvedLeave(_profile,staffId,month);
+        final today=DateTime.now().toIso8601String().substring(0,10);
+        final unpaid=StaffPayroll.approvedUnpaidDays(leave,working,present,DateTime.now());
+        final paid={for(final e in leave.entries)if(e.value=='paid'&&working.contains(e.key)&&e.key.compareTo(today)<0)e.key};
+        final absent={for(final d in verifiedAbsent)if(working.contains(d)&&!present.contains(d)&&!paid.contains(d)&&!unpaid.contains(d))d};
+        final elapsed=working.where((d)=>d.compareTo(today)<=0).toSet();
+        final presentDays=present.intersection(working);
+        attendance={
+          'workingDays':working.length,'elapsedWorkingDays':elapsed.length,
+          'presentDays':presentDays.length,'verifiedAbsentDays':absent.length,
+          'approvedPaidLeaveDays':paid.length,'approvedUnpaidLeaveDays':unpaid.length,
+          'notMarkedDays':elapsed.difference(presentDays).difference(paid).difference(unpaid).difference(absent).length,
+        };
+      }
+    }catch(e){
+      if(mounted)setState(()=>_error='Attendance could not be verified. Salary payment is paused: $e');
+      return;
+    }
+    final attendanceView=attendance??<String,dynamic>{};
+    final attendanceAdjustment=row['attendanceAdjustment'] is Map
+        ?Map<String,dynamic>.from(row['attendanceAdjustment'] as Map):<String,dynamic>{};
+    final attendanceDeduction=(attendanceAdjustment['amountPaise'] as num?)?.toInt()??0;
+    final basic=(row['basicPaise'] as num?)?.toInt()??0;
+    final fixedBasic=(row['salaryProfileSnapshot'] is Map
+          ?(row['salaryProfileSnapshot']['baseBasicPaise'] as num?)?.toInt():null)
+        ??(structure?['basicPaise'] as num?)?.toInt()??basic;
+    final calculatedBase=(basic-attendanceDeduction).clamp(0,basic).toInt();
+    final approvedBase=TextEditingController(text:StaffPayroll.format(
+      (row['approvedBasePaise'] as num?)?.toInt()??calculatedBase));
+    final amount=TextEditingController(text:StaffPayroll.format(StaffPayroll.total(row)-StaffPayroll.paid(row)));
+    final reference=TextEditingController(),reason=TextEditingController();
+    final bonusRows=<Map<String,TextEditingController>>[];
+    final allowanceRows=<Map<String,TextEditingController>>[];
+    void addRow(List<Map<String,TextEditingController>> target,{String name='',String amount='0'}) {
+      target.add({'name':TextEditingController(text:name),'amount':TextEditingController(text:amount)});
+    }
+    final storedBonuses=(row['bonusItems'] as List? ?? []).whereType<Map>().toList();
+    if(storedBonuses.isNotEmpty){
+      for(final item in storedBonuses)addRow(bonusRows,name:item['name']?.toString()??'Bonus',
+        amount:StaffPayroll.format((item['amountPaise'] as num?)?.toInt()??0));
+    }else if(((row['bonusPaise'] as num?)?.toInt()??0)>0){
+      addRow(bonusRows,name:'Existing bonus',amount:StaffPayroll.format((row['bonusPaise'] as num).toInt()));
+    }
+    for(final item in (row['additionalAllowanceItems'] as List? ?? []).whereType<Map>()){
+      addRow(allowanceRows,name:item['name']?.toString()??'Allowance',
+        amount:StaffPayroll.format((item['amountPaise'] as num?)?.toInt()??0));
+    }
+    var mode='Bank transfer',date=DateTime.now(),amountManuallyEdited=false;
+    final paymentId='payment:${SchoolPersonIdentity.newGeneration()}';
+    int sumRows(List<Map<String,TextEditingController>> rows){
+      var sum=0;
+      for(final item in rows)sum+=StaffPayroll.money(item['amount']!.text);
+      return sum;
+    }
+    List<Map<String,dynamic>> values(List<Map<String,TextEditingController>> rows)=>
+      [for(final item in rows)if(StaffPayroll.money(item['amount']!.text)>0)
+        {'name':item['name']!.text.trim(),'amountPaise':StaffPayroll.money(item['amount']!.text)}];
+    int finalNet(){
+      final approved=StaffPayroll.money(approvedBase.text);
+      final recurringAllowance=(row['allowancePaise'] as num?)?.toInt()??0;
+      final overtime=(row['overtimePaise'] as num?)?.toInt()??0;
+      final deduction=(row['deductionPaise'] as num?)?.toInt()??0;
+      final otherDeduction=deduction-attendanceDeduction;
+      if(otherDeduction<0)throw StateError('Saved salary deductions require review.');
+      final total=approved+recurringAllowance+sumRows(allowanceRows)+sumRows(bonusRows)+overtime-otherDeduction;
+      if(total<0)throw StateError('Deductions cannot exceed the approved salary.');
+      return total;
+    }
+    void refreshPaymentAmount(){
+      if(amountManuallyEdited)return;
+      try{amount.text=StaffPayroll.format(finalNet()-StaffPayroll.paid(row));}catch(_){}
+    }
+    final originalApproval=(row['approvedBasePaise'] as num?)?.toInt()??calculatedBase;
+    final originalBonus=jsonEncode(values(bonusRows));
+    final originalAllowance=jsonEncode(values(allowanceRows));
+    try{
+      await _editor('Record payment • ${row['name']}', (setD) => [
+        Text('Employment: ${structure?['employmentType']??row['salaryProfileSnapshot']?['employmentType']??'Legacy profile'}'),
+        Row(children:[const Text('Fixed monthly salary'),const Spacer(),Text('₹${StaffPayroll.format(fixedBasic)}')]),
+        if(basic!=fixedBasic)Row(children:[const Text('Current salary after increment / proration'),const Spacer(),Text('₹${StaffPayroll.format(basic)}')]),
+        const Divider(),
+        Row(children:[const Text('Attendance • read only',style:TextStyle(fontWeight:FontWeight.bold)),const Spacer(),const Icon(Icons.lock_outline,size:16)]),
+        Wrap(spacing:8,runSpacing:8,children:[
+          for(final item in [
+            ['Working',attendanceView['workingDays']??'—'],
+            ['Present',attendanceView['presentDays']??'—'],
+            ['Verified absent',attendanceView['verifiedAbsentDays']??'—'],
+            ['Paid leave',attendanceView['approvedPaidLeaveDays']??'—'],
+            ['Unpaid leave',attendanceView['approvedUnpaidLeaveDays']??'—'],
+            ['Not marked',attendanceView['notMarkedDays']??'—'],
+          ])
+            Chip(label:Text('${item[0]}: ${item[1]}')),
+        ]),
+        if(row['attendanceSnapshot']==null)
+          const Text('This salary row has no saved attendance snapshot. Current verified attendance is shown for review; no historical deduction has been invented.'),
+        Row(children:[const Text('Attendance deduction saved'),const Spacer(),Text('₹${StaffPayroll.format(attendanceDeduction)}')]),
+        Row(children:[const Text('Attendance-based calculated salary'),const Spacer(),Text('₹${StaffPayroll.format(calculatedBase)}',style:const TextStyle(fontWeight:FontWeight.bold))]),
+        TextField(controller:approvedBase,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+          onChanged:(_){setD((){});refreshPaymentAmount();},
+          decoration:const InputDecoration(labelText:'School approved salary (₹)',helperText:'Change only the payable base salary; attendance remains locked.')),
+        const Divider(),
+        const Text('Bonus',style:TextStyle(fontWeight:FontWeight.bold)),
+        for(var i=0;i<bonusRows.length;i++)Row(children:[
+          Expanded(flex:2,child:TextField(controller:bonusRows[i]['name'],onChanged:(_)=>setD((){}),
+            decoration:const InputDecoration(labelText:'Bonus name'))),
+          const SizedBox(width:8),
+          Expanded(child:TextField(controller:bonusRows[i]['amount'],keyboardType:const TextInputType.numberWithOptions(decimal:true),
+            onChanged:(_){setD((){});refreshPaymentAmount();},decoration:const InputDecoration(labelText:'Amount ₹'))),
+          IconButton(onPressed:()=>setD((){bonusRows.removeAt(i);refreshPaymentAmount();}),icon:const Icon(Icons.delete_outline)),
+        ]),
+        TextButton.icon(onPressed:()=>setD(()=>addRow(bonusRows,name:'Festival Bonus')),
+          icon:const Icon(Icons.add),label:const Text('Add bonus')),
+        const Divider(),
+        const Text('Additional allowance',style:TextStyle(fontWeight:FontWeight.bold)),
+        for(var i=0;i<allowanceRows.length;i++)Row(children:[
+          Expanded(flex:2,child:TextField(controller:allowanceRows[i]['name'],onChanged:(_)=>setD((){}),
+            decoration:const InputDecoration(labelText:'Allowance name'))),
+          const SizedBox(width:8),
+          Expanded(child:TextField(controller:allowanceRows[i]['amount'],keyboardType:const TextInputType.numberWithOptions(decimal:true),
+            onChanged:(_){setD((){});refreshPaymentAmount();},decoration:const InputDecoration(labelText:'Amount ₹'))),
+          IconButton(onPressed:()=>setD((){allowanceRows.removeAt(i);refreshPaymentAmount();}),icon:const Icon(Icons.delete_outline)),
+        ]),
+        TextButton.icon(onPressed:()=>setD(()=>addRow(allowanceRows,name:'Special Allowance')),
+          icon:const Icon(Icons.add),label:const Text('Add allowance')),
+        TextField(controller:reason,onChanged:(_)=>setD((){}),
+          decoration:const InputDecoration(labelText:'Reason for salary / bonus adjustment')),
+        const Divider(),
+        Builder(builder:(_){
+          try{return Text('Final approved salary: ₹${StaffPayroll.format(finalNet())}',
+            style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold));}
+          catch(_){return const Text('Final approved salary: Check salary amounts');}
+        }),
+        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+          onChanged:(_){amountManuallyEdited=true;setD((){});},
+          decoration:const InputDecoration(labelText:'Amount actually paid now (₹)')),
+        DropdownButtonFormField<String>(isExpanded:true,initialValue:mode,
+          items:['Cash','Bank transfer','UPI','Cheque'].map((m)=>DropdownMenuItem(value:m,child:Text(m))).toList(),
+          onChanged:(v)=>setD(()=>mode=v??mode)),
+        TextButton.icon(icon:const Icon(Icons.event),label:Text('${date.day}/${date.month}/${date.year}'),
+          onPressed:()async{final selected=await showDatePicker(context:context,initialDate:date,firstDate:DateTime(2000),lastDate:DateTime.now());
+            if(selected!=null)setD(()=>date=DateTime(selected.year,selected.month,selected.day,date.hour,date.minute,date.second));}),
+        TextButton.icon(icon:const Icon(Icons.schedule),label:Text('Payment time: ${salaryPaymentTime(date)}'),
+          onPressed:()async{final selected=await showTimePicker(context:context,initialTime:TimeOfDay.fromDateTime(date));
+            if(selected!=null)setD(()=>date=DateTime(date.year,date.month,date.day,selected.hour,selected.minute));}),
+        TextField(controller:reference,decoration:const InputDecoration(labelText:'Payment reference / note')),
+        const Text('This records a payment already made. It does not transfer money. Attendance is never editable in this payment window.'),
+      ], () async {
+        final approved=StaffPayroll.money(approvedBase.text);
+        final bonus=values(bonusRows),allowances=values(allowanceRows);
+        final approvalChanged=approved!=originalApproval||jsonEncode(bonus)!=originalBonus||jsonEncode(allowances)!=originalAllowance;
+        if(approvalChanged){
+          if(reason.text.trim().isEmpty)throw StateError('Enter a reason for the salary or bonus adjustment.');
+          final password=await _adminAuthorization('Approve Salary / Bonus Adjustment');
+          if(password==null)throw StateError('Salary adjustment was not approved.');
+          await StaffPayroll.approveSalary(_profile,row['id'].toString(),
+            approvedBasePaise:approved,bonusItems:bonus,allowanceItems:allowances,
+            reason:reason.text,adminPassword:password);
+        }
+        await StaffPayroll.recordPayment(_profile,row['id'].toString(),StaffPayroll.money(amount.text),
+          paymentId:paymentId,date:date,mode:mode,reference:reference.text);
+      }, paymentName:row['name']?.toString()??'Staff member',
+      paymentAmount:(){
+        final value=StaffPayroll.money(amount.text);
+        final remaining=finalNet()-StaffPayroll.paid(row);
+        if(value<=0||value>remaining)throw StateError('Enter an amount within the final approved salary balance.');
         return '₹${StaffPayroll.format(value)}';
       });
-    await Future<void>.delayed(const Duration(milliseconds: 250));
-    amount.dispose(); reference.dispose();
+      if(mounted)await _load();
+    }catch(e){if(mounted)setState(()=>_error='$e');}
+    finally{
+      await Future<void>.delayed(const Duration(milliseconds:250));
+      for(final item in [...bonusRows,...allowanceRows]){item['name']!.dispose();item['amount']!.dispose();}
+      approvedBase.dispose();amount.dispose();reference.dispose();reason.dispose();
+    }
   }
 
   Future<String?> _adminAuthorization(String action) async {
@@ -1183,22 +1592,72 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
   }
   Future<void> _editStructure(Map<String,dynamic> person) async {
     try{
-      final password=await _adminAuthorization('Salary Structure');
+      final password=await _adminAuthorization('Employment & Salary Structure');
       if(password==null||!mounted)return;
       final staffId=person['id'].toString();
       final old=await StaffPayroll.structure(_profile,staffId);
       if(!mounted)return;
-      const keys=['basicPaise','allowancePaise','deductionPaise'],labels=['Recurring basic salary','Recurring allowance','Recurring deduction'];
-      final c=[for(final key in keys)TextEditingController(text:StaffPayroll.format((old?[key] as num?)?.toInt()??0))];
+      final joiningDate=WindowsEmploymentSalaryProfile.parseDate(old?['joiningDate']??person['joiningDate']);
+      final joining=TextEditingController(text:joiningDate==null?'':WindowsEmploymentSalaryProfile.formatDate(joiningDate));
+      final contractEndDate=WindowsEmploymentSalaryProfile.parseDate(old?['contractEndDate']??person['contractEndDate']);
+      final contractEnd=TextEditingController(text:contractEndDate==null?'':WindowsEmploymentSalaryProfile.formatDate(contractEndDate));
+      var employmentType='';
+      try{employmentType=WindowsEmploymentSalaryProfile.normalizeEmploymentType(old?['employmentType']?.toString()??person['employmentType']?.toString()??'');}catch(_){}
+      var incrementType='';
+      try{incrementType=WindowsEmploymentSalaryProfile.normalizeIncrementType(old?['incrementType']?.toString()??'');}catch(_){}
+      final incrementValue=TextEditingController(text:incrementType=='Percentage'
+        ?(((old?['incrementPercentBps'] as num?)?.toInt()??0)/100).toStringAsFixed(2)
+        :incrementType=='Fixed Amount'
+          ?WindowsEmploymentSalaryProfile.formatPaise((old?['incrementAmountPaise'] as num?)?.toInt()??0):'');
+      final firstDate=WindowsEmploymentSalaryProfile.parseDate(old?['firstIncrementDate']) ??
+          (joiningDate==null?null:DateTime(joiningDate.year+1,joiningDate.month,joiningDate.day));
+      final firstIncrement=TextEditingController(text:firstDate==null?'':WindowsEmploymentSalaryProfile.formatDate(firstDate));
+      final c=[
+        TextEditingController(text:StaffPayroll.format((old?['basicPaise'] as num?)?.toInt()??0)),
+        TextEditingController(text:StaffPayroll.format((old?['allowancePaise'] as num?)?.toInt()??0)),
+        TextEditingController(text:StaffPayroll.format((old?['deductionPaise'] as num?)?.toInt()??0)),
+      ];
       try{
-        await _editor('Salary Structure • ${person['name']}',(setD)=>[
-          for(int i=0;i<c.length;i++)TextField(controller:c[i],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:labels[i],prefixText:'₹ ')),
-          const Text('This template is used only for new salary months. Existing payroll and payment history are not changed. Bonus and overtime remain monthly inputs.'),
+        await _editor('Employment & Salary Structure • ${person['name']}',(setD)=>[
+          DropdownButtonFormField<String>(value:employmentType.isEmpty?null:employmentType,
+            decoration:const InputDecoration(labelText:'Employment Type *'),hint:const Text('Select employment type'),
+            items:WindowsEmploymentSalaryProfile.employmentTypes.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),
+            onChanged:(v)=>setD(()=>employmentType=v??employmentType)),
+          WindowsDateOfBirthField(controller:joining,isBirthDate:false,
+            decoration:const InputDecoration(labelText:'Joining Date *')),
+          if(employmentType.isNotEmpty&&employmentType!='Permanent')
+            WindowsDateOfBirthField(controller:contractEnd,isBirthDate:false,
+              decoration:const InputDecoration(labelText:'Contract End Date *')),
+          for(int i=0;i<c.length;i++)TextField(controller:c[i],
+            keyboardType:const TextInputType.numberWithOptions(decimal:true),
+            decoration:InputDecoration(labelText:['Fixed Monthly Salary (₹) *','Monthly Allowance (₹)','Monthly Deduction (₹)'][i],prefixText:'₹ ')),
+          DropdownButtonFormField<String>(value:incrementType.isEmpty?null:incrementType,
+            decoration:const InputDecoration(labelText:'Yearly Increment Policy *'),hint:const Text('Select increment policy'),
+            items:WindowsEmploymentSalaryProfile.incrementTypes.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),
+            onChanged:(v)=>setD((){incrementType=v??incrementType;incrementValue.text=incrementType=='Percentage'?'10':'';})),
+          if(incrementType.isNotEmpty&&incrementType!='No Increment')...[
+            TextField(controller:incrementValue,
+              keyboardType:const TextInputType.numberWithOptions(decimal:true),
+              decoration:InputDecoration(labelText:incrementType=='Percentage'?'Yearly Increment (%) *':'Yearly Increment Amount (₹) *')),
+            WindowsDateOfBirthField(controller:firstIncrement,isBirthDate:false,
+              decoration:const InputDecoration(labelText:'First Increment Date *')),
+          ],
+          const Text('Employment and increment changes apply to future payroll months only. Existing salary rows and payment history are preserved.'),
         ],()async{
-          await StaffPayroll.saveStructure(_profile,staffId,basic:StaffPayroll.money(c[0].text),allowance:StaffPayroll.money(c[1].text),deduction:StaffPayroll.money(c[2].text),adminPassword:password);
+          final profile=WindowsEmploymentSalaryProfile.build(
+            staffId:staffId,employmentType:employmentType,joiningDate:joining.text,
+            contractEndDate:contractEnd.text,basicPaise:StaffPayroll.money(c[0].text),
+            allowancePaise:StaffPayroll.money(c[1].text),deductionPaise:StaffPayroll.money(c[2].text),
+            incrementType:incrementType,incrementValue:incrementValue.text,
+            firstIncrementDate:firstIncrement.text,
+          );
+          await StaffPayroll.saveStructure(_profile,staffId,basic:StaffPayroll.money(c[0].text),
+            allowance:StaffPayroll.money(c[1].text),deduction:StaffPayroll.money(c[2].text),
+            employmentProfile:profile,adminPassword:password);
         });
       }finally{
         await Future<void>.delayed(const Duration(milliseconds:250));
+        joining.dispose();contractEnd.dispose();incrementValue.dispose();firstIncrement.dispose();
         for(final controller in c)controller.dispose();
       }
     }catch(e){if(mounted)setState(()=>_error='$e');}
@@ -1210,7 +1669,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     if(password==null||!mounted)return;
     final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:Text('Generate salary • $month'),
-      content:const Text('Create unpaid salary rows using saved salary structures and approved elapsed unpaid leave. Existing rows are skipped. No payment is recorded. Staff without a structure are skipped.'),
+      content:const Text('Create unpaid salary rows using saved salary structures, verified absence and approved elapsed unpaid leave. Missing scans are not deducted. Existing rows are skipped. No payment is recorded. Staff without a structure are skipped.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Generate'))]));
     if(confirmed!=true||!mounted)return;
     setState(()=>_working=true);
@@ -1368,6 +1827,24 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           if(!_local) Padding(padding:EdgeInsets.all(12),child:Text('Salary changes require durable school storage. The app will enable protected storage for this school before saving; if that fails no payment is recorded.')),
            Text('Records belong to the active school. Teacher salary appears in the teacher app after school sync.',style:TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Colors.white54),fontSize:12)),
           if(_error!=null) Padding(padding:const EdgeInsets.all(12),child:Text(_error!,style:TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent)))),
+          if(_contractAlerts.isNotEmpty) Card(
+            child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Row(children:[const Icon(Icons.event_busy_outlined,color:Colors.orange),const SizedBox(width:8),
+                const Text('Contract expiry reminders',style:TextStyle(fontWeight:FontWeight.bold)),
+                const Spacer(),Text('${_contractAlerts.length} due / expired')]),
+              for(final alert in _contractAlerts)
+                ListTile(dense:true,contentPadding:EdgeInsets.zero,
+                  title:Text('${alert['person']['name']} • ${alert['employmentType']}'),
+                  subtitle:Text((alert['daysLeft'] as int)<0
+                    ?'Contract expired ${-(alert['daysLeft'] as int)} days ago • ${WindowsEmploymentSalaryProfile.formatDate(alert['endDate'] as DateTime)}'
+                    :(alert['daysLeft'] as int)==0
+                      ?'Contract expires today'
+                      :'Contract expires in ${alert['daysLeft']} days • ${WindowsEmploymentSalaryProfile.formatDate(alert['endDate'] as DateTime)}'),
+                  trailing:TextButton(onPressed:_working?null:()=>_editStructure(Map<String,dynamic>.from(alert['person'] as Map)),
+                    child:const Text('Renew / Review')),
+                ),
+            ])),
+          ),
           SizedBox(height:16),
           Wrap(spacing:10,runSpacing:10,children:[
             for(final role in ['All staff','Teacher',...OtherStaffDirectory.roles])
@@ -1413,7 +1890,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     return DataRow(selected:_selected.contains(person['id']),onSelectChanged:(value)=>setState((){if(value==true)_selected.add(person['id'].toString());else _selected.remove(person['id']);}),cells:[
       DataCell(Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(person['name'].toString(),style:TextStyle(fontFamily: 'Segoe UI', fontWeight:FontWeight.bold)),Text((person['employeeId']??person['teacherId']??person['id']).toString(),style: TextStyle(fontFamily: 'Segoe UI', fontSize:11,color:WindowsAppearance.foreground(Colors.white54)))])),
       DataCell(Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(StaffPayroll.displayCategory(person)),Text(OtherStaffDirectory.suggestedDesignation(person),style: TextStyle(fontFamily: 'Segoe UI', fontSize:11,color:WindowsAppearance.foreground(Colors.white54)))])),
-      DataCell(Tooltip(message:'Attendance deductions require administrator-confirmed unpaid dates and an approved rate.',child:Text(row?['attendanceSummary']?.toString()??'—'))),
+      DataCell(Tooltip(message:'Read-only verified attendance summary. Missing scans are not treated as absence.',child:Text(row?['attendanceSummary']?.toString()??'—'))),
       DataCell(Text(amount('basicPaise'))),DataCell(Text(amount('allowancePaise'))),DataCell(Text(amount('deductionPaise'))),DataCell(Text(row==null?'—':'₹${StaffPayroll.format(StaffPayroll.total(row))}')),
       DataCell(Chip(label:Text(row?['salaryLocked']==true?'$status • Locked':status),backgroundColor:color.withValues(alpha:.2))),
       DataCell(Row(children:[
