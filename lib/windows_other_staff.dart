@@ -394,10 +394,10 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
     final firstIncrement=TextEditingController(text:WindowsEmploymentSalaryProfile.parseDate(oldSalary?['firstIncrementDate'])==null
       ?WindowsEmploymentSalaryProfile.formatDate(defaultIncrement)
       :WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(oldSalary?['firstIncrementDate'])!));
-    var employmentType='Permanent';
-    try{employmentType=WindowsEmploymentSalaryProfile.normalizeEmploymentType(oldSalary?['employmentType']?.toString()??'Permanent');}catch(_){}
-    var incrementType='Percentage';
-    try{incrementType=WindowsEmploymentSalaryProfile.normalizeIncrementType(oldSalary?['incrementType']?.toString()??'Percentage');}catch(_){}
+    var employmentType='';
+    try{employmentType=WindowsEmploymentSalaryProfile.normalizeEmploymentType(oldSalary?['employmentType']?.toString()??'');}catch(_){}
+    var incrementType='';
+    try{incrementType=WindowsEmploymentSalaryProfile.normalizeIncrementType(oldSalary?['incrementType']?.toString()??'');}catch(_){}
     var role = existing?['role']?.toString() ?? category,
         active = existing?['active'] != false;
     if (!OtherStaffDirectory.roles.contains(role) &&
@@ -455,12 +455,13 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     ),
                     const SizedBox(height:10),
                     const Align(alignment:Alignment.centerLeft,child:Text('Employment & Salary Details *',style:TextStyle(fontWeight:FontWeight.bold))),
-                    DropdownButtonFormField<String>(value:employmentType,decoration:const InputDecoration(labelText:'Employment Type *'),
+                    DropdownButtonFormField<String>(value:employmentType.isEmpty?null:employmentType,
+                      decoration:const InputDecoration(labelText:'Employment Type *'),hint:const Text('Select employment type'),
                       items:const [DropdownMenuItem(value:'Permanent',child:Text('Permanent')),
                         DropdownMenuItem(value:'Contractual',child:Text('Contractual')),
                         DropdownMenuItem(value:'Guest',child:Text('Guest'))],
                       onChanged:saving?null:(v)=>setD(()=>employmentType=v??employmentType)),
-                    if(employmentType!='Permanent')WindowsDateOfBirthField(
+                    if(employmentType.isNotEmpty&&employmentType!='Permanent')WindowsDateOfBirthField(
                       controller:contractEnd,isBirthDate:false,enabled:!saving,
                       decoration:const InputDecoration(labelText:'Contract End Date *')),
                     TextField(controller:basic,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
@@ -472,12 +473,13 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                       Expanded(child:TextField(controller:recurringDeduction,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
                         decoration:const InputDecoration(labelText:'Monthly Deduction (₹)'))),
                     ]),
-                    DropdownButtonFormField<String>(value:incrementType,decoration:const InputDecoration(labelText:'Yearly Increment Policy *'),
+                    DropdownButtonFormField<String>(value:incrementType.isEmpty?null:incrementType,
+                      decoration:const InputDecoration(labelText:'Yearly Increment Policy *'),hint:const Text('Select increment policy'),
                       items:const [DropdownMenuItem(value:'Percentage',child:Text('Percentage')),
                         DropdownMenuItem(value:'Fixed Amount',child:Text('Fixed Amount')),
                         DropdownMenuItem(value:'No Increment',child:Text('No Increment'))],
                       onChanged:saving?null:(v)=>setD(()=>incrementType=v??incrementType)),
-                    if(incrementType!='No Increment')Row(children:[
+                    if(incrementType.isNotEmpty&&incrementType!='No Increment')Row(children:[
                       Expanded(child:TextField(controller:incrementValue,enabled:!saving,
                         keyboardType:const TextInputType.numberWithOptions(decimal:true),
                         decoration:InputDecoration(labelText:incrementType=='Percentage'?'Yearly Increment (%) *':'Yearly Increment Amount (₹) *'))),
