@@ -435,7 +435,7 @@ class StaffPayroll {
     await requireAdmin(profile,adminPassword);
     final batch=FirebaseFirestore.instance.batch();
     batch.requireUnchanged(ref,old);
-    batch.set(ref,{'staffId':staffId,'basicPaise':basic,'allowancePaise':allowance,'deductionPaise':deduction,'updatedAt':DateTime.now().millisecondsSinceEpoch});
+    batch.set(ref,{...?old,'staffId':staffId,'basicPaise':basic,'allowancePaise':allowance,'deductionPaise':deduction,'updatedAt':DateTime.now().millisecondsSinceEpoch});
     await batch.commit();
   });
   static bool _matchesEmployee(Map<String,dynamic> row,Map<String,dynamic> person) =>
@@ -549,11 +549,12 @@ class StaffPayroll {
       final leave=await approvedLeave(profile,employee['id'].toString(),month);
       if(leave.entries.any((e)=>e.value=='unpaid'&&e.key.compareTo(DateTime.now().toIso8601String().substring(0,10))<0))throw StateError('Review approved unpaid leave before saving salary.');
     }
-    final amount = net(basic: basic, allowance: allowance, bonus: bonus, overtime: overtime, deduction: deduction);
     final id = rowId(employee['id'].toString(), month);
     final ref = FirebaseFirestore.instance.collection('teacher_salary').doc(id);
     final before = (await ref.get()).data();
     final old = before ?? <String, dynamic>{};
+    final extraAllowance=(old['additionalAllowancePaise'] as num?)?.toInt()??0;
+    final amount = net(basic:basic,allowance:allowance+extraAllowance,bonus:bonus,overtime:overtime,deduction:deduction);
     _sameSchool(profile);
     if(before==null){
       final sameMonth=await FirebaseFirestore.instance.collection('teacher_salary').where('month',isEqualTo:month).get();
@@ -571,13 +572,21 @@ class StaffPayroll {
     final row = <String, dynamic>{...old, 'id': id, 'staffId': employee['id'],
       'teacherId': employee['teacherId'] ?? '', 'employeeId':employee['employeeId']??employee['teacherId']??'', 'name': employee['name'], 'role': employee['role'],
       'designation': employee['designation'], 'month': month, 'basicPaise': basic,
-      'allowancePaise': allowance, 'bonusPaise': bonus, 'overtimePaise': overtime,
-      'deductionPaise': deduction, 'netPaise': amount, 'amount': amount / 100,
+      'allowancePaise': allowance, 'bonusPaise': bonus,
+      if(bonus==0)'bonusItems':<Map<String,dynamic>>[]
+      else if(bonus!=((old['bonusPaise'] as num?)?.toInt()??0))'bonusItems':[{'name':'Bonus (salary editor)','amountPaise':bonus}],
+      'overtimePaise': overtime,
+      'deductionPaise': deduction, 'schoolAdjustmentPaise':0,
+      'netPaise': amount, 'amount': amount / 100,
       if(attendanceAdjustment!=null)'attendanceAdjustment':attendanceAdjustment,
-      if(attendanceAdjustment!=null)'attendanceSummary':'${(attendanceAdjustment['unpaidDates'] as List).length} approved unpaid days',
+      if(attendanceAdjustment!=null)'attendanceSummary':'${(attendanceAdjustment['unpaidDates'] as List).length} verified unpaid / absent days',
       'paidPaise': alreadyPaid, 'balancePaise': amount - alreadyPaid,
       'status': alreadyPaid == amount ? 'Paid' : alreadyPaid == 0 ? 'Pending' : 'Part paid',
       'updatedAt': DateTime.now().millisecondsSinceEpoch};
+    if(before!=null&&old['schoolAdjustmentPaise']!=null){
+      row.remove('approvedBasePaise');
+      row.remove('salaryApproval');
+    }
     final batch = FirebaseFirestore.instance.batch();
     batch.requireUnchanged(ref, before);
     batch.set(ref, row);
