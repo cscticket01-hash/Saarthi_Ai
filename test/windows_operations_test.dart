@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/windows_staff_payroll.dart';
+import '../lib/windows_employment_salary_profile.dart';
 import '../lib/windows_salary_payment_correction.dart';
 import '../lib/main_dashboard_screen_windows.dart' show TeachersDirectoryScreen, WindowsSectionLocks;
 import '../lib/windows_salary_history.dart';
@@ -607,6 +608,7 @@ void main() {
     final profile = db.activeProfileId;
     final teacherRecord = await teacher();
     await OtherStaffDirectory.save(profile, {
+      'salaryProfile': $profile,
       'id': 'staff:guard',
       'name': 'School Guard',
       'employeeId': 'G-1',
@@ -640,6 +642,7 @@ void main() {
     );
     await expectLater(
       OtherStaffDirectory.save(profile, {
+        'salaryProfile': $profile,
         'name': 'Duplicate',
         'employeeId': 'g-1',
         'role': 'Other staff',
@@ -649,6 +652,7 @@ void main() {
     );
     await expectLater(
       OtherStaffDirectory.save(profile, {
+        'salaryProfile': $profile,
         'name': 'Duplicate Teacher',
         'employeeId': 'T-11',
         'role': 'Other staff',
@@ -678,6 +682,7 @@ void main() {
     final profile = db.activeProfileId;
     await expectLater(
       OtherStaffDirectory.save(profile, {
+        'salaryProfile': $profile,
         'name': 'New Guard',
         'employeeId': 'G-2',
         'role': 'Other staff',
