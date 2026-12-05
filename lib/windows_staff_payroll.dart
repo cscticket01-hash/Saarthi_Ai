@@ -1065,7 +1065,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     final person=matches.single;
     final month=row['month']?.toString()??StaffPayroll.monthKey(_month);
     Map<String,dynamic>? structure;
-    Map<String,dynamic> attendance= row['attendanceSnapshot'] is Map
+    Map<String,dynamic>? attendance= row['attendanceSnapshot'] is Map
         ? Map<String,dynamic>.from(row['attendanceSnapshot'] as Map) : null;
     try{
       structure=await StaffPayroll.structure(_profile,staffId);
@@ -1100,7 +1100,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     final fixedBasic=(structure?['basicPaise'] as num?)?.toInt()
         ??(row['salaryProfileSnapshot'] is Map
           ?((row['salaryProfileSnapshot']['baseBasicPaise'] as num?)?.toInt()??basic):basic);
-    final calculatedBase=(basic-attendanceDeduction).clamp(0,basic);
+    final calculatedBase=(basic-attendanceDeduction).clamp(0,basic).toInt();
     final approvedBase=TextEditingController(text:StaffPayroll.format(
       (row['approvedBasePaise'] as num?)?.toInt()??calculatedBase));
     final amount=TextEditingController(text:StaffPayroll.format(StaffPayroll.total(row)-StaffPayroll.paid(row)));
