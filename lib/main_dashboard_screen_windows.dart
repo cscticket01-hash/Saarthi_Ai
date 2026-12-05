@@ -16714,6 +16714,7 @@ class _AddTeacherScreenState
                                 String>(
                           value:
                               _employmentType.isEmpty ? null : _employmentType,
+                          hint: const Text('Select employment type'),
                           dropdownColor:
                               WindowsAppearance.resolve(const Color(0xFF172229)),
                           style:
@@ -16864,6 +16865,7 @@ class _AddTeacherScreenState
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
                         value: _incrementType.isEmpty ? null : _incrementType, dropdownColor: WindowsAppearance.resolve(const Color(0xFF172229)),
+                        hint: const Text('Select increment policy'),
                         decoration: _field('Yearly Increment Policy *', Icons.trending_up),
                         items: const [
                           DropdownMenuItem(value: 'Percentage', child: Text('Percentage')),
