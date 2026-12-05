@@ -1616,7 +1616,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           DropdownButtonFormField<String>(value:incrementType.isEmpty?null:incrementType,
             decoration:const InputDecoration(labelText:'Yearly Increment Policy *'),hint:const Text('Select increment policy'),
             items:WindowsEmploymentSalaryProfile.incrementTypes.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),
-            onChanged:(v)=>setD(()=>incrementType=v??incrementType)),
+            onChanged:(v)=>setD((){incrementType=v??incrementType;incrementValue.text=incrementType=='Percentage'?'10':'';})),
           if(incrementType.isNotEmpty&&incrementType!='No Increment')...[
             TextField(controller:incrementValue,
               keyboardType:const TextInputType.numberWithOptions(decimal:true),
