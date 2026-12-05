@@ -58,6 +58,29 @@ void main() {
     await expectLater(pay(), throwsStateError);
     expect((await db.collection('teacher_salary').get()).docs, isEmpty);
   });
+  test('salary attendance evidence includes teacher, office staff and other staff roles', () async {
+    final origin=db.activeProfileId;
+    await db.collection('attendance_records').doc('salary-office-present').set({
+      'role':'office_staff','personId':'office-stable','date':'2026-11-03','checkIn':100,
+    });
+    await db.collection('attendance_records').doc('salary-office-absent').set({
+      'role':'office_staff','personId':'office-stable','date':'2026-11-04','verifiedAbsent':true,
+    });
+    await db.collection('attendance_records').doc('salary-other-present').set({
+      'role':'other_staff','personId':'other-stable','date':'2026-11-05','checkIn':200,
+    });
+    await db.collection('attendance_records').doc('salary-teacher-present').set({
+      'role':'teacher','personId':'teacher-stable','date':'2026-11-06','checkIn':300,
+    });
+    final office={'role':'Office staff','mobileStableId':'office-stable'};
+    final other={'role':'Other staff','mobileStableId':'other-stable'};
+    final teacher={'role':'Teacher','mobileStableId':'teacher-stable'};
+    expect(await StaffPayroll.verifiedAttendanceDays(origin,office,'2026-11'),{'2026-11-03'});
+    expect(await StaffPayroll.verifiedAbsentDays(origin,office,'2026-11'),{'2026-11-04'});
+    expect(await StaffPayroll.verifiedAttendanceDays(origin,other,'2026-11'),{'2026-11-05'});
+    expect(await StaffPayroll.verifiedAttendanceDays(origin,teacher,'2026-11'),{'2026-11-06'});
+    expect(await StaffPayroll.verifiedAttendanceDays(origin,office,'2026-10'),isEmpty);
+  });
   testWidgets('an analytics page retained after school switch hides the earlier school metrics', (tester) async {
     final screenKey = GlobalKey();
     await tester.pumpWidget(MaterialApp(home: AdminAnalyticsScreen(key: screenKey)));
