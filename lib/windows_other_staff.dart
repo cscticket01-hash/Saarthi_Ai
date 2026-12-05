@@ -357,7 +357,8 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
     final oldSalary=existing==null?null:(await FirebaseFirestore.instance.collection('school_settings')
         .doc(WindowsEmploymentSalaryProfile.structureId(existing['id'].toString())).get()).data();
     OtherStaffDirectory.requireSchool(profile);
-    final joinedDefault=WindowsEmploymentSalaryProfile.parseDate(existing?['joiningDate'])??DateTime.now();
+    final existingJoining=existing?['joiningDate']?.toString().trim()??'';
+    final joinedDefault=WindowsEmploymentSalaryProfile.parseDate(existingJoining)??DateTime.now();
     final defaultIncrement=DateTime(joinedDefault.year+1,joinedDefault.month,joinedDefault.day);
     final name = TextEditingController(
           text: existing?['name']?.toString() ?? '',
@@ -374,8 +375,8 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
           text: existing?['mobile']?.toString() ?? '',
         ),
         joining = TextEditingController(
-          text: existing?['joiningDate']?.toString().trim().isNotEmpty==true
-              ? WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(existing!['joiningDate'])??joinedDefault)
+          text: existingJoining.isNotEmpty
+              ? (WindowsEmploymentSalaryProfile.parseDate(existingJoining)==null ? existingJoining : WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(existingJoining)!))
               : WindowsEmploymentSalaryProfile.formatDate(joinedDefault),
         );
     final birth = TextEditingController(text: existing?['dateOfBirth']?.toString() ?? '');
@@ -393,10 +394,10 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
     final firstIncrement=TextEditingController(text:WindowsEmploymentSalaryProfile.parseDate(oldSalary?['firstIncrementDate'])==null
       ?WindowsEmploymentSalaryProfile.formatDate(defaultIncrement)
       :WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(oldSalary?['firstIncrementDate'])!));
-    var employmentType=oldSalary?['employmentType']?.toString()??'Permanent';
-    if(!WindowsEmploymentSalaryProfile.employmentTypes.contains(employmentType))employmentType='Permanent';
-    var incrementType=oldSalary?['incrementType']?.toString()??'Percentage';
-    if(!WindowsEmploymentSalaryProfile.incrementTypes.contains(incrementType))incrementType='Percentage';
+    var employmentType='Permanent';
+    try{employmentType=WindowsEmploymentSalaryProfile.normalizeEmploymentType(oldSalary?['employmentType']?.toString()??'Permanent');}catch(_){}
+    var incrementType='Percentage';
+    try{incrementType=WindowsEmploymentSalaryProfile.normalizeIncrementType(oldSalary?['incrementType']?.toString()??'Percentage');}catch(_){}
     var role = existing?['role']?.toString() ?? category,
         active = existing?['active'] != false;
     if (!OtherStaffDirectory.roles.contains(role) &&
