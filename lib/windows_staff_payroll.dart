@@ -3,6 +3,7 @@ import 'windows_employment_salary_profile.dart';
 import 'main_dashboard_screen_windows.dart' show WindowsSectionLocks;
 import 'windows_appearance.dart';
 import 'windows_other_staff.dart';
+import 'windows_person_fields.dart';
 import 'windows_school_identity.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -1558,22 +1559,72 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
   }
   Future<void> _editStructure(Map<String,dynamic> person) async {
     try{
-      final password=await _adminAuthorization('Salary Structure');
+      final password=await _adminAuthorization('Employment & Salary Structure');
       if(password==null||!mounted)return;
       final staffId=person['id'].toString();
       final old=await StaffPayroll.structure(_profile,staffId);
       if(!mounted)return;
-      const keys=['basicPaise','allowancePaise','deductionPaise'],labels=['Recurring basic salary','Recurring allowance','Recurring deduction'];
-      final c=[for(final key in keys)TextEditingController(text:StaffPayroll.format((old?[key] as num?)?.toInt()??0))];
+      final joiningDate=WindowsEmploymentSalaryProfile.parseDate(old?['joiningDate']??person['joiningDate']);
+      final joining=TextEditingController(text:joiningDate==null?'':WindowsEmploymentSalaryProfile.formatDate(joiningDate));
+      final contractEndDate=WindowsEmploymentSalaryProfile.parseDate(old?['contractEndDate']??person['contractEndDate']);
+      final contractEnd=TextEditingController(text:contractEndDate==null?'':WindowsEmploymentSalaryProfile.formatDate(contractEndDate));
+      var employmentType='';
+      try{employmentType=WindowsEmploymentSalaryProfile.normalizeEmploymentType(old?['employmentType']?.toString()??person['employmentType']?.toString()??'');}catch(_){}
+      var incrementType='';
+      try{incrementType=WindowsEmploymentSalaryProfile.normalizeIncrementType(old?['incrementType']?.toString()??'');}catch(_){}
+      final incrementValue=TextEditingController(text:incrementType=='Percentage'
+        ?(((old?['incrementPercentBps'] as num?)?.toInt()??0)/100).toStringAsFixed(2)
+        :incrementType=='Fixed Amount'
+          ?WindowsEmploymentSalaryProfile.formatPaise((old?['incrementAmountPaise'] as num?)?.toInt()??0):'');
+      final firstDate=WindowsEmploymentSalaryProfile.parseDate(old?['firstIncrementDate']) ??
+          (joiningDate==null?null:DateTime(joiningDate.year+1,joiningDate.month,joiningDate.day));
+      final firstIncrement=TextEditingController(text:firstDate==null?'':WindowsEmploymentSalaryProfile.formatDate(firstDate));
+      final c=[
+        TextEditingController(text:StaffPayroll.format((old?['basicPaise'] as num?)?.toInt()??0)),
+        TextEditingController(text:StaffPayroll.format((old?['allowancePaise'] as num?)?.toInt()??0)),
+        TextEditingController(text:StaffPayroll.format((old?['deductionPaise'] as num?)?.toInt()??0)),
+      ];
       try{
-        await _editor('Salary Structure • ${person['name']}',(setD)=>[
-          for(int i=0;i<c.length;i++)TextField(controller:c[i],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:labels[i],prefixText:'₹ ')),
-          const Text('This template is used only for new salary months. Existing payroll and payment history are not changed. Bonus and overtime remain monthly inputs.'),
+        await _editor('Employment & Salary Structure • ${person['name']}',(setD)=>[
+          DropdownButtonFormField<String>(value:employmentType.isEmpty?null:employmentType,
+            decoration:const InputDecoration(labelText:'Employment Type *'),hint:const Text('Select employment type'),
+            items:WindowsEmploymentSalaryProfile.employmentTypes.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),
+            onChanged:(v)=>setD(()=>employmentType=v??employmentType)),
+          WindowsDateOfBirthField(controller:joining,isBirthDate:false,
+            decoration:const InputDecoration(labelText:'Joining Date *')),
+          if(employmentType.isNotEmpty&&employmentType!='Permanent')
+            WindowsDateOfBirthField(controller:contractEnd,isBirthDate:false,
+              decoration:const InputDecoration(labelText:'Contract End Date *')),
+          for(int i=0;i<c.length;i++)TextField(controller:c[i],
+            keyboardType:const TextInputType.numberWithOptions(decimal:true),
+            decoration:InputDecoration(labelText:['Fixed Monthly Salary (₹) *','Monthly Allowance (₹)','Monthly Deduction (₹)'][i],prefixText:'₹ ')),
+          DropdownButtonFormField<String>(value:incrementType.isEmpty?null:incrementType,
+            decoration:const InputDecoration(labelText:'Yearly Increment Policy *'),hint:const Text('Select increment policy'),
+            items:WindowsEmploymentSalaryProfile.incrementTypes.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),
+            onChanged:(v)=>setD(()=>incrementType=v??incrementType)),
+          if(incrementType.isNotEmpty&&incrementType!='No Increment')...[
+            TextField(controller:incrementValue,
+              keyboardType:const TextInputType.numberWithOptions(decimal:true),
+              decoration:InputDecoration(labelText:incrementType=='Percentage'?'Yearly Increment (%) *':'Yearly Increment Amount (₹) *')),
+            WindowsDateOfBirthField(controller:firstIncrement,isBirthDate:false,
+              decoration:const InputDecoration(labelText:'First Increment Date *')),
+          ],
+          const Text('Employment and increment changes apply to future payroll months only. Existing salary rows and payment history are preserved.'),
         ],()async{
-          await StaffPayroll.saveStructure(_profile,staffId,basic:StaffPayroll.money(c[0].text),allowance:StaffPayroll.money(c[1].text),deduction:StaffPayroll.money(c[2].text),adminPassword:password);
+          final profile=WindowsEmploymentSalaryProfile.build(
+            staffId:staffId,employmentType:employmentType,joiningDate:joining.text,
+            contractEndDate:contractEnd.text,basicPaise:StaffPayroll.money(c[0].text),
+            allowancePaise:StaffPayroll.money(c[1].text),deductionPaise:StaffPayroll.money(c[2].text),
+            incrementType:incrementType,incrementValue:incrementValue.text,
+            firstIncrementDate:firstIncrement.text,
+          );
+          await StaffPayroll.saveStructure(_profile,staffId,basic:StaffPayroll.money(c[0].text),
+            allowance:StaffPayroll.money(c[1].text),deduction:StaffPayroll.money(c[2].text),
+            employmentProfile:profile,adminPassword:password);
         });
       }finally{
         await Future<void>.delayed(const Duration(milliseconds:250));
+        joining.dispose();contractEnd.dispose();incrementValue.dispose();firstIncrement.dispose();
         for(final controller in c)controller.dispose();
       }
     }catch(e){if(mounted)setState(()=>_error='$e');}
