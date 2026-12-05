@@ -454,6 +454,33 @@ class SchoolSession {
         .toList();
   }
 
+  Future<Map<String, dynamic>> attendanceSummary() async {
+    final current = link, generation = _generation;
+    final result = await schoolCall('mobile_attendance_summary', {});
+    if (generation != _generation || !identical(current, link))
+      throw SchoolAccessDenied('School session changed.');
+    if (result['attendanceSummaryVersion'] != 1 ||
+        result['asOf'] is! String ||
+        !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(result['asOf'] as String) ||
+        result['summary'] is! Map) {
+      throw StateError('Invalid attendance summary; previously loaded records are retained.');
+    }
+    final summary = Map<String, dynamic>.from(result['summary'] as Map);
+    int count(String key) {
+      final value = summary[key];
+      if (value is! num || !value.isFinite || value < 0 || value != value.round())
+        throw StateError('Invalid attendance summary count.');
+      return value.toInt();
+    }
+    final present = count('present'), absent = count('absent'), leave = count('leave');
+    if (count('total') != present + absent + leave)
+      throw StateError('Attendance summary total does not match its verified counts.');
+    return {
+      'asOf': result['asOf'],
+      'summary': {'present': present, 'absent': absent, 'leave': leave, 'total': present + absent + leave},
+    };
+  }
+
   Future<List<Map<String, dynamic>>> attendanceHistory(String month) {
     if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(month))
       throw StateError('Select a month.');
@@ -1748,7 +1775,7 @@ class SchoolSession {
         'payments',
         'feeStructures',
       },
-      if (link?.role == 'teacher') 'salary',
+      if (link?.role == 'teacher' || link?.role == 'office_staff' || link?.role == 'other_staff') 'salary',
     };
     final groupCheckpoints = <String, Map<String, String>>{};
     for (final entry in dashboard.entries) {

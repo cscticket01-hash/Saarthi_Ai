@@ -12,7 +12,7 @@ function fixture(){
  write('school_calendar','2026-10-19',{isOpen:true});
  write('students_directory','pupil',{name:'Pupil',class:'1',rollNo:'1',dob:'2015-01-01',mobileLinkToken:'x'.repeat(48)});
  write('teachers_directory','teacher',{name:'Teacher',mobileLinkToken:'t'.repeat(48)});
- function login(role,id,token){return mobile({action:'mobile_login',projectId:A,role,personId:id,linkToken:token,studentClass:'1',rollNo:'1',dob:'2015-01-01'}).sessionToken;}
+ function login(role,id,token){return mobile({action:'mobile_login',projectId:A,role,personId:id,linkToken:token,dob:'2015-01-01'}).sessionToken;}
  const sessionToken=login('student','pupil','x'.repeat(48));assert.ok(sessionToken);
  const request={action:'mobile_mark_attendance',sessionToken,role:'student',personId:'pupil',linkToken:'x'.repeat(48),latitude:24,longitude:92,accuracy:3,mode:'entry',submittedAt:clock};
  const teacherRequest=()=>({...request,sessionToken:login('teacher','teacher','t'.repeat(48)),role:'teacher',personId:'teacher',linkToken:'t'.repeat(48)});
@@ -135,7 +135,7 @@ test('Office Staff and Other Staff authenticate from active payroll rows and use
  assert.equal(Object.values(rows).filter(row=>row.role==='other_staff').length,1);
 });
 
-test('student self capture denied; a normal teacher gets no class roster until assigned',()=>{
+test('student login accepts QR plus DOB without class or roll and rejects a wrong DOB',()=>{\n const f=fixture();\n const valid=f.mobile({action:'mobile_login',projectId:A,role:'student',personId:'pupil',linkToken:'x'.repeat(48),dob:'2015-01-01'});\n assert.equal(valid.success,true,JSON.stringify(valid));\n const invalid=f.mobile({action:'mobile_login',projectId:A,role:'student',personId:'pupil',linkToken:'x'.repeat(48),dob:'2015-01-02'});\n assert.equal(invalid.success,false);\n});\n\ntest('student self capture denied; a normal teacher gets no class roster until assigned',()=>{
  const f=fixture();
  assert.equal(f.mobile(f.request).success,false);
  const teacher=f.teacherRequest();
@@ -171,5 +171,5 @@ test('proxy assignment overrides permanent teacher for the current IST date only
  const rows=f.call({action:'managed_records',collection:'attendance_records',operation:'read'}).records;
  const students=Object.values(rows).filter(r=>r.role==='student');
  assert.equal(students.length,1);assert.equal(students[0].attendanceStatus,'present');assert.equal(students[0].checkIn,undefined);
- assert.equal(students[0].markedByKind,'proxy');
+ assert.equal(students[0].markedByKind,'proxy');\n const summary=f.mobile({action:'mobile_attendance_summary',sessionToken:f.request.sessionToken});\n assert.equal(summary.attendanceSummaryVersion,1);\n assert.deepEqual(summary.summary,{present:1,absent:0,leave:0,total:1});
 });

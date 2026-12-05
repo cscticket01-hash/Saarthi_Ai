@@ -67,9 +67,8 @@ function VS_mobileAction(b){
   const expected=VS_project();if(b.projectId!==expected)throw new Error('The QR Firebase project and this school backend do not match');
   const verified=VS_person(b);const p=verified.person;
   if(verified.role==='student'){
-   const selected=String(b.studentClass||'').replace(/[^0-9]/g,'');const assigned=String(p.class||'').replace(/[^0-9]/g,'');
-   const roll=String(b.rollNo||'').replace(/^0+/,'');const savedRoll=String(p.rollNo||'').replace(/^0+/,'');
-   if(!selected||selected!==assigned||!roll||roll!==savedRoll||!VS_dob(b.dob)||!VS_dob(p.dob||p.dateOfBirth)||VS_dob(b.dob)!==VS_dob(p.dob||p.dateOfBirth))throw new Error('Class, roll number or date of birth is incorrect');
+   const enteredDob=VS_dob(b.dob),savedDob=VS_dob(p.dob||p.dateOfBirth);
+   if(!enteredDob||!savedDob||enteredDob!==savedDob)throw new Error('Date of birth is incorrect');
   }
   VS_requireLicense();
   const token=VS_secret();const expires=Date.now()+30*86400000;const stable=p.mobileStableId||p.id;
@@ -97,12 +96,35 @@ function VS_mobileAction(b){
    result.reportCards=VS_own('exam_results',session);
    result.fees=VS_own('fee_ledger',session);
    result.payments=VS_own('fee_payments',session);
-  }else{result.salary=VS_query('teacher_salary','teacherId',session.person.teacherId||session.person.id);}
+  }else if(session.role==='teacher'){
+   result.salary=VS_query('teacher_salary','teacherId',session.person.teacherId||session.person.id);
+  }else{
+   result.salary=VS_query('teacher_salary','staffId',session.person.id).filter(row=>row.staffId===session.person.id);
+  }
   return result;
+ }
+ if(action==='mobile_attendance_summary'){
+  const today=VS_day(),rows=VS_query('attendance_records','personId',session.personId).filter(row=>row.role===session.role);
+  const byDay=Object.create(null);
+  rows.forEach(row=>{
+   const day=String(row.date||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day>today)return;
+   let status=String(row.attendanceStatus||row.status||'').toLowerCase();
+   if(!['present','absent','leave'].includes(status)){
+    if(row.verifiedAbsent===true)status='absent';
+    else if(Number.isFinite(Number(row.checkIn))&&Number(row.checkIn)>0)status='present';
+    else return;
+   }
+   const at=Number(row.updatedAt||row.markedAt||0);
+   if(!byDay[day]||at>=byDay[day].at)byDay[day]={status,at};
+  });
+  const summary={present:0,absent:0,leave:0,total:0};
+  Object.values(byDay).forEach(row=>summary[row.status]++);
+  summary.total=summary.present+summary.absent+summary.leave;
+  return {attendanceSummaryVersion:1,asOf:today,summary:summary};
  }
  if(action==='mobile_attendance_list'){
   const month=String(b.month||'');if(!/^\d{4}-\d{2}$/.test(month))throw new Error('Select a month');
-  return {attendance:VS_query('attendance_records','personId',session.personId).filter(d=>String(d.date||'').startsWith(month)),calendar:VS_query('school_calendar').filter(d=>d.id.startsWith(month)),calendarSettings:VS_get('school_settings','calendar')||{closedWeekdays:[0]}};
+  return {attendance:VS_query('attendance_records','personId',session.personId).filter(d=>d.role===session.role&&String(d.date||'').startsWith(month)),calendar:VS_query('school_calendar').filter(d=>d.id.startsWith(month)),calendarSettings:VS_get('school_settings','calendar')||{closedWeekdays:[0]}};
  }
  if(action==='mobile_mark_attendance'){
   if(session.role==='student')throw new Error('Student self-attendance is disabled');
