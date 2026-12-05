@@ -41,6 +41,12 @@ void main() {
     await WindowsRuntimeFlags.setLocalStorageEnabled(false);
     await db.switchProfile('payroll-${DateTime.now().microsecondsSinceEpoch}');
   });
+  test('attendance reports default to the last completed month and year', () {
+    final now=DateTime(2026,12,5,7,19);
+    expect(attendanceReportDay(attendanceReportDefaultDate('day',now)),'2026-12-05');
+    expect(attendanceReportDay(attendanceReportDefaultDate('month',now)),'2026-11-30');
+    expect(attendanceReportDay(attendanceReportDefaultDate('year',now)),'2025-12-31');
+  });
   testWidgets('embedded Teachers Directory keeps only the outer header Back', (tester) async {
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => Scaffold(body:
       TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) =>
