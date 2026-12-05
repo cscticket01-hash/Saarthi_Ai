@@ -480,7 +480,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                       items:const [DropdownMenuItem(value:'Percentage',child:Text('Percentage')),
                         DropdownMenuItem(value:'Fixed Amount',child:Text('Fixed Amount')),
                         DropdownMenuItem(value:'No Increment',child:Text('No Increment'))],
-                      onChanged:saving?null:(v)=>setD(()=>incrementType=v??incrementType)),
+                      onChanged:saving?null:(v)=>setD((){incrementType=v??incrementType;incrementValue.text=incrementType=='Percentage'?'10':'';})),
                     if(incrementType.isNotEmpty&&incrementType!='No Increment')Row(children:[
                       Expanded(child:TextField(controller:incrementValue,enabled:!saving,
                         keyboardType:const TextInputType.numberWithOptions(decimal:true),
