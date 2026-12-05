@@ -606,9 +606,10 @@ void main() {
   });
   test('other staff directory feeds payroll without changing teachers or mixing schools', () async {
     final profile = db.activeProfileId;
+    final salaryProfile=WindowsEmploymentSalaryProfile.build(staffId:'pending-staff',employmentType:'Permanent',joiningDate:'01/01/2026',contractEndDate:'',basicPaise:150000,incrementType:'No Increment');
     final teacherRecord = await teacher();
     await OtherStaffDirectory.save(profile, {
-      'salaryProfile': $profile,
+      'salaryProfile': salaryProfile,
       'id': 'staff:guard',
       'name': 'School Guard',
       'employeeId': 'G-1',
@@ -646,7 +647,7 @@ void main() {
     );
     await expectLater(
       OtherStaffDirectory.save(profile, {
-        'salaryProfile': $profile,
+        'salaryProfile': salaryProfile,
         'name': 'Duplicate',
         'employeeId': 'g-1',
         'role': 'Other staff',
@@ -656,7 +657,7 @@ void main() {
     );
     await expectLater(
       OtherStaffDirectory.save(profile, {
-        'salaryProfile': $profile,
+        'salaryProfile': salaryProfile,
         'name': 'Duplicate Teacher',
         'employeeId': 'T-11',
         'role': 'Other staff',
@@ -684,9 +685,10 @@ void main() {
   });
   test('other staff requires manual designation and preserves legacy staff until edited', () async {
     final profile = db.activeProfileId;
+    final salaryProfile=WindowsEmploymentSalaryProfile.build(staffId:'pending-staff',employmentType:'Permanent',joiningDate:'01/01/2026',contractEndDate:'',basicPaise:150000,incrementType:'No Increment');
     await expectLater(
       OtherStaffDirectory.save(profile, {
-        'salaryProfile': $profile,
+        'salaryProfile': salaryProfile,
         'name': 'New Guard',
         'employeeId': 'G-2',
         'role': 'Other staff',
