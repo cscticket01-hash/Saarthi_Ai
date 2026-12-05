@@ -564,7 +564,7 @@ class StaffPayroll {
          'ratePaise':rate,'amountPaise':attendance,
          'reason':'Verified absent attendance and approved unpaid leave; school working days',
        },
-       if(deductionDays.isNotEmpty)'attendanceSummary':'${presentDays.length}/${working.length} present • ${absent.length+unpaidLeave.length} verified unpaid',
+       'attendanceSummary':'${presentDays.length}/${working.length} present • ${absent.length+unpaidLeave.length} verified unpaid • ${unmarked.length} not marked',
        'amount':amount/100,'paidPaise':0,'balancePaise':amount,
        'status':amount==0?'Paid':'Pending','updatedAt':now.millisecondsSinceEpoch});
       created++;
@@ -1651,7 +1651,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     if(password==null||!mounted)return;
     final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:Text('Generate salary • $month'),
-      content:const Text('Create unpaid salary rows using saved salary structures and approved elapsed unpaid leave. Existing rows are skipped. No payment is recorded. Staff without a structure are skipped.'),
+      content:const Text('Create unpaid salary rows using saved salary structures, verified absence and approved elapsed unpaid leave. Missing scans are not deducted. Existing rows are skipped. No payment is recorded. Staff without a structure are skipped.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Generate'))]));
     if(confirmed!=true||!mounted)return;
     setState(()=>_working=true);
@@ -1872,7 +1872,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     return DataRow(selected:_selected.contains(person['id']),onSelectChanged:(value)=>setState((){if(value==true)_selected.add(person['id'].toString());else _selected.remove(person['id']);}),cells:[
       DataCell(Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(person['name'].toString(),style:TextStyle(fontFamily: 'Segoe UI', fontWeight:FontWeight.bold)),Text((person['employeeId']??person['teacherId']??person['id']).toString(),style: TextStyle(fontFamily: 'Segoe UI', fontSize:11,color:WindowsAppearance.foreground(Colors.white54)))])),
       DataCell(Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(StaffPayroll.displayCategory(person)),Text(OtherStaffDirectory.suggestedDesignation(person),style: TextStyle(fontFamily: 'Segoe UI', fontSize:11,color:WindowsAppearance.foreground(Colors.white54)))])),
-      DataCell(Tooltip(message:'Attendance deductions require administrator-confirmed unpaid dates and an approved rate.',child:Text(row?['attendanceSummary']?.toString()??'—'))),
+      DataCell(Tooltip(message:'Read-only verified attendance summary. Missing scans are not treated as absence.',child:Text(row?['attendanceSummary']?.toString()??'—'))),
       DataCell(Text(amount('basicPaise'))),DataCell(Text(amount('allowancePaise'))),DataCell(Text(amount('deductionPaise'))),DataCell(Text(row==null?'—':'₹${StaffPayroll.format(StaffPayroll.total(row))}')),
       DataCell(Chip(label:Text(row?['salaryLocked']==true?'$status • Locked':status),backgroundColor:color.withValues(alpha:.2))),
       DataCell(Row(children:[
