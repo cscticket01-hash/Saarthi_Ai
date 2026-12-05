@@ -1809,6 +1809,24 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           if(!_local) Padding(padding:EdgeInsets.all(12),child:Text('Salary changes require durable school storage. The app will enable protected storage for this school before saving; if that fails no payment is recorded.')),
            Text('Records belong to the active school. Teacher salary appears in the teacher app after school sync.',style:TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Colors.white54),fontSize:12)),
           if(_error!=null) Padding(padding:const EdgeInsets.all(12),child:Text(_error!,style:TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent)))),
+          if(_contractAlerts.isNotEmpty) Card(
+            child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Row(children:[const Icon(Icons.event_busy_outlined,color:Colors.orange),const SizedBox(width:8),
+                const Text('Contract expiry reminders',style:TextStyle(fontWeight:FontWeight.bold)),
+                const Spacer(),Text('${_contractAlerts.length} due / expired')]),
+              for(final alert in _contractAlerts)
+                ListTile(dense:true,contentPadding:EdgeInsets.zero,
+                  title:Text('${alert['person']['name']} • ${alert['employmentType']}'),
+                  subtitle:Text((alert['daysLeft'] as int)<0
+                    ?'Contract expired ${-(alert['daysLeft'] as int)} days ago • ${WindowsEmploymentSalaryProfile.formatDate(alert['endDate'] as DateTime)}'
+                    :(alert['daysLeft'] as int)==0
+                      ?'Contract expires today'
+                      :'Contract expires in ${alert['daysLeft']} days • ${WindowsEmploymentSalaryProfile.formatDate(alert['endDate'] as DateTime)}'),
+                  trailing:TextButton(onPressed:_working?null:()=>_editStructure(Map<String,dynamic>.from(alert['person'] as Map)),
+                    child:const Text('Renew / Review')),
+                ),
+            ])),
+          ),
           SizedBox(height:16),
           Wrap(spacing:10,runSpacing:10,children:[
             for(final role in ['All staff','Teacher',...OtherStaffDirectory.roles])
