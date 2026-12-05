@@ -723,14 +723,32 @@ void main() {
     expect(payrollPerson['employeeId'], 'G-OLD');
     expect((await OtherStaffDirectory.load(profile)).single, legacy);
 
+    // The UI requires an employment/salary profile when a legacy employee
+    // is first edited. Keep the original staff identity and attach the new
+    // salary structure to that same identity.
+    final legacySalaryProfile = WindowsEmploymentSalaryProfile.build(
+      staffId: legacy['id'].toString(),
+      employmentType: 'Permanent',
+      joiningDate: '01/01/2026',
+      contractEndDate: '',
+      basicPaise: 150000,
+      incrementType: 'No Increment',
+    );
     await OtherStaffDirectory.save(profile, {
       ...legacy,
+      'salaryProfile': legacySalaryProfile,
       'designation': OtherStaffDirectory.suggestedDesignation(legacy),
     });
     final edited = (await OtherStaffDirectory.load(profile)).single;
     expect(edited['id'], 'staff:legacy-guard');
     expect(edited['role'], 'Guard');
     expect(edited['designation'], 'Guard');
+    final savedSalary = await db
+        .collection('school_settings')
+        .doc(WindowsEmploymentSalaryProfile.structureId('staff:legacy-guard'))
+        .get();
+    expect(savedSalary.data()?['staffId'], 'staff:legacy-guard');
+    expect(savedSalary.data()?['basicPaise'], 150000);
   });
   test('promotion rejects invented final flags, unsaved results and mismatched results', () async {
     final exam = {'examId': 'final-check', 'isFinal': true};
