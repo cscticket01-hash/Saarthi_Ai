@@ -1032,16 +1032,16 @@ void main() {
     expect(target, findsOneWidget, reason: 'Attendance UI did not reach the expected state');
   }
 
-  Future<void> openClassWiseAttendance(WidgetTester tester) async {
+  Future<void> openAttendanceReports(WidgetTester tester) async {
     await tester.tap(find.byTooltip('Attendance options'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Attendance register / calendar'),findsNothing);
     expect(tester.getTopLeft(find.text('Attendance schedule')).dy,
-      lessThan(tester.getTopLeft(find.text('Class-wise Attendance')).dy));
-    expect(tester.getTopLeft(find.text('Class-wise Attendance')).dy,
+      lessThan(tester.getTopLeft(find.text('Attendance Reports')).dy));
+    expect(tester.getTopLeft(find.text('Attendance Reports')).dy,
       lessThan(tester.getTopLeft(find.text('A4 Print • student register')).dy));
-    await tester.tap(find.text('Class-wise Attendance'));
+    await tester.tap(find.text('Attendance Reports'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Live Attendance'),findsNothing);
@@ -1061,13 +1061,13 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
       await pumpAttendanceUntil(tester, find.text('School closed'));
       expect(find.text('School closed'), findsOneWidget);
-      expect(find.text('Class-wise Attendance'),findsNothing);
+      expect(find.text('Attendance Reports'),findsNothing);
       final totalCard=find.text('All Students');
       expect(find.ancestor(of:totalCard,matching:find.byType(InkWell)),findsNothing);
       await tester.tap(totalCard,warnIfMissed:false);
       await tester.pump();
       expect(find.text('Live Attendance'),findsOneWidget);
-      expect(find.text('Class-wise Attendance'),findsNothing);
+      expect(find.text('Attendance Reports'),findsNothing);
       await tester.runAsync(() => db.collection('attendance_records').doc('mobile-fixture').set({
         'role': 'student', 'date': day, 'personId': 'fixture-1', 'name': 'Mobile Fixture',
         'studentClass': 'VI', 'rollNo': '1', 'checkIn': 1, 'source': 'ANDROID_QR',
@@ -1118,7 +1118,19 @@ void main() {
       await tester.pump();
       expect(eventName('Mobile Fixture'),findsOneWidget);
       // The separate class page retains detailed records and protected actions.
-      await openClassWiseAttendance(tester);
+      await openAttendanceReports(tester);
+      await tester.tap(find.widgetWithText(ListTile,'Staff'));
+      await tester.pump();
+      await pumpAttendanceUntil(tester,find.text('Other Staff Fixture'));
+      expect(find.text('Staff Fixture'),findsOneWidget);
+      expect(find.text('Other Staff Fixture'),findsOneWidget);
+      expect(find.text('Teacher Fixture'),findsNothing);
+      await tester.tap(find.widgetWithText(ListTile,'All'));
+      await tester.pump();
+      await pumpAttendanceUntil(tester,find.text('Teacher Fixture'));
+      expect(find.text('Mobile Fixture'),findsOneWidget);
+      await tester.tap(find.widgetWithText(ListTile,'Students'));
+      await tester.pump();
       final classTile=find.widgetWithText(ListTile,'Class 6');
       await pumpAttendanceUntil(tester,classTile);
       await tester.tap(classTile);
@@ -1222,7 +1234,7 @@ void main() {
     try {
       await tester.pumpWidget(const MaterialApp(home: SchoolAttendanceOverview()));
       await pumpAttendanceUntil(tester, find.text('Attendance Student One'));
-      expect(find.text('Class-wise Attendance'),findsNothing);
+      expect(find.text('Attendance Reports'),findsNothing);
       expect(find.text('Live Attendance'),findsOneWidget);
       expect(find.text('Class mark'),findsOneWidget);
       expect(find.text('IN'),findsNothing); // A class mark must not manufacture a scan.
@@ -1231,12 +1243,14 @@ void main() {
       await tester.tap(find.text('Present').first);
       await tester.pump();
       await pumpAttendanceUntil(tester,find.text('Attendance Student One'));
-      expect(find.text('Class-wise Attendance'),findsOneWidget);
+      expect(find.text('Attendance Reports'),findsOneWidget);
       expect(find.text('Attendance Student Two'),findsNothing);
       await tester.tap(find.byType(BackButton));
       await tester.pump();
       await pumpAttendanceUntil(tester,find.text('Attendance Student One'));
-      await openClassWiseAttendance(tester);
+      await openAttendanceReports(tester);
+      await tester.tap(find.widgetWithText(ListTile,'Students'));
+      await tester.pump();
       final classTile=find.widgetWithText(ListTile,'Class 8');
       await pumpAttendanceUntil(tester,classTile);
       await tester.tap(classTile);
