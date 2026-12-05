@@ -962,7 +962,7 @@ class StaffSalaryScreen extends StatefulWidget {
 class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
   late final String _profile;
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
-  List<Map<String, dynamic>> _staff = [], _rows = [];
+  List<Map<String, dynamic>> _staff = [], _rows = [], _contractAlerts = [];
   bool _loading = true, _local = true, _monthClosed=false;
   String _search = '', _role = 'All staff';
   String? _error;
@@ -995,6 +995,21 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       if(!mounted||generation!=_loadGeneration)return;
       StaffPayroll._sameSchool(_profile);
       final people = await StaffPayroll.staff(_profile);
+      final structures=await Future.wait(people.map((person)=>StaffPayroll.structure(_profile,person['id'].toString())));
+      final today=DateTime.now();
+      final todayDate=DateTime(today.year,today.month,today.day);
+      final alerts=<Map<String,dynamic>>[];
+      for(var i=0;i<people.length;i++){
+        final profile=structures[i];
+        if(profile==null)continue;
+        final type=profile['employmentType']?.toString()??'';
+        if(type!='Contractual'&&type!='Guest')continue;
+        final end=WindowsEmploymentSalaryProfile.parseDate(profile['contractEndDate']);
+        if(end==null)continue;
+        final days=end.difference(todayDate).inDays;
+        if(days<=30)alerts.add({'person':people[i],'daysLeft':days,'endDate':end,'employmentType':type});
+      }
+      alerts.sort((a,b)=>(a['daysLeft'] as int).compareTo(b['daysLeft'] as int));
       final query = FirebaseFirestore.instance.collection('teacher_salary').where('month',isEqualTo:month);
       final salary = await query.get();
       final branding=(await FirebaseFirestore.instance.collection('school_config').doc('school_profile_cache').get()).data();
@@ -1003,7 +1018,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       StaffPayroll._sameSchool(_profile);
       if (mounted && generation == _loadGeneration) setState(() {
         _schoolName=branding?['schoolName']?.toString()??'';
-        _staff = people; _rows = salary.docs.map((d) => {...d.data(), 'id': d.id}).toList(); _local = local; _monthClosed=closed;
+        _staff = people; _rows = salary.docs.map((d) => {...d.data(), 'id': d.id}).toList(); _contractAlerts=alerts; _local = local; _monthClosed=closed;
       });
       if(mounted&&generation==_loadGeneration){
         _monthSubscription=FirebaseFirestore.instance.collection('school_settings').doc(StaffPayroll.monthControlId(month)).snapshots().listen((snapshot){
