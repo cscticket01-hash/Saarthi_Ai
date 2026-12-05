@@ -134,14 +134,15 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       final next = period == 'year' ? DateTime(day.year+1)
           : period == 'month' ? DateTime(day.year,day.month+1)
           : DateTime(day.year,day.month,day.day+1);
-      final records = await db.readAttendanceRange(role,schoolDateKey(first),schoolDateKey(next));
+      final selectedRoles = role == 'all' ? _liveRoles
+          : role == 'staff' ? const ['office_staff','other_staff'] : [role];
+      final groups = await Future.wait(selectedRoles.map((selectedRole) =>
+        db.readAttendanceRange(selectedRole,schoolDateKey(first),schoolDateKey(next))));
+      final records = groups.expand((rows)=>rows).toList();
       if (!current()) return;
-      final calendar = await FirebaseFirestore.instance
-          .collection('school_calendar')
-          .doc(schoolDateKey(day))
-          .get();
+      final calendar = await db.collection('school_calendar').doc(schoolDateKey(day)).get();
       if (!current()) return;
-      final config = await FirebaseFirestore.instance.collection('school_settings').doc('calendar').get();
+      final config = await db.collection('school_settings').doc('calendar').get();
       final closed = config.data()?['closedWeekdays'] ?? [0];
       if (closed is! List || closed.any((v) => v is! int || v < 0 || v > 6)) {
         throw StateError('School calendar settings require review.');
@@ -152,129 +153,122 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       var studentLeaveReady = false;
       final studentLeaveRequests = <Map<String,dynamic>>[];
       final todayView = period == 'day' && schoolDateKey(day) == attendanceDay(now);
-      if (todayView && (role == 'student' || role == 'teacher')) {
-        final directory = await db.collection(role == 'student' ? 'students_directory' : 'teachers_directory').get();
-        if (!current()) return;
-        for (final d in directory.docs) {
-          final p = d.data();
-          if (p['_syncDeleted'] == true || p['active'] == false || p['inactive'] == true) continue;
-          final stable = p['mobileStableId']?.toString().trim() ?? '';
-          roster.add({
-            'personId': stable.isEmpty ? d.id : stable, 'documentId': d.id,
-            'name': p['name'] ?? p['studentName'] ?? p['teacherName'] ?? d.id,
-            'studentClass': p['class'] ?? p['studentClass'],
-            'section': p['section'], 'rollNo': p['rollNo'],
-            'displayId': p['uid'] ?? p['studentUid'] ?? p['teacherId'] ?? d.id,
-            'date': schoolDateKey(day), 'role': role, '_localUnrecorded': true,
-          });
+      if(todayView){
+        for(final rosterRole in selectedRoles.where((r)=>r=='student'||r=='teacher')){
+          final directory=await db.collection(rosterRole=='student'?'students_directory':'teachers_directory').get();
+          if(!current())return;
+          for(final d in directory.docs){
+            final p=d.data();
+            if(p['_syncDeleted']==true||p['active']==false||p['inactive']==true)continue;
+            final stable=p['mobileStableId']?.toString().trim()??'';
+            roster.add({
+              'personId':stable.isEmpty?d.id:stable,'documentId':d.id,
+              'name':p['name']??p['studentName']??p['teacherName']??d.id,
+              'studentClass':p['class']??p['studentClass'],
+              'section':p['section'],'rollNo':p['rollNo'],
+              'displayId':p['uid']??p['studentUid']??p['teacherId']??d.id,
+              'date':schoolDateKey(day),'role':rosterRole,'_localUnrecorded':true,
+            });
+          }
         }
-      }
-      if (todayView && (role == 'office_staff' || role == 'other_staff')) {
-        final directory = await db.collection('school_settings').doc('staff_payroll_directory').get();
-        if (!current()) return;
-        final people = (directory.data()?['staff'] as List? ?? []).whereType<Map>()
-            .map((row) => Map<String,dynamic>.from(row));
-        for (final person in people) {
-          final office = person['role'] == 'Office staff';
-          final other = const ['Other staff','Driver','Guard','Support staff','Other'].contains(person['role']);
-          if (person['active'] == false || (role == 'office_staff' ? !office : !other)) continue;
-          final stable = person['mobileStableId']?.toString().trim() ?? '';
-          roster.add({
-            'personId': stable, 'documentId': person['id'],
-            'name': person['name'] ?? person['employeeId'] ?? person['id'],
-            'employeeId': person['employeeId'], 'designation': person['designation'],
-            'displayId': person['employeeId'] ?? person['id'],
-            'date': schoolDateKey(day), 'role': role, '_localUnrecorded': true,
-          });
+        if(selectedRoles.any((r)=>r=='office_staff'||r=='other_staff')){
+          final directory=await db.collection('school_settings').doc('staff_payroll_directory').get();
+          if(!current())return;
+          final people=(directory.data()?['staff'] as List? ?? []).whereType<Map>()
+              .map((row)=>Map<String,dynamic>.from(row));
+          for(final person in people){
+            final office=person['role']=='Office staff';
+            final other=const ['Other staff','Driver','Guard','Support staff','Other'].contains(person['role']);
+            final personRole=office?'office_staff':other?'other_staff':'';
+            if(personRole.isEmpty||!selectedRoles.contains(personRole)||person['active']==false)continue;
+            final stable=person['mobileStableId']?.toString().trim()??'';
+            roster.add({
+              'personId':stable,'documentId':person['id'],
+              'name':person['name']??person['employeeId']??person['id'],
+              'employeeId':person['employeeId'],'designation':person['designation'],
+              'displayId':person['employeeId']??person['id'],
+              'date':schoolDateKey(day),'role':personRole,'_localUnrecorded':true,
+            });
+          }
         }
       }
       if (role == 'student') {
-        // Index once rather than scanning every pupil for each leave request.
         final rosterByPerson=<String,List<Map<String,dynamic>>>{};
         for(final person in roster){
           final id=attendanceReportIdentity(person);
           if(id.isNotEmpty)(rosterByPerson[id]??=<Map<String,dynamic>>[]).add(person);
         }
-        final leaveDocs = await db.collection('school_settings')
-            .where('requestType', isEqualTo: 'student_leave').get();
-        if (!current()) return;
-        for (final d in leaveDocs.docs) {
-          final row = d.data();
-          if (row['_syncDeleted'] == true || row['requestType'] != 'student_leave') continue;
-          final request = {...row, 'id':d.id};
+        final leaveDocs=await db.collection('school_settings')
+            .where('requestType',isEqualTo:'student_leave').get();
+        if(!current())return;
+        for(final d in leaveDocs.docs){
+          final row=d.data();
+          if(row['_syncDeleted']==true||row['requestType']!='student_leave')continue;
+          final request={...row,'id':d.id};
           studentLeaveRequests.add(request);
-          if (todayView && row['personId'] is String &&
-              row['startDate'] is String && row['endDate'] is String &&
-              row['startDate'].toString().compareTo(schoolDateKey(day)) <= 0 &&
-              row['endDate'].toString().compareTo(schoolDateKey(day)) >= 0) {
+          if(todayView&&row['personId'] is String&&row['startDate'] is String&&row['endDate'] is String&&
+            row['startDate'].toString().compareTo(schoolDateKey(day))<=0&&
+            row['endDate'].toString().compareTo(schoolDateKey(day))>=0){
             final person=rosterByPerson[row['personId']];
             if(person!=null&&person.length==1){
-              if (row['status'] == 'approved') person.single['_approvedLeave'] = 'approved';
-              else if (row['status'] == 'pending') person.single['_leaveReview'] = true;
+              if(row['status']=='approved')person.single['_approvedLeave']='approved';
+              else if(row['status']=='pending')person.single['_leaveReview']=true;
             }
           }
         }
-        studentLeaveRequests.sort((a,b) =>
-          _timestampMillis(b['submittedAt']).compareTo(_timestampMillis(a['submittedAt'])));
-        studentLeaveReady = true;
+        studentLeaveRequests.sort((a,b)=>_timestampMillis(b['submittedAt']).compareTo(_timestampMillis(a['submittedAt'])));
+        studentLeaveReady=true;
       }
-      if (todayView && role != 'student') {
-        final month = schoolDateKey(day).substring(0,7);
-        // Reuse the approved payroll decision history; never infer unpaid leave from missing scans.
-        final decisions = await db.collection('school_settings').where('month', isEqualTo: month).get();
-        if (!current()) return;
-        final byId = {for (final d in decisions.docs) d.id: d.data()};
-        for (final p in roster) {
-          final staffId = role == 'teacher' ? 'teacher:${p['documentId']}' : p['documentId'].toString();
-          final row = byId[StaffPayroll.leaveId(staffId,month)];
-          if (row == null) continue;
-          try {
-            if (row['staffId'] != staffId || row['month'] != month || row['events'] is! List || row['_syncDeleted'] == true) {
+      if(todayView&&selectedRoles.any((r)=>r!='student')){
+        final month=schoolDateKey(day).substring(0,7);
+        final decisions=await db.collection('school_settings').where('month',isEqualTo:month).get();
+        if(!current())return;
+        final byId={for(final d in decisions.docs)d.id:d.data()};
+        for(final p in roster.where((r)=>r['role']!='student')){
+          final staffId=p['role']=='teacher'?'teacher:${p['documentId']}':p['documentId'].toString();
+          final row=byId[StaffPayroll.leaveId(staffId,month)];
+          if(row==null)continue;
+          try{
+            if(row['staffId']!=staffId||row['month']!=month||row['events'] is! List||row['_syncDeleted']==true){
               throw StateError('Leave identity needs review.');
             }
-            final leave = StaffPayroll.effectiveLeave(month,row['events'] as List)[schoolDateKey(day)];
-            if (leave == 'paid' || leave == 'unpaid') p['_approvedLeave'] = leave;
-          } catch (_) { p['_leaveReview'] = true; }
+            final leave=StaffPayroll.effectiveLeave(month,row['events'] as List)[schoolDateKey(day)];
+            if(leave=='paid'||leave=='unpaid')p['_approvedLeave']=leave;
+          }catch(_){p['_leaveReview']=true;}
         }
-        leaveReady = true;
+        leaveReady=true;
       }
-      final otherRows = <Map<String,dynamic>>[];
+      final otherRows=<Map<String,dynamic>>[];
       String? liveReadError;
-      if (_liveDashboard && role == 'student' && period == 'day') {
-        try {
-          final groups = await Future.wait(_liveRoles.skip(1).map((otherRole) async {
-            final rows = await db.readAttendanceRange(otherRole, schoolDateKey(first), schoolDateKey(next));
-            return rows.where((row) => row['role'] == otherRole &&
-              row['_syncDeleted'] != true && row['deleted'] != true &&
-              attendanceReportIncludes(row['date'], day, period, now)).toList();
+      if(_liveDashboard&&role=='student'&&period=='day'){
+        try{
+          final groups=await Future.wait(_liveRoles.skip(1).map((otherRole)async{
+            final rows=await db.readAttendanceRange(otherRole,schoolDateKey(first),schoolDateKey(next));
+            return rows.where((row)=>row['role']==otherRole&&row['_syncDeleted']!=true&&
+              row['deleted']!=true&&attendanceReportIncludes(row['date'],day,period,now)).toList();
           }));
-          for (final group in groups) { otherRows.addAll(group); }
-        } catch (_) { liveReadError = 'Other attendance records unavailable. Refresh to retry.'; }
+          for(final group in groups)otherRows.addAll(group);
+        }catch(_){liveReadError='Other attendance records unavailable. Refresh to retry.';}
       }
-      if (current())
-        setState(() {
-          _liveOtherRows = otherRows;
-          _liveReadError = liveReadError;
-          _leaveReady = leaveReady;
-          _studentLeaveReady = studentLeaveReady;
-          _studentLeaveRequests = studentLeaveRequests;
-          _roster = roster;
-          _rosterReady = todayView;
-          _records = records.where(
-                (d) => attendanceReportIncludes(d['date'], day, period, now) &&
-                    d['role'] == role && d['_syncDeleted'] != true,
-              )
-              .toList();
-          _calendar = calendar.data() ?? {};
-          _closedWeekdays = List<int>.from(closed);
-          // Live record refresh must not send the operator back to page one.
-          _error = null;
-        });
+      if(current())setState((){
+        _liveOtherRows=otherRows;
+        _liveReadError=liveReadError;
+        _leaveReady=leaveReady;
+        _studentLeaveReady=studentLeaveReady;
+        _studentLeaveRequests=studentLeaveRequests;
+        _roster=roster;
+        _rosterReady=todayView;
+        _records=records.where((d)=>attendanceReportIncludes(d['date'],day,period,now)&&
+          selectedRoles.contains(d['role'])&&d['_syncDeleted']!=true&&d['deleted']!=true).toList();
+        _calendar=calendar.data()??{};
+        _closedWeekdays=List<int>.from(closed);
+        _error=null;
+      });
       if(current()&&role=='student'&&todayView)unawaited(_refreshPendingClasses());
-    } catch (e) {
-      if (current()) setState(() => _error = '$e');
-    } finally {
-      if (current()) setState(() => _loading = false);
+    }catch(e){
+      if(current())setState(()=>_error='$e');
+    }finally{
+      if(current())setState(()=>_loading=false);
     }
   }
 
@@ -1106,7 +1100,12 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
 
   void _changePeriod(String period) {
     if (period == _period) return;
+    final now=DateTime.now();
+    final target=period=='month'?DateTime(now.year,now.month,0)
+        :period=='year'?DateTime(now.year-1,12,31)
+        :DateTime.parse(attendanceDay(now));
     setState(() {
+      _day=target;
       _period = period; _records = []; _roster = []; _rosterReady = false;
       _pageIndex = 0; _statusFilter = '';
     });
@@ -1132,9 +1131,13 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     return '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2,'0')}m';
   }
 
-  static const _reportHeaders = ['Name','Class / Designation','Roll / Employee ID','Date','Check-in IST','Check-out IST','Status','Marked by','Marked at IST'];
+  List<String> get _reportHeaders => (_role=='all'||_role=='staff')
+      ? const ['Name','Type','Class / Department','Employee ID','Date','Check-in IST','Check-out IST','Status','Marked by','Marked at IST']
+      : const ['Name','Class / Designation','Roll / Employee ID','Date','Check-in IST','Check-out IST','Status','Marked by','Marked at IST'];
   List<String> _reportRow(Map<String, dynamic> r) => [
-    _value(r,'name'), _value(r,'studentClass').isNotEmpty ? _value(r,'studentClass') : _value(r,'designation'),
+    _value(r,'name'),
+    if(_role=='all'||_role=='staff')_liveRoleName(_value(r,'role')),
+    _value(r,'studentClass').isNotEmpty ? _value(r,'studentClass') : _value(r,'designation'),
     _value(r,'displayId').isNotEmpty ? _value(r,'displayId') :
       (_role == 'student' && _value(r,'rollNo').isNotEmpty ? _value(r,'rollNo') : attendanceReportIdentity(r)),
     _value(r,'date'), _time(r['entryCapturedAt'] ?? r['checkIn']),
@@ -1147,7 +1150,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     if (selected.isEmpty) return;
     final rows = selected.map(_reportRow).toList();
     final period = attendanceReportPeriod(_day, _period);
-    final role = _role == 'student' ? 'Students' : _role == 'teacher' ? 'Teachers' : _role == 'office_staff' ? 'Office-Staff' : 'Other-Staff';
+    final role = _role == 'all' ? 'All' : _role == 'staff' ? 'Staff' : _role == 'student' ? 'Students' : _role == 'teacher' ? 'Teachers' : _role == 'office_staff' ? 'Office-Staff' : 'Other-Staff';
     final identity = FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'];
     bool current() => mounted && _sameProfile &&
         FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'] == identity;
@@ -1352,6 +1355,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
 
   void _switchAttendanceView(bool dashboard, {String role = 'student', String status = ''}) {
     setState(() {
+      if(_liveDashboard&&!dashboard)_day=DateTime.parse(attendanceDay(DateTime.now()));
       _liveDashboard = dashboard; _role = role; _period = 'day';
       _liveSearch = ''; _liveRole = 'all'; _liveStatus = dashboard ? '' : status;
       _search = ''; _classFilter = ''; _sectionFilter = ''; _statusFilter = '';
@@ -1448,14 +1452,14 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           hintText:'Search student, teacher or staff',isDense:true),
           onChanged:(v)=>setState(()=>_liveSearch=v.trim().toLowerCase()))),
         PopupMenuButton<String>(tooltip:'Attendance options',onSelected:(action) {
-          if(action=='class') _switchAttendanceView(false);
+          if(action=='class') _switchAttendanceView(false,role:'all');
           if(action=='schedule') unawaited(_editSchedule());
           if(action=='pdf') unawaited(_export(false));
           if(action=='excel') unawaited(_export(false,xlsx:true));
           if(action=='csv') unawaited(_export(true));
         },itemBuilder:(_)=>[
           const PopupMenuItem(value:'schedule',child:Text('Attendance schedule')),
-          const PopupMenuItem(value:'class',child:Text('Class-wise Attendance')),
+          const PopupMenuItem(value:'class',child:Text('Attendance Reports')),
           PopupMenuItem(value:'pdf',enabled:ready && confirmed.isNotEmpty,child:const Text('A4 Print • student register')),
           PopupMenuItem(value:'excel',enabled:ready && confirmed.isNotEmpty,child:const Text('Excel • student register')),
           PopupMenuItem(value:'csv',enabled:ready && confirmed.isNotEmpty,child:const Text('CSV • student register')),
@@ -1564,7 +1568,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     }
     return Scaffold(
     appBar: AppBar(
-      title: Text(_liveDashboard ? 'Attendance' : 'Class-wise Attendance'),
+      title: Text(_liveDashboard ? 'Attendance' : 'Attendance Reports'),
       leading: _liveDashboard ? null : BackButton(onPressed:()=>_switchAttendanceView(true)),
       actions: [
         IconButton(tooltip: 'Refresh local attendance', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
@@ -1580,7 +1584,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         final pendingClassCount = classReceiptReady
             ? _pendingClassRecords.where((r) => r['cloudflareState'] != 'completed').length
             : null;
-        final classNames = allRows.map((r)=>_value(r,'studentClass'))
+        final classNames = allRows.where((r)=>r['role']=='student').map((r)=>_value(r,'studentClass'))
             .where((v)=>v.isNotEmpty).toSet().toList()
           ..sort((a,b) {
             int order(String s) {
@@ -1698,7 +1702,16 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                     DataColumn(label: Text('Sync status')),
                     DataColumn(label: Text('Actions')),
                   ]
-                : const [
+                : (_role=='all'||_role=='staff') ? const [
+                    DataColumn(label:Text('Name')),
+                    DataColumn(label:Text('Type')),
+                    DataColumn(label:Text('Class / Department')),
+                    DataColumn(label:Text('Check-in')),
+                    DataColumn(label:Text('Check-out')),
+                    DataColumn(label:Text('Date')),
+                    DataColumn(label:Text('Status')),
+                    DataColumn(label:Text('History')),
+                  ] : const [
                     DataColumn(label: Text('Name')),
                     DataColumn(label: Text('ID / Designation')),
                     DataColumn(label: Text('Check-in')),
@@ -1729,6 +1742,16 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                   DataCell(rowActions(r)),
                 ]);
               }
+              if(_role=='all'||_role=='staff')return DataRow(cells:[
+                DataCell(Text(r['name']?.toString()??'',maxLines:1,overflow:TextOverflow.ellipsis)),
+                DataCell(Text(_liveRoleName(_value(r,'role')))),
+                DataCell(Text(_value(r,'studentClass').isNotEmpty?_value(r,'studentClass'):_value(r,'designation'))),
+                DataCell(Text(_time(r['entryCapturedAt']??r['checkIn']))),
+                DataCell(Text(_time(r['exitCapturedAt']??r['checkOut']))),
+                DataCell(Text(r['date']?.toString()??'')),
+                DataCell(rowBadge(_rowStatus(r))),
+                DataCell(rowActions(r)),
+              ]);
               return DataRow(cells: [
                 DataCell(Text(r['name']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis)),
                 DataCell(Text(
@@ -1803,7 +1826,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               icon:const Icon(Icons.table_chart),label:const Text('Excel')),
             OutlinedButton.icon(onPressed:!ready||_exporting||visibleRecords.isEmpty?null:()=>_export(true),
               icon:const Icon(Icons.download),label:const Text('CSV')),
-            PopupMenuButton<String>(tooltip:'Class-wise settings',onSelected:(action){
+            PopupMenuButton<String>(tooltip:'Attendance settings',onSelected:(action){
               if(action=='schedule')unawaited(_editSchedule());
               if(action=='calendar')unawaited(_calendarEdit());
               if(action=='holidays')unawaited(_editWeeklyHolidays());
@@ -1840,11 +1863,13 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           Expanded(child:Card(child:Padding(padding:const EdgeInsets.all(10),child:Row(
             crossAxisAlignment:CrossAxisAlignment.stretch,children:[
               SizedBox(width:155,child:ListView(children:[
-                selector('ALL','student'),
-                for(final name in classNames)selector(name,'student',className:name),
+                selector('All','all'),
+                selector('Students','student'),
+                if(_role=='student')...[
+                  for(final name in classNames)selector(name,'student',className:name),
+                ],
                 selector('Teachers','teacher'),
-                selector('Office Staff','office_staff'),
-                selector('Other Staff','other_staff'),
+                selector('Staff','staff'),
               ])),
               const VerticalDivider(width:16),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
