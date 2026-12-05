@@ -1100,10 +1100,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
 
   void _changePeriod(String period) {
     if (period == _period) return;
-    final now=DateTime.now();
-    final target=period=='month'?DateTime(now.year,now.month,0)
-        :period=='year'?DateTime(now.year-1,12,31)
-        :DateTime.parse(attendanceDay(now));
+    final target=attendanceReportDefaultDate(period,DateTime.now());
     setState(() {
       _day=target;
       _period = period; _records = []; _roster = []; _rosterReady = false;
