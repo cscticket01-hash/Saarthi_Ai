@@ -1125,8 +1125,8 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       try{amount.text=StaffPayroll.format(finalNet()-StaffPayroll.paid(row));}catch(_){}
     }
     final originalApproval=(row['approvedBasePaise'] as num?)?.toInt()??calculatedBase;
-    final originalBonus=jsonEncode(row['bonusItems']??const []);
-    final originalAllowance=jsonEncode(row['additionalAllowanceItems']??const []);
+    final originalBonus=jsonEncode(values(bonusRows));
+    final originalAllowance=jsonEncode(values(allowanceRows));
     try{
       await _editor('Record payment • ${row['name']}', (setD) => [
         Text('Employment: ${structure?['employmentType']??row['salaryProfileSnapshot']?['employmentType']??'Legacy profile'}'),
@@ -1179,8 +1179,11 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
         TextField(controller:reason,onChanged:(_)=>setD((){}),
           decoration:const InputDecoration(labelText:'Reason for salary / bonus adjustment')),
         const Divider(),
-        Text('Final approved salary: ₹${StaffPayroll.format(finalNet())}',
-          style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+        Builder(builder:(_){
+          try{return Text('Final approved salary: ₹${StaffPayroll.format(finalNet())}',
+            style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold));}
+          catch(_){return const Text('Final approved salary: Check salary amounts');}
+        }),
         TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),
           onChanged:(_){amountManuallyEdited=true;setD((){});},
           decoration:const InputDecoration(labelText:'Amount actually paid now (₹)')),
