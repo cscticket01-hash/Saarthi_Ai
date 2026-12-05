@@ -1116,7 +1116,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     final id = attendanceReportIdentity(row);
     if (id.isEmpty) return;
     setState(() {
-      _personFilter = id; _period = 'year'; _classFilter = ''; _sectionFilter = '';
+      _personFilter = id; _period = 'year'; _day=DateTime(DateTime.now().year-1,12,31); _classFilter = ''; _sectionFilter = '';
       _statusFilter = ''; _records = []; _roster = []; _rosterReady = false; _pageIndex = 0;
     });
     unawaited(_load());
@@ -1675,7 +1675,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             const PopupMenuItem(value: 'mobile_sync', child: Text('Mobile operation sync status')),
             if (row['_localUnrecorded'] != true && row['_cloudflarePending'] != true)
               const PopupMenuItem(value: 'correct', child: Text('Correct attendance')),
-            if (_role != 'student' && row['_localUnrecorded'] == true && _rowStatus(row) == 'Not marked locally')
+            if (row['role'] != 'student' && row['_localUnrecorded'] == true && _rowStatus(row) == 'Not marked locally')
               const PopupMenuItem(value: 'absent', child: Text('Mark verified absent')),
             if (row['shortScanInterval'] == true && row['halfDayVerified'] != true) ...[
               const PopupMenuItem(value: 'half_day_approved', child: Text('Approve half-day')),
@@ -1798,7 +1798,12 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           dense:true, title:Text(name),
           selected:_role==role&&_classFilter==className,
           onTap:(){
-            if(_role!=role){_switchAttendanceView(false,role:role);return;}
+            if(_role!=role){
+              setState((){_role=role;_classFilter='';_sectionFilter='';_statusFilter='';_personFilter='';_liveStatus='';
+                _records=[];_roster=[];_rosterReady=false;_pageIndex=0;_pendingClassRecords=[];_pendingClassDay=null;});
+              unawaited(_load());
+              return;
+            }
             setState((){_classFilter=className;_sectionFilter='';_statusFilter='';
               if(className.isEmpty)_liveStatus='';
               _personFilter='';_pageIndex=0;});
