@@ -577,6 +577,18 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                             incrementType:incrementType,incrementValue:incrementValue.text,
                             firstIncrementDate:firstIncrement.text,
                           );
+                          if(existing!=null){
+                            const salaryKeys=['employmentType','joiningDate','contractEndDate','basicPaise',
+                              'allowancePaise','deductionPaise','incrementType','incrementPercentBps',
+                              'incrementAmountPaise','firstIncrementDate'];
+                            final salaryChanged=oldSalary==null||salaryKeys.any((key)=>oldSalary[key]!=salaryProfile[key]);
+                            if(salaryChanged){
+                              final target='school_settings/${WindowsEmploymentSalaryProfile.structureId(existing['id'].toString())}';
+                              final approved=await requestWindowsAdminApproval(ctx,scope:'protected-settings',target:target);
+                              if(approved==null){if(ctx.mounted)setD(()=>saving=false);return;}
+                              await WindowsAdminSecurity.consumeApproval(token:approved,scope:'protected-settings',target:target);
+                            }
+                          }
                           await OtherStaffDirectory.save(profile, {
                             ...?existing,
                             'salaryProfile':salaryProfile,
