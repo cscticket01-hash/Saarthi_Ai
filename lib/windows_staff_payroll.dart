@@ -89,6 +89,7 @@ class StaffPayroll {
         'employeeId': d.data()['teacherId'] ?? d.id,
         'name': d.data()['name'] ?? d.data()['teacherName'] ?? d.id,
         'role': 'Teacher', 'designation': d.data()['designation'] ?? 'Teacher',
+        'joiningDate':d.data()['joiningDate']??'', 'employmentType':d.data()['employmentType']??'',
         'mobileStableId': d.data()['mobileStableId'],
       },
       for (final d in extra.where((p)=>p['active']!=false)) d,
@@ -423,19 +424,50 @@ class StaffPayroll {
     if(row!=null&&row['staffId']!=staffId)throw StateError('Salary structure identity mismatch.');
     return row;
   }
-  static Future<void> saveStructure(String profile,String staffId,{required int basic,required int allowance,required int deduction,required String adminPassword})=>_serial(()async{
+  static Future<void> saveStructure(String profile,String staffId,{required int basic,required int allowance,required int deduction,Map<String,dynamic>? employmentProfile,required String adminPassword})=>_serial(()async{
     await requireAdmin(profile,adminPassword);
     await _durable(profile);
     net(basic:basic,allowance:allowance,deduction:deduction);
     final people=await staff(profile);
-    if(people.where((p)=>p['id']==staffId).length!=1)throw StateError('Active staff not found.');
-    final ref=FirebaseFirestore.instance.collection('school_settings').doc(structureId(staffId));
+    final matching=people.where((p)=>p['id']==staffId).toList();
+    if(matching.length!=1)throw StateError('Active staff not found.');
+    Map<String,dynamic>? validatedProfile;
+    if(employmentProfile!=null){
+      final type=employmentProfile['incrementType']?.toString()??'No Increment';
+      final value=type=='Percentage'
+          ?(((employmentProfile['incrementPercentBps'] as num?)?.toInt()??0)/100).toStringAsFixed(2)
+          :type=='Fixed Amount'?WindowsEmploymentSalaryProfile.formatPaise((employmentProfile['incrementAmountPaise'] as num?)?.toInt()??0):'';
+      validatedProfile=WindowsEmploymentSalaryProfile.build(
+        staffId:staffId,employmentType:employmentProfile['employmentType']?.toString()??'',
+        joiningDate:employmentProfile['joiningDate']?.toString()??'',
+        contractEndDate:employmentProfile['contractEndDate']?.toString()??'',
+        basicPaise:basic,allowancePaise:allowance,deductionPaise:deduction,
+        incrementType:type,incrementValue:value,
+        firstIncrementDate:employmentProfile['firstIncrementDate']?.toString()??'',
+      );
+    }
+    final db=FirebaseFirestore.instance;
+    final ref=db.collection('school_settings').doc(structureId(staffId));
     final old=(await ref.get()).data();
     if(old!=null&&old['staffId']!=staffId)throw StateError('Salary structure identity mismatch.');
-    await requireAdmin(profile,adminPassword);
-    final batch=FirebaseFirestore.instance.batch();
+    final batch=db.batch();
     batch.requireUnchanged(ref,old);
-    batch.set(ref,{...?old,'staffId':staffId,'basicPaise':basic,'allowancePaise':allowance,'deductionPaise':deduction,'updatedAt':DateTime.now().millisecondsSinceEpoch});
+    batch.set(ref,{...?old,...?validatedProfile,'staffId':staffId,
+      'basicPaise':basic,'allowancePaise':allowance,'deductionPaise':deduction,
+      'updatedAt':DateTime.now().millisecondsSinceEpoch});
+    if(validatedProfile!=null&&staffId.startsWith('teacher:')){
+      final teacherRef=db.collection('teachers_directory').doc(staffId.substring('teacher:'.length));
+      final teacher=(await teacherRef.get()).data();
+      _sameSchool(profile);
+      if(teacher==null)throw StateError('Teacher record is unavailable for employment update.');
+      batch.requireUnchanged(teacherRef,teacher);
+      batch.set(teacherRef,{
+        'employmentType':validatedProfile['employmentType']=='Contractual'?'Contract':validatedProfile['employmentType'],
+        'joiningDate':WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(validatedProfile['joiningDate'])!),
+        'updatedAt':FieldValue.serverTimestamp(),
+      },const SetOptions(merge:true));
+    }
+    await requireAdmin(profile,adminPassword);
     await batch.commit();
   });
   static bool _matchesEmployee(Map<String,dynamic> row,Map<String,dynamic> person) =>
