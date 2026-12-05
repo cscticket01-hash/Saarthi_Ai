@@ -1,4 +1,5 @@
 import 'windows_payment_confirmation.dart';
+import 'windows_employment_salary_profile.dart';
 import 'main_dashboard_screen_windows.dart' show WindowsSectionLocks;
 import 'windows_appearance.dart';
 import 'windows_other_staff.dart';
@@ -124,17 +125,37 @@ class StaffPayroll {
   static int paid(Map<String, dynamic> row) => (row['paidPaise'] as num?)?.toInt() ??
       (row['status']?.toString().toLowerCase() == 'paid' ? total(row) : 0);
   static int total(Map<String, dynamic> row) => (row['netPaise'] as num?)?.toInt() ?? ((row['amount'] as num? ?? 0) * 100).round();
-  static Future<Set<String>> verifiedAttendanceDays(String profile,Map<String,dynamic> person,String month) async{
+  static String attendanceRole(Map<String,dynamic> person) {
+    final role=(person['role']??'').toString().toLowerCase().replaceAll('_',' ').trim();
+    if(role=='teacher')return 'teacher';
+    if(role=='office staff')return 'office_staff';
+    return 'other_staff';
+  }
+  static Future<Set<String>> _verifiedAttendanceDates(
+      String profile,Map<String,dynamic> person,String month,
+      {required bool absent}) async {
     _sameSchool(profile);
     final stable=person['mobileStableId']?.toString()??'';
     if(stable.isEmpty)return {};
-    final snapshot=await FirebaseFirestore.instance.collection('attendance_records').where('personId',isEqualTo:stable).get();
+    final role=attendanceRole(person);
+    final snapshot=await FirebaseFirestore.instance.collection('attendance_records')
+        .where('personId',isEqualTo:stable).get();
     _sameSchool(profile);
-    return {for(final doc in snapshot.docs)
-      if(doc.data()['_syncDeleted']!=true&&doc.data()['role']=='teacher'&&doc.data()['personId']==stable&&doc.data()['checkIn'] is num&&(doc.data()['checkIn'] as num).isFinite&&(doc.data()['checkIn'] as num)>0&&
-        _validAttendanceDate(doc.data()['date'],month))
-      doc.data()['date'].toString()};
+    return {
+      for(final doc in snapshot.docs)
+        if(doc.data()['_syncDeleted']!=true&&doc.data()['deleted']!=true&&
+          doc.data()['role']==role&&doc.data()['personId']==stable&&
+          (absent ? doc.data()['verifiedAbsent']==true :
+            doc.data()['checkIn'] is num&&(doc.data()['checkIn'] as num).isFinite&&
+            (doc.data()['checkIn'] as num)>0)&&
+          _validAttendanceDate(doc.data()['date'],month))
+          doc.data()['date'].toString()
+    };
   }
+  static Future<Set<String>> verifiedAttendanceDays(String profile,Map<String,dynamic> person,String month) =>
+      _verifiedAttendanceDates(profile,person,month,absent:false);
+  static Future<Set<String>> verifiedAbsentDays(String profile,Map<String,dynamic> person,String month) =>
+      _verifiedAttendanceDates(profile,person,month,absent:true);
   static bool _validAttendanceDate(dynamic value,String month) {
     if(value is! String||!value.startsWith('$month-')||!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value))return false;
     final date=DateTime.tryParse(value);
@@ -429,23 +450,45 @@ class StaffPayroll {
     final existing=(await db.collection('teacher_salary').where('month',isEqualTo:month).get()).docs.map((d)=>d.data()).toList();
     final batch=db.batch();
     int created=0,skipped=0,missing=0;
-    final now=DateTime.now().millisecondsSinceEpoch;
+    final now=DateTime.now();
+    final today=now.toIso8601String().substring(0,10);
     for(final p in people){
       _sameSchool(profile);
       final staffId=p['id'].toString();
       if(existing.any((r)=>_matchesEmployee(r,p))){skipped++;continue;}
       final template=await structure(profile,staffId);
       if(template==null){missing++;continue;}
-      final basic=template['basicPaise'],allowance=template['allowancePaise'],deduction=template['deductionPaise'];
-      if(basic is! int||allowance is! int||deduction is! int)throw StateError('Invalid saved salary structure for ${p['name']}.');
+      final fullWorking=await loadWorkingDays(profile,month);
+      final working=WindowsEmploymentSalaryProfile.eligibleWorkingDays(template,fullWorking);
+      if(working.isEmpty){skipped++;continue;}
+      final effectiveBasic=WindowsEmploymentSalaryProfile.effectiveBasicPaise(template,month);
+      final basic=(effectiveBasic*working.length/fullWorking.length).round();
+      final allowance=template['allowancePaise'],deduction=template['deductionPaise'];
+      if(allowance is! int||deduction is! int)throw StateError('Invalid saved salary structure for ${p['name']}.');
       final leave=await approvedLeave(profile,staffId,month);
-      final working=await loadWorkingDays(profile,month);
       final present=await verifiedAttendanceDays(profile,p,month);
-      final unpaid=approvedUnpaidDays(leave,working,present,DateTime.now());
-      final rate=unpaid.isEmpty?0:proratedDailyRate(basic,working.length);
-      final attendance=unpaid.length*rate;
-      if(unpaid.isNotEmpty&&rate<=0)throw StateError('Approved leave deduction rate requires review for '+p['name'].toString());
+      final verifiedAbsent=await verifiedAbsentDays(profile,p,month);
+      final unpaidLeave=approvedUnpaidDays(leave,working,present,now);
+      final paidLeave={for(final e in leave.entries)if(e.value=='paid'&&working.contains(e.key)&&e.key.compareTo(today)<0)e.key};
+      final absent={
+        for(final day in verifiedAbsent)
+          if(working.contains(day)&&!present.contains(day)&&!paidLeave.contains(day))day,
+      };
+      final deductionDays={...unpaidLeave,...absent}..removeAll(present);
+      final rate=deductionDays.isEmpty?0:proratedDailyRate(basic,working.length);
+      final attendance=deductionDays.length*rate;
+      if(deductionDays.isNotEmpty&&rate<=0)throw StateError('Verified attendance deduction requires review for '+p['name'].toString());
       final amount=net(basic:basic,allowance:allowance,deduction:deduction+attendance);
+      final elapsed=working.where((day)=>day.compareTo(today)<=0).toSet();
+      final presentDays=present.intersection(working);
+      final unmarked=elapsed.difference(presentDays).difference(paidLeave).difference(unpaidLeave).difference(absent);
+      final incrementCount=WindowsEmploymentSalaryProfile.incrementCount(template,month);
+      final snapshot={
+        'workingDays':working.length,'elapsedWorkingDays':elapsed.length,
+        'presentDays':presentDays.length,'verifiedAbsentDays':absent.length,
+        'approvedPaidLeaveDays':paidLeave.length,'approvedUnpaidLeaveDays':unpaidLeave.length,
+        'notMarkedDays':unmarked.length,
+      };
       final id=rowId(staffId,month);
       final ref=db.collection('teacher_salary').doc(id);
       if((await ref.get()).data()!=null){skipped++;continue;}
@@ -453,10 +496,28 @@ class StaffPayroll {
       batch.requireUnchanged(ref,null);
       batch.set(ref,{'id':id,'staffId':staffId,'teacherId':p['teacherId']??'','employeeId':p['employeeId']??p['teacherId']??'',
        'name':p['name'],'role':p['role'],'designation':p['designation'],'month':month,'basicPaise':basic,
-       'allowancePaise':allowance,'bonusPaise':0,'overtimePaise':0,'deductionPaise':deduction+attendance,'netPaise':amount,
-       if(unpaid.isNotEmpty)'attendanceAdjustment':{'unpaidDates':unpaid.toList()..sort(),'ratePaise':rate,'amountPaise':attendance,'reason':'Admin-approved leave; basic salary / school working days'},
-       if(unpaid.isNotEmpty)'attendanceSummary':'${unpaid.length} approved unpaid days',
-       'amount':amount/100,'paidPaise':0,'balancePaise':amount,'status':amount==0?'Paid':'Pending','updatedAt':now});
+       'allowancePaise':allowance,'bonusPaise':0,'bonusItems':[],'overtimePaise':0,
+       'deductionPaise':deduction+attendance,'netPaise':amount,
+       'salaryProfileSnapshot':{
+         'employmentType':template['employmentType']??'Permanent',
+         'joiningDate':template['joiningDate']??'',
+         'contractStartDate':template['contractStartDate']??'',
+         'contractEndDate':template['contractEndDate']??'',
+         'baseBasicPaise':template['basicPaise'],
+         'effectiveBasicPaise':effectiveBasic,
+         'incrementType':template['incrementType']??'No Increment',
+         'incrementCount':incrementCount,
+       },
+       'attendanceSnapshot':snapshot,
+       if(deductionDays.isNotEmpty)'attendanceAdjustment':{
+         'unpaidDates':unpaidLeave.toList()..sort(),
+         'verifiedAbsentDates':absent.toList()..sort(),
+         'ratePaise':rate,'amountPaise':attendance,
+         'reason':'Verified absent attendance and approved unpaid leave; school working days',
+       },
+       if(deductionDays.isNotEmpty)'attendanceSummary':'${presentDays.length}/${working.length} present • ${absent.length+unpaidLeave.length} verified unpaid',
+       'amount':amount/100,'paidPaise':0,'balancePaise':amount,
+       'status':amount==0?'Paid':'Pending','updatedAt':now.millisecondsSinceEpoch});
       created++;
     }
     await requireAdmin(profile,adminPassword);
