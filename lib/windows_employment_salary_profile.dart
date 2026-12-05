@@ -20,7 +20,7 @@ class WindowsEmploymentSalaryProfile {
   static DateTime? parseDate(Object? value) {
     final text = value?.toString().trim() ?? '';
     if (text.isEmpty) return null;
-    final match = RegExp(r'^(\\d{2})/(\\d{2})/(\\d{4})$').firstMatch(text);
+    final match = RegExp(r'^(\d{2})/(\d{2})/(\d{4})$').firstMatch(text);
     final parsed = match == null
         ? DateTime.tryParse(text)
         : DateTime.tryParse('${match.group(3)}-${match.group(2)}-${match.group(1)}');
@@ -38,7 +38,7 @@ class WindowsEmploymentSalaryProfile {
 
   static int moneyPaise(String raw) {
     final text = raw.trim();
-    if (!RegExp(r'^\\d{1,9}(\\.\\d{1,2})?$').hasMatch(text)) {
+    if (!RegExp(r'^\d{1,9}(\\.\d{1,2})?$').hasMatch(text)) {
       throw const FormatException('Enter a valid salary amount with up to two decimal places.');
     }
     final parts = text.split('.');
@@ -100,7 +100,7 @@ class WindowsEmploymentSalaryProfile {
     var first = '';
     if (increment == 'Percentage') {
       final raw = incrementValue.trim();
-      if (!RegExp(r'^\\d{1,3}(\\.\\d{1,2})?$').hasMatch(raw)) {
+      if (!RegExp(r'^\d{1,3}(\\.\d{1,2})?$').hasMatch(raw)) {
         throw const FormatException('Enter the yearly increment percentage.');
       }
       final value = double.parse(raw);
@@ -138,7 +138,7 @@ class WindowsEmploymentSalaryProfile {
   }
 
   static int incrementCount(Map<String, dynamic> profile, String month) {
-    if (!RegExp(r'^\\d{4}-(0[1-9]|1[0-2])$').hasMatch(month)) {
+    if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(month)) {
       throw ArgumentError('Invalid salary month.');
     }
     final type = profile['incrementType']?.toString() ?? 'No Increment';
@@ -195,7 +195,7 @@ class WindowsEmploymentSalaryProfile {
     final end = parseDate(profile['contractEndDate']);
     return {
       for (final day in workingDays)
-        if (RegExp(r'^\\d{4}-\\d{2}-\\d{2}$').hasMatch(day) &&
+        if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day) &&
             (joined == null || day.compareTo(dateKey(joined)) >= 0) &&
             (end == null || day.compareTo(dateKey(end)) <= 0))
           day,
