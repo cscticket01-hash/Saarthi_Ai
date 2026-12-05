@@ -52,6 +52,7 @@ import 'windows_preferences_reset.dart';
 import 'windows_school_operations.dart';
 import 'windows_developer_notifications.dart';
 import 'windows_staff_payroll.dart';
+import 'windows_employment_salary_profile.dart';
 import 'windows_school_identity.dart';
 import 'windows_document_templates.dart';
 import 'windows_save_pdf.dart';
@@ -15826,6 +15827,13 @@ class _AddTeacherScreenState
 
   final _joiningCtrl =
       TextEditingController();
+  final _contractEndCtrl = TextEditingController();
+  final _salaryBasicCtrl = TextEditingController();
+  final _salaryAllowanceCtrl = TextEditingController(text: '0');
+  final _salaryDeductionCtrl = TextEditingController(text: '0');
+  final _incrementValueCtrl = TextEditingController(text: '10');
+  final _firstIncrementCtrl = TextEditingController();
+  String _incrementType = 'Percentage';
 
   final _countryCtrl = TextEditingController(text: 'India');
   final _stateCtrl = TextEditingController();
@@ -15865,6 +15873,8 @@ class _AddTeacherScreenState
         '${now.day.toString().padLeft(2, '0')}/'
         '${now.month.toString().padLeft(2, '0')}/'
         '${now.year}';
+    final nextIncrement = DateTime(now.year + 1, now.month, now.day);
+    _firstIncrementCtrl.text = WindowsEmploymentSalaryProfile.formatDate(nextIncrement);
   }
 
   @override
@@ -15878,6 +15888,12 @@ class _AddTeacherScreenState
     _emailCtrl.dispose();
     _dobCtrl.dispose();
     _joiningCtrl.dispose();
+    _contractEndCtrl.dispose();
+    _salaryBasicCtrl.dispose();
+    _salaryAllowanceCtrl.dispose();
+    _salaryDeductionCtrl.dispose();
+    _incrementValueCtrl.dispose();
+    _firstIncrementCtrl.dispose();
     _addressCtrl.dispose();
     _countryCtrl.dispose();
     _stateCtrl.dispose();
@@ -16076,6 +16092,21 @@ class _AddTeacherScreenState
       );
       return;
     }
+    late final Map<String,dynamic> salaryProfile;
+    try {
+      salaryProfile = WindowsEmploymentSalaryProfile.build(
+        staffId: 'pending-teacher', employmentType: _employmentType,
+        joiningDate: _joiningCtrl.text, contractEndDate: _contractEndCtrl.text,
+        basicPaise: StaffPayroll.money(_salaryBasicCtrl.text),
+        allowancePaise: StaffPayroll.money(_salaryAllowanceCtrl.text),
+        deductionPaise: StaffPayroll.money(_salaryDeductionCtrl.text),
+        incrementType: _incrementType, incrementValue: _incrementValueCtrl.text,
+        firstIncrementDate: _firstIncrementCtrl.text,
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Bad state: ',''))));
+      return;
+    }
     setState(() {
       _saving = true;
     });
@@ -16257,6 +16288,12 @@ class _AddTeacherScreenState
             FieldValue
                 .serverTimestamp(),
       });
+      final payrollStaffId = 'teacher:${ref.id}';
+      final salaryRef = FirebaseFirestore.instance.collection('school_settings')
+          .doc(WindowsEmploymentSalaryProfile.structureId(payrollStaffId));
+      batch.requireUnchanged(salaryRef, null);
+      batch.set(salaryRef, {...salaryProfile, 'staffId': payrollStaffId,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch});
       await batch.commit();
 
       if (!mounted) return;
@@ -16792,6 +16829,69 @@ class _AddTeacherScreenState
                     ],
                   ),
 
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: WindowsAppearance.background(const Color(0xFF10191F)),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: WindowsAppearance.outline(Colors.white).withOpacity(.08)),
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      const Text('Employment & Salary Details *', style: TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 10),
+                      if (_employmentType != 'Permanent')
+                        WindowsDateOfBirthField(
+                          isBirthDate: false, controller: _contractEndCtrl, enabled: !_saving,
+                          decoration: _field('Contract End Date *', Icons.event_busy_outlined),
+                        ),
+                      if (_employmentType != 'Permanent') const SizedBox(height: 10),
+                      TextField(
+                        controller: _salaryBasicCtrl, enabled: !_saving,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: _field('Fixed Monthly Salary (₹) *', Icons.currency_rupee),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(children: [
+                        Expanded(child: TextField(controller: _salaryAllowanceCtrl, enabled: !_saving,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: _field('Monthly Allowance (₹)', Icons.add_card_outlined))),
+                        const SizedBox(width: 10),
+                        Expanded(child: TextField(controller: _salaryDeductionCtrl, enabled: !_saving,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: _field('Monthly Deduction (₹)', Icons.remove_circle_outline))),
+                      ]),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        value: _incrementType, dropdownColor: WindowsAppearance.resolve(const Color(0xFF172229)),
+                        decoration: _field('Yearly Increment Policy *', Icons.trending_up),
+                        items: const [
+                          DropdownMenuItem(value: 'Percentage', child: Text('Percentage')),
+                          DropdownMenuItem(value: 'Fixed Amount', child: Text('Fixed Amount')),
+                          DropdownMenuItem(value: 'No Increment', child: Text('No Increment')),
+                        ],
+                        onChanged: _saving ? null : (v) => setState(() => _incrementType = v ?? _incrementType),
+                      ),
+                      if (_incrementType != 'No Increment') ...[
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          Expanded(child: TextField(controller: _incrementValueCtrl, enabled: !_saving,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: _field(_incrementType == 'Percentage' ? 'Yearly Increment (%) *' : 'Yearly Increment Amount (₹) *', Icons.trending_up))),
+                          const SizedBox(width: 10),
+                          Expanded(child: WindowsDateOfBirthField(
+                            isBirthDate: false, controller: _firstIncrementCtrl, enabled: !_saving,
+                            decoration: _field('First Increment Date *', Icons.calendar_month_outlined),
+                          )),
+                        ]),
+                      ],
+                      const SizedBox(height: 6),
+                      const Text('Joining Date is used as the employment start date. Salary and increment details are saved with the new teacher in one local transaction.',
+                        style: TextStyle(fontSize: 11, color: Colors.white60)),
+                    ]),
+                  ),
+                  const SizedBox(height: 14),
                   Material(
                     type: MaterialType.transparency,
                     child: ExpansionTile(
