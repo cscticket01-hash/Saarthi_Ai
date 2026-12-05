@@ -64,9 +64,10 @@ class _GlassPerformanceScope extends InheritedWidget {
 /// The background is drawn locally so the native apps work offline without
 /// downloading a remote video or relying on browser-only CSS/WebGL.
 class LiquidGlassBackdrop extends StatefulWidget {
-  const LiquidGlassBackdrop({super.key, required this.child, this.aurora = false});
+  const LiquidGlassBackdrop({super.key, required this.child, this.aurora = false, this.saarthiMobile = false});
   final Widget child;
   final bool aurora;
+  final bool saarthiMobile;
 
   @override
   State<LiquidGlassBackdrop> createState() => _LiquidGlassBackdropState();
@@ -151,7 +152,11 @@ class _LiquidGlassBackdropState extends State<LiquidGlassBackdrop>
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: widget.aurora ? const [Color(0xFFE4F9FF), Color(0xFFB9CFFF), Color(0xFFD8CAFF)] : const [
+                    colors: widget.aurora ? const [Color(0xFFE4F9FF), Color(0xFFB9CFFF), Color(0xFFD8CAFF)] : widget.saarthiMobile ? const [
+                      Color(0xFF001315),
+                      Color(0xFF003236),
+                      Color(0xFF001719),
+                    ] : const [
                       Color(0xFF06121F),
                       Color(0xFF152C40),
                       Color(0xFF081926),
@@ -165,25 +170,25 @@ class _LiquidGlassBackdropState extends State<LiquidGlassBackdrop>
                     Positioned(
                       top: -145 + shift * 42,
                       left: -105 + shift * 58,
-                      child: const _GlassGlow(
+                      child: _GlassGlow(
                         diameter: 430,
-                        color: Color(0xFF3586C9),
+                        color: widget.saarthiMobile ? const Color(0xFF00CDB4) : const Color(0xFF3586C9),
                       ),
                     ),
                     Positioned(
                       right: -180 + shift * 68,
                       bottom: -210 + shift * 55,
-                      child: const _GlassGlow(
+                      child: _GlassGlow(
                         diameter: 530,
-                        color: Color(0xFF8672C7),
+                        color: widget.saarthiMobile ? const Color(0xFF00A86B) : const Color(0xFF8672C7),
                       ),
                     ),
                     Positioned(
                       right: 20 + shift * 30,
                       top: 75 - shift * 35,
-                      child: const _GlassGlow(
+                      child: _GlassGlow(
                         diameter: 310,
-                        color: Color(0xFF3DAFA6),
+                        color: widget.saarthiMobile ? const Color(0xFF13E8CE) : const Color(0xFF3DAFA6),
                       ),
                     ),
                   ],
@@ -253,9 +258,9 @@ class LiquidGlassPanel extends StatelessWidget {
               gradient: const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0x6CFFFFFF), Color(0x332D648C)],
+                colors: [Color(0xB20B484A), Color(0xD9002427)],
               ),
-              border: Border.all(color: const Color(0x66E4F2FF)),
+              border: Border.all(color: const Color(0xA600CBB7)),
             ),
             child: Padding(padding: padding, child: child),
           ),
@@ -301,14 +306,14 @@ class LiquidGlassSurface extends StatelessWidget {
 /// Android's default native glass appearance; Windows keeps its separately
 /// managed developer-published preset, revision and App Lock activation flow.
 ThemeData mobileLiquidGlassTheme() {
-  const surface = Color(0xFF21384A);
-  const rim = Color(0x6657A3C3);
+  const surface = Color(0xFF05292B);
+  const rim = Color(0xAA0ECAB4);
   const scheme = ColorScheme.dark(
-    primary: Color(0xFF8DDBEB),
-    onPrimary: Color(0xFF052632),
-    secondary: Color(0xFFB1C7FF),
+    primary: Color(0xFF00D6B1),
+    onPrimary: Color(0xFF00231F),
+    secondary: Color(0xFF52E8D2),
     surface: surface,
-    onSurface: Color(0xFFF4F8FF),
+    onSurface: Color(0xFFF4FFFC),
   );
 
   return ThemeData(
@@ -316,9 +321,9 @@ ThemeData mobileLiquidGlassTheme() {
     brightness: Brightness.dark,
     colorScheme: scheme,
     scaffoldBackgroundColor: Colors.transparent,
-    canvasColor: const Color(0xDA15293B),
+    canvasColor: const Color(0xE6002225),
     cardTheme: CardThemeData(
-      color: const Color(0x90284053),
+      color: const Color(0xA5003436),
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -327,18 +332,21 @@ ThemeData mobileLiquidGlassTheme() {
       ),
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: Color(0xAC19354A),
+      backgroundColor: Color(0xB3002528),
       foregroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: const Color(0xD01B3144),
-      indicatorColor: const Color(0x8061C7DC),
+      backgroundColor: const Color(0xF0001C1F),
+      indicatorColor: const Color(0xA900BFA3),
       elevation: 0,
+      labelTextStyle: WidgetStatePropertyAll(
+        TextStyle(color: Color(0xFFF4FFFC), fontWeight: FontWeight.w600),
+      ),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: const Color(0xF01D3548),
+      backgroundColor: const Color(0xF000292C),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
         side: const BorderSide(color: rim),
@@ -346,10 +354,10 @@ ThemeData mobileLiquidGlassTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0x662B4358),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+      fillColor: const Color(0x66003B3D),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         borderSide: const BorderSide(color: rim),
       ),
     ),

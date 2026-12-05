@@ -454,6 +454,76 @@ class SchoolSession {
         .toList();
   }
 
+  Future<Map<String, dynamic>> publishMobileNotice({
+    required String title,
+    required String description,
+    required String audience,
+    required String classId,
+  }) async {
+    if (link?.role != 'teacher') throw SchoolAccessDenied('Only teachers can publish mobile notices.');
+    final cleanTitle = title.trim(), cleanDescription = description.trim();
+    if (cleanTitle.length < 3 || cleanTitle.length > 100 || cleanDescription.length < 5 || cleanDescription.length > 1200)
+      throw ArgumentError('Notice title or message is outside the allowed length.');
+    if (!{'class', 'school'}.contains(audience) || !RegExp(r'^[0-9]{1,2}$').hasMatch(classId))
+      throw ArgumentError('Invalid notice audience or class.');
+    final origin = _generation;
+    final requestId = 'mn-\${DateTime.now().microsecondsSinceEpoch}-\${origin}';
+    final result = await schoolCall('mobile_notice_create', {
+      'clientNoticeId': requestId, 'title': cleanTitle, 'description': cleanDescription,
+      'audience': audience, 'classId': classId,
+    });
+    if (origin != _generation || result['success'] != true || result['notice'] is! Map ||
+        (result['notice'] as Map)['schoolId'] != link?.schoolId)
+      throw SchoolAccessDenied('The school did not confirm this notice.');
+    return Map<String, dynamic>.from(result['notice'] as Map);
+  }
+
+  Future<void> updateStudentMobileNumber(String mobileNumber) async {
+    if (link?.role != 'student')
+      throw SchoolAccessDenied('Only the signed-in student profile can update its mobile number.');
+    final digits = mobileNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    if (!RegExp(r'^[6-9][0-9]{9}$').hasMatch(digits))
+      throw ArgumentError('Enter a valid 10-digit Indian mobile number.');
+    final origin = _generation;
+    final result = await schoolCall('mobile_profile_update', {'mobileNumber': digits});
+    if (origin != _generation)
+      throw SchoolAccessDenied('School session changed during profile update.');
+    if (result['success'] != true || result['parentContact'] != digits)
+      throw StateError('The school did not confirm the mobile number update.');
+    person = {...person, 'parentContact': digits};
+    dashboard = {...dashboard, 'person': person};
+    await _persist();
+    if (origin != _generation)
+      throw SchoolAccessDenied('School session changed during profile save.');
+  }
+
+  Future<Map<String, dynamic>> attendanceSummary() async {
+    final current = link, generation = _generation;
+    final result = await schoolCall('mobile_attendance_summary', {});
+    if (generation != _generation || !identical(current, link))
+      throw SchoolAccessDenied('School session changed.');
+    if (result['attendanceSummaryVersion'] != 1 ||
+        result['asOf'] is! String ||
+        !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(result['asOf'] as String) ||
+        result['summary'] is! Map) {
+      throw StateError('Invalid attendance summary; previously loaded records are retained.');
+    }
+    final summary = Map<String, dynamic>.from(result['summary'] as Map);
+    int count(String key) {
+      final value = summary[key];
+      if (value is! num || !value.isFinite || value < 0 || value != value.round())
+        throw StateError('Invalid attendance summary count.');
+      return value.toInt();
+    }
+    final present = count('present'), absent = count('absent'), leave = count('leave');
+    if (count('total') != present + absent + leave)
+      throw StateError('Attendance summary total does not match its verified counts.');
+    return {
+      'asOf': result['asOf'],
+      'summary': {'present': present, 'absent': absent, 'leave': leave, 'total': present + absent + leave},
+    };
+  }
+
   Future<List<Map<String, dynamic>>> attendanceHistory(String month) {
     if (!RegExp(r'^\d{4}-\d{2}$').hasMatch(month))
       throw StateError('Select a month.');
@@ -1748,7 +1818,8 @@ class SchoolSession {
         'payments',
         'feeStructures',
       },
-      if (link?.role == 'teacher') 'salary',
+      if (link?.role == 'teacher' || link?.role == 'office_staff' || link?.role == 'other_staff') 'salary',
+      'mobileNotices',
     };
     final groupCheckpoints = <String, Map<String, String>>{};
     for (final entry in dashboard.entries) {
