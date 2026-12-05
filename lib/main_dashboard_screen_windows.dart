@@ -15833,7 +15833,7 @@ class _AddTeacherScreenState
   final _salaryDeductionCtrl = TextEditingController(text: '0');
   final _incrementValueCtrl = TextEditingController(text: '10');
   final _firstIncrementCtrl = TextEditingController();
-  String _incrementType = 'Percentage';
+  String _incrementType = '';
 
   final _countryCtrl = TextEditingController(text: 'India');
   final _stateCtrl = TextEditingController();
@@ -15852,8 +15852,7 @@ class _AddTeacherScreenState
       day: TextEditingController(),
   };
 
-  String _employmentType =
-      'Permanent';
+  String _employmentType = '';
 
   String _status = 'Active';
 
@@ -16714,7 +16713,7 @@ class _AddTeacherScreenState
                             DropdownButtonFormField<
                                 String>(
                           value:
-                              _employmentType,
+                              _employmentType.isEmpty ? null : _employmentType,
                           dropdownColor:
                               WindowsAppearance.resolve(const Color(0xFF172229)),
                           style:
@@ -16724,7 +16723,7 @@ class _AddTeacherScreenState
                           ),
                           decoration:
                               _field(
-                            'Employment Type',
+                            'Employment Type *',
                             Icons
                                 .business_center_outlined,
                           ),
@@ -16741,7 +16740,7 @@ class _AddTeacherScreenState
                               value:
                                   'Contract',
                               child: Text(
-                                'Contract',
+                                'Contractual',
                               ),
                             ),
                             DropdownMenuItem(
@@ -16841,12 +16840,12 @@ class _AddTeacherScreenState
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       const Text('Employment & Salary Details *', style: TextStyle(fontWeight: FontWeight.w800)),
                       const SizedBox(height: 10),
-                      if (_employmentType != 'Permanent')
+                      if (_employmentType.isNotEmpty && _employmentType != 'Permanent')
                         WindowsDateOfBirthField(
                           isBirthDate: false, controller: _contractEndCtrl, enabled: !_saving,
                           decoration: _field('Contract End Date *', Icons.event_busy_outlined),
                         ),
-                      if (_employmentType != 'Permanent') const SizedBox(height: 10),
+                      if (_employmentType.isNotEmpty && _employmentType != 'Permanent') const SizedBox(height: 10),
                       TextField(
                         controller: _salaryBasicCtrl, enabled: !_saving,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -16864,7 +16863,7 @@ class _AddTeacherScreenState
                       ]),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
-                        value: _incrementType, dropdownColor: WindowsAppearance.resolve(const Color(0xFF172229)),
+                        value: _incrementType.isEmpty ? null : _incrementType, dropdownColor: WindowsAppearance.resolve(const Color(0xFF172229)),
                         decoration: _field('Yearly Increment Policy *', Icons.trending_up),
                         items: const [
                           DropdownMenuItem(value: 'Percentage', child: Text('Percentage')),
@@ -16873,7 +16872,7 @@ class _AddTeacherScreenState
                         ],
                         onChanged: _saving ? null : (v) => setState(() => _incrementType = v ?? _incrementType),
                       ),
-                      if (_incrementType != 'No Increment') ...[
+                      if (_incrementType.isNotEmpty && _incrementType != 'No Increment') ...[
                         const SizedBox(height: 10),
                         Row(children: [
                           Expanded(child: TextField(controller: _incrementValueCtrl, enabled: !_saving,
