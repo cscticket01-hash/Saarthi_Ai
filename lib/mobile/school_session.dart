@@ -454,6 +454,25 @@ class SchoolSession {
         .toList();
   }
 
+  Future<void> updateStudentMobileNumber(String mobileNumber) async {
+    if (link?.role != 'student')
+      throw SchoolAccessDenied('Only the signed-in student profile can update its mobile number.');
+    final digits = mobileNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    if (!RegExp(r'^[6-9][0-9]{9}$').hasMatch(digits))
+      throw ArgumentError('Enter a valid 10-digit Indian mobile number.');
+    final origin = _generation;
+    final result = await schoolCall('mobile_profile_update', {'mobileNumber': digits});
+    if (origin != _generation)
+      throw SchoolAccessDenied('School session changed during profile update.');
+    if (result['success'] != true || result['parentContact'] != digits)
+      throw StateError('The school did not confirm the mobile number update.');
+    person = {...person, 'parentContact': digits};
+    dashboard = {...dashboard, 'person': person};
+    await _persist();
+    if (origin != _generation)
+      throw SchoolAccessDenied('School session changed during profile save.');
+  }
+
   Future<Map<String, dynamic>> attendanceSummary() async {
     final current = link, generation = _generation;
     final result = await schoolCall('mobile_attendance_summary', {});

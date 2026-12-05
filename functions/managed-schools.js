@@ -229,7 +229,10 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
  const edgeQueue=(school,lane)=>createAttendanceQueue({store:cloudflareSync.attendanceStore(school,lane),now,deliver:deliverAttendance,retryAtForSchool:id=>googlePressure.retryAt(googleQuotaScopes[id]||id,'SCRIPT_QUOTA_EXCEEDED'),completionReceipt:({school:schoolId,item,ack,values})=>{
   if(!liveSync.enabled(schoolId)&&item.mode!=='class')return values;
   const request=item.payloadTransport==='cloudflare-v1'?cloudflareSync.decryptAttendance(item.payload):JSON.parse(unprotect(item.payload,encryptionKey));
-  return require('./attendance-payload-receipt').attendancePayloadFinishValues({schoolId,operationId:item.operationId,row:item,request,verifiedAck:{...ack,schoolId},values});
+  const finished=require('./attendance-payload-receipt').attendancePayloadFinishValues({schoolId,operationId:item.operationId,row:item,request,verifiedAck:{...ack,schoolId},values});
+  if(item.mode==='class'&&finished?.state==='completed')
+   void notifyClassAttendance(schoolId,item.operationId,request).catch(error=>{try{pushDiagnostics({event:'managed_attendance_notification_failure',code:error?.code||'FCM_UNAVAILABLE'});}catch{}});
+  return finished;
  }});
  const attendanceRow=async(school,id)=>{if(edgeEnabled(school)){const value=await cloudflareSync.attendanceStore(school).get(id);if(value)return {exists:true,source:'cloudflare',data:()=>value};}const row=await db.doc(attendanceCollection+'/'+id).get();return {exists:row.exists,source:'firebase',data:()=>row.data()};};
  const noticeBaseline=school=>signedRequest({schoolId:school},{action:'managed_records',collection:'school_notices',operation:'read',syncProtocol:2});
@@ -271,6 +274,64 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
     if(sent?.failureCount>0)try{pushDiagnostics({event:'managed_push_hint_failure',code:'FCM_PARTIAL_FAILURE',count:sent.failureCount});}catch{}
    }
  }
+ async function notifyClassAttendance(schoolId,operationId,request){
+  if(!messaging)return;
+  const admission=request?.classAdmission;
+  if(!admission||admission.schoolId!==schoolId||!Array.isArray(admission.marks)||!Array.isArray(admission.roster))return;
+  const statusByPerson=new Map();
+  for(const mark of admission.marks){
+   if(!Array.isArray(mark)||mark.length!==3||typeof mark[1]!=='string'||!['present','absent','leave'].includes(mark[2]))return;
+   statusByPerson.set(mark[1],mark[2]);
+  }
+  const nameByPerson=new Map(admission.roster.filter(row=>typeof row.personId==='string').map(row=>[row.personId,String(row.name||'Student')]));
+  const rows=await cachedRead(pushDevices,schoolId,()=>db.collection('managed_notification_devices').where('schoolId','==',schoolId).get());
+  const messages=[];
+  for(const doc of rows.docs){
+   const device=doc.data();
+   if(device.schoolId!==schoolId||device.role!=='student'||device.expiresAt<=now()||!statusByPerson.has(device.personId))continue;
+   const token=unprotect(device.token,encryptionKey);
+   if(typeof token!=='string'||token.length<20)continue;
+   messages.push({
+    token,
+    data:{
+     schoolId,type:'attendance_status',operationId,personId:device.personId,
+     attendanceStatus:statusByPerson.get(device.personId),
+     attendanceDate:String(admission.day||''),
+     studentName:nameByPerson.get(device.personId)||'Student',
+     classId:String(admission.classId||'')
+    },
+    android:{priority:'high',ttl:'86400s'}
+   });
+  }
+  if(!messages.length)return;
+  const jobRef=db.doc('managed_attendance_notification_jobs/'+hash(schoolId+'/'+operationId));
+  const sentHashes=await db.runTransaction(async tx=>{
+   const snap=await tx.get(jobRef),old=snap.exists?snap.data():{};
+   if(old.completed===true||Number(old.leaseUntil||0)>now())return null;
+   tx.set(jobRef,{schoolId,operationId,leaseUntil:now()+60000,totalDevices:messages.length,updatedAt:now()},{merge:true});
+   return new Set(Array.isArray(old.sentTokenHashes)?old.sentTokenHashes:[]);
+  });
+  if(sentHashes===null)return;
+  const pending=messages.filter(message=>!sentHashes.has(hash(message.token)));
+  if(!pending.length){
+   await jobRef.set({completed:true,leaseUntil:0,updatedAt:now()},{merge:true});
+   return;
+  }
+  try{
+   const next=new Set(sentHashes);
+   for(let offset=0;offset<pending.length;offset+=500){
+    const batch=pending.slice(offset,offset+500);
+    const result=await messaging.sendEach(batch);
+    result.responses.forEach((response,index)=>{if(response.success)next.add(hash(batch[index].token));});
+    await jobRef.set({sentTokenHashes:[...next],completed:next.size>=messages.length,leaseUntil:0,totalDevices:messages.length,updatedAt:now()},{merge:true});
+    if(result.failureCount>0)try{pushDiagnostics({event:'managed_attendance_notification_partial_failure',code:'FCM_PARTIAL_FAILURE',count:result.failureCount});}catch{}
+   }
+  }catch(error){
+   await jobRef.set({leaseUntil:0,updatedAt:now(),lastFailureCode:error?.code||'FCM_UNAVAILABLE'},{merge:true});
+   throw error;
+  }
+ }
+
  // Bounded immutable-version media lane. Metadata/record requests never wait
  // behind these full provider reads. Cached bytes are private to school+version.
  const binaryParts=new Map(),binaryFlights=new Map();let binaryCacheBytes=0;
@@ -898,7 +959,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   if(!lease(m).allowed||e.status!=='trial'&&e.activated!==true)fail(403,'Unable to connect: school trial or licence has ended');
   // Windows presence is monitoring only. Signed school storage and current licence
   // authorize mobile access independently of the management PC's availability.
-  if(!b.request||typeof b.request!=='object'||JSON.stringify(b.request).length>(b.request.action==='mobile_dashboard'?220000:b.request.action==='mobile_class_submit'?150000:16000)||!['mobile_login','mobile_refresh','mobile_logout','mobile_heartbeat','mobile_dashboard','mobile_notice','mobile_attendance_list','mobile_leave_request','mobile_mark_attendance','mobile_attendance_status','mobile_class_roster','mobile_class_submit','mobile_class_attendance_status','mobile_asset','mobile_document','mobile_atomic_idcard','mobile_atomic_portrait','mobile_atomic_document','mobile_complaint','mobile_complaints'].includes(b.request.action))fail(400,'Invalid mobile operation');
+  if(!b.request||typeof b.request!=='object'||JSON.stringify(b.request).length>(b.request.action==='mobile_dashboard'?220000:b.request.action==='mobile_class_submit'?150000:16000)||!['mobile_login','mobile_refresh','mobile_logout','mobile_heartbeat','mobile_dashboard','mobile_notice','mobile_attendance_list','mobile_attendance_summary','mobile_profile_update','mobile_leave_request','mobile_mark_attendance','mobile_attendance_status','mobile_class_roster','mobile_class_submit','mobile_class_attendance_status','mobile_asset','mobile_document','mobile_atomic_idcard','mobile_atomic_portrait','mobile_atomic_document','mobile_complaint','mobile_complaints'].includes(b.request.action))fail(400,'Invalid mobile operation');
   if(b.request.action==='mobile_login'&&b.request.cardIssueId&&!cardReaderEnforced)fail(503,'Issued card readers are not enabled','CARD_READER_DISABLED');
   const cardContext=b.request.action==='mobile_login'?null:await readCard(b.schoolId,b.request);
   if(['mobile_atomic_idcard','mobile_atomic_portrait'].includes(b.request.action)){
@@ -1200,7 +1261,8 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   }
   if(b.request.action==='mobile_mark_attendance')await changeHint(m.schoolId,'attendance_records');
    if(b.request.action==='mobile_leave_request')await changeHint(m.schoolId,'school_settings');
-  if(['mobile_logout','mobile_mark_attendance','mobile_leave_request','mobile_complaint'].includes(b.request.action))invalidate(m.schoolId);
+    if(b.request.action==='mobile_profile_update'){invalidate(m.schoolId);await changeHint(m.schoolId,'students_directory');}
+  if(['mobile_logout','mobile_mark_attendance','mobile_leave_request','mobile_complaint','mobile_profile_update'].includes(b.request.action))invalidate(m.schoolId);
   const verifiedCard=b.request.action==='mobile_login'?await cardReader.verifyLogin({schoolId:b.schoolId,role:b.request.role,personId:b.request.personId,linkToken:b.request.linkToken,deviceId:b.request.deviceId,cardIssueId:b.request.cardIssueId},result):cardContext;
   await registerDevice(b.schoolId,b.request,result);
   if(result.attendancePolicy) result.attendancePermit=attendancePermit(b.schoolId,b.request.sessionToken||result.sessionToken,result.attendancePolicy,e.expiresAt);

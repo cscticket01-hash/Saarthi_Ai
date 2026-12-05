@@ -135,7 +135,15 @@ test('Office Staff and Other Staff authenticate from active payroll rows and use
  assert.equal(Object.values(rows).filter(row=>row.role==='other_staff').length,1);
 });
 
-test('student login accepts QR plus DOB without class or roll and rejects a wrong DOB',()=>{\n const f=fixture();\n const valid=f.mobile({action:'mobile_login',projectId:A,role:'student',personId:'pupil',linkToken:'x'.repeat(48),dob:'2015-01-01'});\n assert.equal(valid.success,true,JSON.stringify(valid));\n const invalid=f.mobile({action:'mobile_login',projectId:A,role:'student',personId:'pupil',linkToken:'x'.repeat(48),dob:'2015-01-02'});\n assert.equal(invalid.success,false);\n});\n\ntest('student self capture denied; a normal teacher gets no class roster until assigned',()=>{
+test('student login accepts QR plus DOB without class or roll and rejects a wrong DOB',()=>{
+ const f=fixture();
+ const valid=f.mobile({action:'mobile_login',projectId:A,role:'student',personId:'pupil',linkToken:'x'.repeat(48),dob:'2015-01-01'});
+ assert.equal(valid.success,true,JSON.stringify(valid));
+ const invalid=f.mobile({action:'mobile_login',projectId:A,role:'student',personId:'pupil',linkToken:'x'.repeat(48),dob:'2015-01-02'});
+ assert.equal(invalid.success,false);
+});
+
+test('student self capture denied; a normal teacher gets no class roster until assigned',()=>{
  const f=fixture();
  assert.equal(f.mobile(f.request).success,false);
  const teacher=f.teacherRequest();
@@ -171,5 +179,8 @@ test('proxy assignment overrides permanent teacher for the current IST date only
  const rows=f.call({action:'managed_records',collection:'attendance_records',operation:'read'}).records;
  const students=Object.values(rows).filter(r=>r.role==='student');
  assert.equal(students.length,1);assert.equal(students[0].attendanceStatus,'present');assert.equal(students[0].checkIn,undefined);
- assert.equal(students[0].markedByKind,'proxy');\n const summary=f.mobile({action:'mobile_attendance_summary',sessionToken:f.request.sessionToken});\n assert.equal(summary.attendanceSummaryVersion,1);\n assert.deepEqual(summary.summary,{present:1,absent:0,leave:0,total:1});
+ assert.equal(students[0].markedByKind,'proxy');
+ const summary=f.mobile({action:'mobile_attendance_summary',sessionToken:f.request.sessionToken});
+ assert.equal(summary.attendanceSummaryVersion,1);
+ assert.deepEqual(summary.summary,{present:1,absent:0,leave:0,total:1});
 });

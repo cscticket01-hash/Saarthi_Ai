@@ -503,6 +503,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   final _s = SchoolSession.instance;
   int _page = 0;
   int _studentAttendanceTab = 0;
+  late final TextEditingController _profileMobileController;
+  bool _profileSaving = false;
+  String? _profileMessage;
   Map<String, dynamic>? _attendanceSummary;
   String? _attendanceSummaryError;
   bool _attendanceSummaryLoading = false;
@@ -536,6 +539,8 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   @override
   void initState() {
     super.initState();
+    final storedMobile = (_s.person['parentContact'] ?? '').toString().replaceAll(RegExp('[^0-9]'), '');
+    _profileMobileController = TextEditingController(text: storedMobile.length > 10 ? storedMobile.substring(storedMobile.length - 10) : storedMobile);
     WidgetsBinding.instance.addObserver(this);
     _s.attendanceChanges.addListener(_attendanceChanged);
     _history.addListener(_attendanceChanged);
@@ -590,6 +595,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     _s.attendanceChanges.removeListener(_attendanceChanged);
     _history.removeListener(_attendanceChanged);
     _history.dispose();
+    _profileMobileController.dispose();
     _s.connectionChanges.removeListener(_connectionChanged);
     super.dispose();
   }
@@ -2061,6 +2067,38 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     );
   }
 
+  Future<void> _saveStudentMobileNumber() async {
+    final number = _profileMobileController.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (!RegExp(r'^[6-9][0-9]{9}$').hasMatch(number)) {
+      setState(() => _profileMessage = 'Enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Update mobile number?'),
+        content: const Text('Only the parent mobile number will be updated in the school record. Other student details remain read-only.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirm')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() { _profileSaving = true; _profileMessage = null; });
+    try {
+      await _s.updateStudentMobileNumber(number);
+      if (mounted) {
+        setState(() => _profileMessage = 'Mobile number updated successfully.');
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mobile number updated.')));
+      }
+    } catch (error) {
+      if (mounted) setState(() => _profileMessage = error.toString());
+    } finally {
+      if (mounted) setState(() => _profileSaving = false);
+    }
+  }
+
   Widget _studentProfilePage() {
     final person = _s.person;
     return Column(
@@ -2075,7 +2113,30 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           Text('Roll Number: ${person['rollNo'] ?? '—'}'),
           Text('Student ID: ${person['studentUid'] ?? person['id'] ?? '—'}'),
           Text('Parent: ${person['parentName'] ?? person['fatherName'] ?? '—'}'),
-          Text('Mobile Number: ${person['parentContact'] ?? 'Not added'}'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _profileMobileController,
+            enabled: !_profileSaving,
+            keyboardType: TextInputType.phone,
+            maxLength: 10,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(labelText: 'Parent mobile number', hintText: '10-digit mobile number', counterText: ''),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _profileSaving ? null : _saveStudentMobileNumber,
+              icon: _profileSaving
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.save_outlined),
+              label: Text(_profileSaving ? 'Saving…' : 'Update mobile number'),
+            ),
+          ),
+          if (_profileMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(_profileMessage!, style: const TextStyle(color: Color(0xFF65E7C8), fontSize: 12)),
+          ],
         ])),
         _card(ListTile(
           contentPadding: EdgeInsets.zero,

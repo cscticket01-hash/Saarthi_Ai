@@ -451,6 +451,25 @@ function VS_mobileAction(b){
   VS_set('school_settings',id,row);
   return {success:true,leaveRequest:row,duplicate:false};
  }
+ if(action==='mobile_profile_update'){
+  if(session.role!=='student')throw new Error('Only student profiles can update the parent mobile number');
+  const phone=String(b.mobileNumber||'').replace(/\D/g,'');
+  if(!/^[6-9]\d{9}$/.test(phone))throw new Error('Enter a valid 10-digit Indian mobile number');
+  const current=VS_get('students_directory',session.person.id);
+  if(!current||current.mobileLinkToken!==session.doc.linkToken||(current.mobileStableId||current.id)!==session.personId)
+   throw new Error('Student identity changed; sign in again');
+  if(String(current.parentContact||'').replace(/\D/g,'')===phone)
+   return {success:true,parentContact:phone,unchanged:true};
+  const next=Object.assign({},current,{parentContact:phone,updatedAt:Date.now()});
+  const operationId=VS_hash(JSON.stringify([VS_project(),session.personId,'mobile_profile_update',current._syncRevision||'',phone]));
+  const ack=VS_managedRecordUnlocked({
+   operation:'write',collection:'students_directory',id:current.id,data:next,
+   syncProtocol:2,operationId:operationId,expectedRecordRevision:current._syncRevision||''
+  },readContext);
+  if(!ack||ack.syncProtocol!==2||typeof ack.recordRevision!=='string'||!ack.recordRevision)
+   throw new Error('School did not return a verified profile update acknowledgement');
+  return {success:true,parentContact:phone,recordRevision:ack.recordRevision};
+ }
  if(action==='mobile_attendance_summary'){
   const today=VS_day(),rows=VS_query('attendance_records','personId',session.personId).filter(row=>row.role===session.role);
   const byDay=Object.create(null);
