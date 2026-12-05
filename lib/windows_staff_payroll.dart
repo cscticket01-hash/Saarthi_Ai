@@ -467,6 +467,22 @@ class StaffPayroll {
         'updatedAt':FieldValue.serverTimestamp(),
       },const SetOptions(merge:true));
     }
+    if(validatedProfile!=null&&staffId.startsWith('staff:')){
+      final directoryRef=db.collection('school_settings').doc('staff_payroll_directory');
+      final directory=(await directoryRef.get()).data();
+      _sameSchool(profile);
+      final staffRows=List<dynamic>.from(directory?['staff'] as List? ?? []);
+      final index=staffRows.indexWhere((row)=>row is Map&&row['id']==staffId);
+      if(index<0)throw StateError('Staff directory record is unavailable for employment update.');
+      final updated=Map<String,dynamic>.from(staffRows[index] as Map)
+        ..['joiningDate']=WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(validatedProfile['joiningDate'])!)
+        ..['employmentType']=validatedProfile['employmentType']
+        ..['contractEndDate']=validatedProfile['contractEndDate']
+        ..['updatedAt']=DateTime.now().millisecondsSinceEpoch;
+      staffRows[index]=updated;
+      batch.requireUnchanged(directoryRef,directory);
+      batch.set(directoryRef,{'staff':staffRows},const SetOptions(merge:true));
+    }
     await requireAdmin(profile,adminPassword);
     await batch.commit();
   });
