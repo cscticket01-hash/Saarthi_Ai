@@ -1180,9 +1180,9 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
         ?Map<String,dynamic>.from(row['attendanceAdjustment'] as Map):<String,dynamic>{};
     final attendanceDeduction=(attendanceAdjustment['amountPaise'] as num?)?.toInt()??0;
     final basic=(row['basicPaise'] as num?)?.toInt()??0;
-    final fixedBasic=(structure?['basicPaise'] as num?)?.toInt()
-        ??(row['salaryProfileSnapshot'] is Map
-          ?((row['salaryProfileSnapshot']['baseBasicPaise'] as num?)?.toInt()??basic):basic);
+    final fixedBasic=(row['salaryProfileSnapshot'] is Map
+          ?(row['salaryProfileSnapshot']['baseBasicPaise'] as num?)?.toInt():null)
+        ??(structure?['basicPaise'] as num?)?.toInt()??basic;
     final calculatedBase=(basic-attendanceDeduction).clamp(0,basic).toInt();
     final approvedBase=TextEditingController(text:StaffPayroll.format(
       (row['approvedBasePaise'] as num?)?.toInt()??calculatedBase));
