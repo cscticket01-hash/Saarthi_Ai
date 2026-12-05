@@ -1066,10 +1066,28 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     if ((old != null && adminPassword == null) || !mounted) return;
     const keys = ['basicPaise', 'allowancePaise', 'bonusPaise', 'overtimePaise', 'deductionPaise'];
     const labels = ['Basic salary', 'Allowances', 'Bonus', 'Overtime', 'Deductions / advance adjustment'];
-    final template=old==null?await StaffPayroll.structure(_profile,person['id'].toString()):null;
+    final template=await StaffPayroll.structure(_profile,person['id'].toString());
     if(!mounted)return;
+    if(old==null&&template==null){
+      setState(()=>_error='Complete Employment & Salary Structure before calculating this employee payroll.');
+      return;
+    }
+    final fullWorkingDays=await StaffPayroll.loadWorkingDays(_profile,month);
+    final dateProfile=old!=null&&old['salaryProfileSnapshot'] is Map
+        ?Map<String,dynamic>.from(old['salaryProfileSnapshot'] as Map)
+        :template??const <String,dynamic>{};
+    final workingDays=WindowsEmploymentSalaryProfile.eligibleWorkingDays(dateProfile,fullWorkingDays);
+    if(workingDays.isEmpty){
+      setState(()=>_error='This employee has no eligible school working days in $month. Review joining / contract dates.');
+      return;
+    }
+    final effectiveBasic=template==null?0:WindowsEmploymentSalaryProfile.effectiveBasicPaise(template,month);
+    final salaryDefaults=old??<String,dynamic>{
+      ...?template,
+      'basicPaise':(effectiveBasic*workingDays.length/fullWorkingDays.length).round(),
+      'allowancePaise':(((template?['allowancePaise'] as num?)?.toInt()??0)*workingDays.length/fullWorkingDays.length).round(),
+    };
     final present=await StaffPayroll.verifiedAttendanceDays(_profile,person,month);
-    final workingDays=await StaffPayroll.loadWorkingDays(_profile,month);
     final leave=await StaffPayroll.approvedLeave(_profile,person['id'].toString(),month);
     final approved=StaffPayroll.approvedUnpaidDays(leave,workingDays,present,DateTime.now());
     final verifiedAbsent=await StaffPayroll.verifiedAbsentDays(_profile,person,month);
@@ -1077,7 +1095,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     final verifiedAbsentForDeduction=verifiedAbsent.intersection(workingDays).difference(present).difference(paidLeave);
     if(!mounted)return;
     final priorAttendance=old?['attendanceAdjustment'] is Map?Map<String,dynamic>.from(old!['attendanceAdjustment'] as Map):<String,dynamic>{};
-    final controllers = [for (final k in keys) TextEditingController(text: StaffPayroll.format((((old??template)?[k] as num?)?.toInt() ?? 0)-(k=='deductionPaise'?((priorAttendance['amountPaise'] as num?)?.toInt()??0):0)))];
+    final controllers = [for (final k in keys) TextEditingController(text: StaffPayroll.format(((salaryDefaults[k] as num?)?.toInt() ?? 0)-(k=='deductionPaise'?((priorAttendance['amountPaise'] as num?)?.toInt()??0):0)))];
     final priorDates={...(priorAttendance['unpaidDates'] as List? ?? const []).whereType<String>(),
       ...(priorAttendance['verifiedAbsentDates'] as List? ?? const []).whereType<String>()};
     final unpaid=TextEditingController(text:priorDates.join(', '));
