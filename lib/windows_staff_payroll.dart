@@ -584,6 +584,85 @@ class StaffPayroll {
     await batch.commit();
     return row;
   });
+  static Future<void> approveSalary(String profile,String id,{
+      required int approvedBasePaise,
+      required List<Map<String,dynamic>> bonusItems,
+      required List<Map<String,dynamic>> allowanceItems,
+      required String reason,
+      required String adminPassword,
+  })=>_serial(()async{
+    await requireAdmin(profile,adminPassword);
+    await _durable(profile);
+    final ref=FirebaseFirestore.instance.collection('teacher_salary').doc(id);
+    final row=(await ref.get()).data();
+    _sameSchool(profile);
+    if(row==null||row['netPaise'] is! num||row['month'] is! String)throw StateError('Monthly salary record is missing.');
+    await _requireMonthOpen(profile,row['month'] as String);
+    await WindowsPayrollRecoveryPilot.guardStaff(row['staffId']?.toString()??'');
+    if(row['salaryLocked']==true)throw StateError('Salary is approved and locked. Reopen it with Admin Password before changing.');
+    if(approvedBasePaise<0||reason.trim().isEmpty||reason.trim().length>500)throw ArgumentError('Enter an approved salary and a reason for the adjustment.');
+    List<Map<String,dynamic>> normalizeItems(List<Map<String,dynamic>> values,String label){
+      if(values.length>20)throw ArgumentError('A maximum of 20 $label entries is allowed.');
+      final result=<Map<String,dynamic>>[];
+      for(final item in values){
+        final name=item['name']?.toString().trim()??'',amount=item['amountPaise'];
+        if(name.isEmpty||name.length>100||amount is! int||amount<0||amount>99999999999)throw ArgumentError('Check every $label name and amount.');
+        if(amount>0)result.add({'name':name,'amountPaise':amount});
+      }
+      return result;
+    }
+    final bonuses=normalizeItems(bonusItems,'bonus');
+    final allowances=normalizeItems(allowanceItems,'allowance');
+    final bonusTotal=bonuses.fold<int>(0,(sum,item)=>sum+(item['amountPaise'] as int));
+    final additionalAllowance=allowances.fold<int>(0,(sum,item)=>sum+(item['amountPaise'] as int));
+    final basic=(row['basicPaise'] as num?)?.toInt()??0;
+    final allowance=(row['allowancePaise'] as num?)?.toInt()??0;
+    final overtime=(row['overtimePaise'] as num?)?.toInt()??0;
+    final deduction=(row['deductionPaise'] as num?)?.toInt()??0;
+    final attendance=row['attendanceAdjustment'] is Map
+        ?(row['attendanceAdjustment']['amountPaise'] as num?)?.toInt()??0:0;
+    if(basic<0||allowance<0||overtime<0||deduction<0||attendance<0||attendance>deduction)
+      throw StateError('Stored salary components require review.');
+    final calculatedBase=basic-attendance;
+    final otherDeduction=deduction-attendance;
+    final schoolAdjustment=approvedBasePaise-calculatedBase;
+    final netAmount=approvedBasePaise+allowance+additionalAllowance+bonusTotal+overtime-otherDeduction;
+    if(netAmount<0)throw ArgumentError('Deductions cannot exceed the approved salary.');
+    final alreadyPaid=paid(row);
+    if(netAmount<alreadyPaid)throw StateError('Approved salary cannot be lower than payments already recorded.');
+    final timestamp=DateTime.now().millisecondsSinceEpoch;
+    await WindowsLocalSecurity.initialize();
+    await requireAdmin(profile,adminPassword);
+    final event={
+      'id':'salary-approval:${SchoolPersonIdentity.newGeneration()}',
+      'calculatedBasePaise':calculatedBase,
+      'approvedBasePaise':approvedBasePaise,
+      'schoolAdjustmentPaise':schoolAdjustment,
+      'bonusPaise':bonusTotal,
+      'additionalAllowancePaise':additionalAllowance,
+      'reason':reason.trim(),
+      'approvedAt':timestamp,
+      if(WindowsLocalSecurity.configured)'approvedBy':WindowsLocalSecurity.adminId,
+    };
+    final history=List<dynamic>.from(row['salaryApprovalHistory'] as List? ?? []);
+    history.add(event);
+    final batch=FirebaseFirestore.instance.batch();
+    batch.requireUnchanged(ref,row);
+    batch.set(ref,{
+      'schoolAdjustmentPaise':schoolAdjustment,
+      'approvedBasePaise':approvedBasePaise,
+      'bonusPaise':bonusTotal,'bonusItems':bonuses,
+      'additionalAllowancePaise':additionalAllowance,
+      'additionalAllowanceItems':allowances,
+      'netPaise':netAmount,'amount':netAmount/100,
+      'paidPaise':alreadyPaid,'balancePaise':netAmount-alreadyPaid,
+      'status':alreadyPaid==netAmount?'Paid':alreadyPaid==0?'Pending':'Part paid',
+      'salaryApproval':event,'salaryApprovalHistory':history,
+      'updatedAt':timestamp,
+    },const SetOptions(merge:true));
+    await batch.commit();
+  });
+
   static Future<void> recordPayment(String profile, String id, int amount, {required String paymentId,
       required DateTime date, required String mode, String reference = ''}) => _serial(() async {
     await _durable(profile);
