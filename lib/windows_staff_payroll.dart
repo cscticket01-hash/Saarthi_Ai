@@ -534,14 +534,19 @@ class StaffPayroll {
     final employee = current.single;
     await WindowsPayrollRecoveryPilot.guardStaff(employee['id'].toString());
     if(attendanceAdjustment!=null){
-      final dates=attendanceAdjustment['unpaidDates'],rate=attendanceAdjustment['ratePaise'],reason=attendanceAdjustment['reason'];
-      if(dates is! List||rate is! int||rate<0||reason is! String||reason.trim().isEmpty)throw StateError('Attendance adjustment requires approved dates, rate and reason.');
+      final unpaidDates=attendanceAdjustment['unpaidDates'] as List? ?? const [];
+      final absentDates=attendanceAdjustment['verifiedAbsentDates'] as List? ?? const [];
+      final dates=[...unpaidDates,...absentDates],rate=attendanceAdjustment['ratePaise'],reason=attendanceAdjustment['reason'];
+      if(rate is! int||rate<0||reason is! String||reason.trim().isEmpty)throw StateError('Attendance adjustment requires verified dates, rate and reason.');
       final present=await verifiedAttendanceDays(profile,employee,month);
+      final verifiedAbsent=await verifiedAbsentDays(profile,employee,month);
       final workingDays=await loadWorkingDays(profile,month);
       final checked=validatedUnpaidDays(month,dates.join(','),present,DateTime.now(),workingDays:workingDays);
       final leave=await approvedLeave(profile,employee['id'].toString(),month);
       final required=approvedUnpaidDays(leave,workingDays,present,DateTime.now());
-      if(!checked.containsAll(required)||checked.any((d)=>leave[d]=='paid'))throw StateError('Attendance deduction must include approved unpaid leave and exclude paid leave.');
+      final paidLeave=leave.entries.where((e)=>e.value=='paid').map((e)=>e.key).toSet();
+      final requiredAbsent=verifiedAbsent.intersection(workingDays).difference(present).difference(paidLeave);
+      if(!checked.containsAll(required)||!checked.containsAll(requiredAbsent)||checked.any((d)=>leave[d]=='paid'))throw StateError('Attendance deduction must include verified unpaid leave and verified absence, and exclude paid leave.');
       if(checked.length*rate>deduction||attendanceAdjustment['amountPaise']!=checked.length*rate)throw StateError('Invalid attendance deduction.');
       await requireAdmin(profile,adminPassword);
     }
@@ -579,7 +584,7 @@ class StaffPayroll {
       'deductionPaise': deduction, 'schoolAdjustmentPaise':0,
       'netPaise': amount, 'amount': amount / 100,
       if(attendanceAdjustment!=null)'attendanceAdjustment':attendanceAdjustment,
-      if(attendanceAdjustment!=null)'attendanceSummary':'${(attendanceAdjustment['unpaidDates'] as List).length} verified unpaid / absent days',
+      if(attendanceAdjustment!=null)'attendanceSummary':'${((attendanceAdjustment['unpaidDates'] as List? ?? const []).length+(attendanceAdjustment['verifiedAbsentDates'] as List? ?? const []).length)} verified unpaid / absent days',
       'paidPaise': alreadyPaid, 'balancePaise': amount - alreadyPaid,
       'status': alreadyPaid == amount ? 'Paid' : alreadyPaid == 0 ? 'Pending' : 'Part paid',
       'updatedAt': DateTime.now().millisecondsSinceEpoch};
@@ -1003,20 +1008,28 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     final workingDays=await StaffPayroll.loadWorkingDays(_profile,month);
     final leave=await StaffPayroll.approvedLeave(_profile,person['id'].toString(),month);
     final approved=StaffPayroll.approvedUnpaidDays(leave,workingDays,present,DateTime.now());
+    final verifiedAbsent=await StaffPayroll.verifiedAbsentDays(_profile,person,month);
+    final paidLeave=leave.entries.where((e)=>e.value=='paid').map((e)=>e.key).toSet();
+    final verifiedAbsentForDeduction=verifiedAbsent.intersection(workingDays).difference(present).difference(paidLeave);
     if(!mounted)return;
     final priorAttendance=old?['attendanceAdjustment'] is Map?Map<String,dynamic>.from(old!['attendanceAdjustment'] as Map):<String,dynamic>{};
     final controllers = [for (final k in keys) TextEditingController(text: StaffPayroll.format((((old??template)?[k] as num?)?.toInt() ?? 0)-(k=='deductionPaise'?((priorAttendance['amountPaise'] as num?)?.toInt()??0):0)))];
-    final unpaid=TextEditingController(text:(priorAttendance['unpaidDates'] as List? ?? []).join(', '));
+    final priorDates={...(priorAttendance['unpaidDates'] as List? ?? const []).whereType<String>(),
+      ...(priorAttendance['verifiedAbsentDates'] as List? ?? const []).whereType<String>()};
+    final unpaid=TextEditingController(text:priorDates.join(', '));
     final rate=TextEditingController(text:StaffPayroll.format((priorAttendance['ratePaise'] as num?)?.toInt()??0));
     final reason=TextEditingController(text:priorAttendance['reason']?.toString()??'');
     Map<String,dynamic>? adjustment(){
       final dates=StaffPayroll.validatedUnpaidDays(month,unpaid.text,present,DateTime.now(),workingDays:workingDays);
-      if(!dates.containsAll(approved)||dates.any((d)=>leave[d]=='paid'))throw StateError('Include approved unpaid leave; exclude paid leave.');
+      if(!dates.containsAll(approved)||!dates.containsAll(verifiedAbsentForDeduction)||dates.any((d)=>leave[d]=='paid'))throw StateError('Include verified absence and approved unpaid leave; exclude paid leave.');
       if(dates.isEmpty&&priorAttendance.isEmpty)return null;
       final perDay=StaffPayroll.money(rate.text);
       if(dates.isNotEmpty&&perDay<=0)throw StateError('Enter a positive approved deduction per day.');
       if(reason.text.trim().isEmpty)throw StateError('Enter the approved attendance adjustment reason.');
-      return {'unpaidDates':dates.toList()..sort(),'ratePaise':perDay,'amountPaise':dates.length*perDay,'reason':reason.text.trim()};
+      final absent=dates.intersection(verifiedAbsentForDeduction);
+      final unpaidLeave=dates.difference(absent);
+      return {'unpaidDates':unpaidLeave.toList()..sort(),'verifiedAbsentDates':absent.toList()..sort(),
+        'ratePaise':perDay,'amountPaise':dates.length*perDay,'reason':reason.text.trim()};
     }
     await _editor('${person['name']} • $month', (setD) {
       String net = '—';
@@ -1024,9 +1037,9 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       return [for (var i = 0; i < controllers.length; i++) TextField(controller: controllers[i],
         keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setD(() {}),
         decoration: InputDecoration(labelText: labels[i], prefixText: '₹ ')),
-        Text('School working days: ${workingDays.length} • Recorded QR present days: ${present.where(workingDays.contains).length}. Closed days cannot be deducted. Missing scans do not establish absence. Enter only approved unpaid dates; paid leave is excluded.'),
+        Text('School working days: ${workingDays.length} • Present: ${present.intersection(workingDays).length} • Verified absent: ${verifiedAbsentForDeduction.length}. Missing scans do not establish absence; only verified absence and approved unpaid leave are deductible.'),
         Text('Approved paid leave: ${leave.values.where((v)=>v=='paid').length} • Eligible approved unpaid leave: ${approved.length}'),
-        OutlinedButton(onPressed:workingDays.isEmpty?null:(){try{final days=approved.toList()..sort();final daily=StaffPayroll.proratedDailyRate(StaffPayroll.money(controllers.first.text),workingDays.length);setD((){unpaid.text=days.join(', ');rate.text=StaffPayroll.format(daily);reason.text='Admin-approved leave; basic salary / school working days';});}catch(_){setD(()=>rate.text='');}},child:const Text('Apply approved unpaid leave')),
+        OutlinedButton(onPressed:workingDays.isEmpty?null:(){try{final days={...approved,...verifiedAbsentForDeduction}.toList()..sort();final daily=StaffPayroll.proratedDailyRate(StaffPayroll.money(controllers.first.text),workingDays.length);setD((){unpaid.text=days.join(', ');rate.text=StaffPayroll.format(daily);reason.text='Verified absence / approved unpaid leave; basic salary / school working days';});}catch(_){setD(()=>rate.text='');}},child:const Text('Apply verified absence & unpaid leave')),
         TextField(controller:unpaid,onChanged:(_)=>setD((){}),decoration:const InputDecoration(labelText:'Approved unpaid dates (YYYY-MM-DD, comma separated)')),
         TextField(controller:rate,onChanged:(_)=>setD((){}),keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Approved deduction per day',prefixText:'₹ ')),
         OutlinedButton(onPressed:workingDays.isEmpty?null:(){try{final daily=StaffPayroll.proratedDailyRate(StaffPayroll.money(controllers.first.text),workingDays.length);setD(()=>rate.text=StaffPayroll.format(daily));}catch(_){setD(()=>rate.text='');}},child:const Text('Calculate rate from basic salary / working days')),
