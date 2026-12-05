@@ -472,7 +472,7 @@ class StaffPayroll {
       final paidLeave={for(final e in leave.entries)if(e.value=='paid'&&working.contains(e.key)&&e.key.compareTo(today)<0)e.key};
       final absent={
         for(final day in verifiedAbsent)
-          if(working.contains(day)&&!present.contains(day)&&!paidLeave.contains(day))day,
+          if(working.contains(day)&&!present.contains(day)&&!paidLeave.contains(day)&&!unpaidLeave.contains(day))day,
       };
       final deductionDays={...unpaidLeave,...absent}..removeAll(present);
       final rate=deductionDays.isEmpty?0:proratedDailyRate(basic,working.length);
