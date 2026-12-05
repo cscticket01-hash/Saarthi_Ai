@@ -142,7 +142,7 @@ class WindowsEmploymentSalaryProfile {
       throw ArgumentError('Invalid salary month.');
     }
     final type = profile['incrementType']?.toString() ?? 'No Increment';
-    if (type == 'No Increment') return 0;
+    if (type.isEmpty || type == 'No Increment') return 0;
     final first = parseDate(profile['firstIncrementDate']);
     if (first == null) return 0; // Legacy structures do not acquire invented increments.
     final parts = month.split('-').map(int.parse).toList();
@@ -163,7 +163,8 @@ class WindowsEmploymentSalaryProfile {
     if (base is! int || base < 0) throw StateError('Saved basic salary requires review.');
     final count = incrementCount(profile, month);
     var amount = base;
-    final type = profile['incrementType']?.toString() ?? 'No Increment';
+    final type = (profile['incrementType']?.toString().isNotEmpty ?? false)
+        ? profile['incrementType'].toString() : 'No Increment';
     if (type == 'Percentage') {
       final bps = profile['incrementPercentBps'];
       if (bps is! int || bps <= 0 || bps > 10000) {
