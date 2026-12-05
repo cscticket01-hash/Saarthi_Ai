@@ -38,7 +38,7 @@ class WindowsEmploymentSalaryProfile {
 
   static int moneyPaise(String raw) {
     final text = raw.trim();
-    if (!RegExp(r'^\d{1,9}(\\.\d{1,2})?$').hasMatch(text)) {
+    if (!RegExp(r'^\d{1,9}(\.\d{1,2})?$').hasMatch(text)) {
       throw const FormatException('Enter a valid salary amount with up to two decimal places.');
     }
     final parts = text.split('.');
@@ -100,7 +100,7 @@ class WindowsEmploymentSalaryProfile {
     var first = '';
     if (increment == 'Percentage') {
       final raw = incrementValue.trim();
-      if (!RegExp(r'^\d{1,3}(\\.\d{1,2})?$').hasMatch(raw)) {
+      if (!RegExp(r'^\d{1,3}(\.\d{1,2})?$').hasMatch(raw)) {
         throw const FormatException('Enter the yearly increment percentage.');
       }
       final value = double.parse(raw);
