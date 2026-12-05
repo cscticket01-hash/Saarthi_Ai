@@ -1352,7 +1352,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
 
   void _switchAttendanceView(bool dashboard, {String role = 'student', String status = ''}) {
     setState(() {
-      if(_liveDashboard&&!dashboard)_day=DateTime.parse(attendanceDay(DateTime.now()));
+      if(dashboard||(_liveDashboard&&!dashboard))_day=DateTime.parse(attendanceDay(DateTime.now()));
       _liveDashboard = dashboard; _role = role; _period = 'day';
       _liveSearch = ''; _liveRole = 'all'; _liveStatus = dashboard ? '' : status;
       _search = ''; _classFilter = ''; _sectionFilter = ''; _statusFilter = '';
