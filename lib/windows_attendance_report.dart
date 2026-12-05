@@ -7,6 +7,16 @@ import 'attendance_schedule.dart';
 String attendanceReportDay(DateTime day) =>
     '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
 
+/// Default to the last completed period when a month or year is selected.
+DateTime attendanceReportDefaultDate(String period, DateTime now) {
+  switch(period){
+    case 'day': return DateTime(now.year,now.month,now.day);
+    case 'month': return DateTime(now.year,now.month,0);
+    case 'year': return DateTime(now.year-1,12,31);
+    default: throw ArgumentError.value(period);
+  }
+}
+
 String attendanceReportPeriod(DateTime day, String period) {
   final key = attendanceReportDay(day);
   switch (period) {
