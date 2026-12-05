@@ -454,6 +454,30 @@ class SchoolSession {
         .toList();
   }
 
+  Future<Map<String, dynamic>> publishMobileNotice({
+    required String title,
+    required String description,
+    required String audience,
+    required String classId,
+  }) async {
+    if (link?.role != 'teacher') throw SchoolAccessDenied('Only teachers can publish mobile notices.');
+    final cleanTitle = title.trim(), cleanDescription = description.trim();
+    if (cleanTitle.length < 3 || cleanTitle.length > 100 || cleanDescription.length < 5 || cleanDescription.length > 1200)
+      throw ArgumentError('Notice title or message is outside the allowed length.');
+    if (!{'class', 'school'}.contains(audience) || !RegExp(r'^[0-9]{1,2}$').hasMatch(classId))
+      throw ArgumentError('Invalid notice audience or class.');
+    final origin = _generation;
+    final requestId = 'mn-\${DateTime.now().microsecondsSinceEpoch}-\${origin}';
+    final result = await schoolCall('mobile_notice_create', {
+      'clientNoticeId': requestId, 'title': cleanTitle, 'description': cleanDescription,
+      'audience': audience, 'classId': classId,
+    });
+    if (origin != _generation || result['success'] != true || result['notice'] is! Map ||
+        (result['notice'] as Map)['schoolId'] != link?.schoolId)
+      throw SchoolAccessDenied('The school did not confirm this notice.');
+    return Map<String, dynamic>.from(result['notice'] as Map);
+  }
+
   Future<void> updateStudentMobileNumber(String mobileNumber) async {
     if (link?.role != 'student')
       throw SchoolAccessDenied('Only the signed-in student profile can update its mobile number.');
@@ -1795,6 +1819,7 @@ class SchoolSession {
         'feeStructures',
       },
       if (link?.role == 'teacher' || link?.role == 'office_staff' || link?.role == 'other_staff') 'salary',
+      'mobileNotices',
     };
     final groupCheckpoints = <String, Map<String, String>>{};
     for (final entry in dashboard.entries) {
