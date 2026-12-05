@@ -620,6 +620,10 @@ void main() {
       'active': true,
     });
     final savedGuard = (await OtherStaffDirectory.load(profile)).single;
+    final savedSalaryProfile=await StaffPayroll.structure(profile,savedGuard['id'].toString());
+    expect(savedSalaryProfile?['employmentType'],'Permanent');
+    expect(savedSalaryProfile?['basicPaise'],150000);
+    expect(savedGuard['joiningDate'],'01/01/2026');
     expect(savedGuard['country'], 'India');
     expect(savedGuard['state'], 'Assam');
     expect(savedGuard['district'], 'Sribhumi');
