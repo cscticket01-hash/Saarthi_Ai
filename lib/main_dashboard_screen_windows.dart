@@ -16872,7 +16872,10 @@ class _AddTeacherScreenState
                           DropdownMenuItem(value: 'Fixed Amount', child: Text('Fixed Amount')),
                           DropdownMenuItem(value: 'No Increment', child: Text('No Increment')),
                         ],
-                        onChanged: _saving ? null : (v) => setState(() => _incrementType = v ?? _incrementType),
+                        onChanged: _saving ? null : (v) => setState(() {
+                          _incrementType = v ?? _incrementType;
+                          _incrementValueCtrl.text = _incrementType == 'Percentage' ? '10' : _incrementType == 'Fixed Amount' ? '' : '';
+                        }),
                       ),
                       if (_incrementType.isNotEmpty && _incrementType != 'No Increment') ...[
                         const SizedBox(height: 10),
