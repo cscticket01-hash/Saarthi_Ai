@@ -113,7 +113,10 @@ class WindowsEmploymentSalaryProfile {
     if (increment != 'No Increment') {
       final firstDate = parseDate(firstIncrementDate);
       if (firstDate == null) throw const FormatException('First increment date is required.');
-      if (firstDate.isBefore(joined)) throw const FormatException('First increment date cannot be before joining date.');
+      final nextYear=joined.year+1;
+      final lastDay=DateTime(nextYear,joined.month+1,0).day;
+      final earliest=DateTime(nextYear,joined.month,math.min(joined.day,lastDay));
+      if (firstDate.isBefore(earliest)) throw const FormatException('First increment date must be at least one year after joining.');
       first = dateKey(firstDate);
     }
 
