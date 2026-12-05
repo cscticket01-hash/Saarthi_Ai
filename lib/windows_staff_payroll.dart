@@ -1079,7 +1079,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
         final today=DateTime.now().toIso8601String().substring(0,10);
         final unpaid=StaffPayroll.approvedUnpaidDays(leave,working,present,DateTime.now());
         final paid={for(final e in leave.entries)if(e.value=='paid'&&working.contains(e.key)&&e.key.compareTo(today)<0)e.key};
-        final absent={for(final d in verifiedAbsent)if(working.contains(d)&&!present.contains(d)&&!paid.contains(d))d};
+        final absent={for(final d in verifiedAbsent)if(working.contains(d)&&!present.contains(d)&&!paid.contains(d)&&!unpaid.contains(d))d};
         final elapsed=working.where((d)=>d.compareTo(today)<=0).toSet();
         final presentDays=present.intersection(working);
         attendance={
@@ -1093,6 +1093,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       if(mounted)setState(()=>_error='Attendance could not be verified. Salary payment is paused: $e');
       return;
     }
+    final attendanceView=attendance??<String,dynamic>{};
     final attendanceAdjustment=row['attendanceAdjustment'] is Map
         ?Map<String,dynamic>.from(row['attendanceAdjustment'] as Map):<String,dynamic>{};
     final attendanceDeduction=(attendanceAdjustment['amountPaise'] as num?)?.toInt()??0;
@@ -1158,12 +1159,12 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
         Row(children:[const Text('Attendance • read only',style:TextStyle(fontWeight:FontWeight.bold)),const Spacer(),const Icon(Icons.lock_outline,size:16)]),
         Wrap(spacing:8,runSpacing:8,children:[
           for(final item in [
-            ['Working',attendance['workingDays']??'—'],
-            ['Present',attendance['presentDays']??'—'],
-            ['Verified absent',attendance['verifiedAbsentDays']??'—'],
-            ['Paid leave',attendance['approvedPaidLeaveDays']??'—'],
-            ['Unpaid leave',attendance['approvedUnpaidLeaveDays']??'—'],
-            ['Not marked',attendance['notMarkedDays']??'—'],
+            ['Working',attendanceView['workingDays']??'—'],
+            ['Present',attendanceView['presentDays']??'—'],
+            ['Verified absent',attendanceView['verifiedAbsentDays']??'—'],
+            ['Paid leave',attendanceView['approvedPaidLeaveDays']??'—'],
+            ['Unpaid leave',attendanceView['approvedUnpaidLeaveDays']??'—'],
+            ['Not marked',attendanceView['notMarkedDays']??'—'],
           ])
             Chip(label:Text('${item[0]}: ${item[1]}')),
         ]),
@@ -1182,7 +1183,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           const SizedBox(width:8),
           Expanded(child:TextField(controller:bonusRows[i]['amount'],keyboardType:const TextInputType.numberWithOptions(decimal:true),
             onChanged:(_){setD((){});refreshPaymentAmount();},decoration:const InputDecoration(labelText:'Amount ₹'))),
-          IconButton(onPressed:()=>setD(()=>bonusRows.removeAt(i)),icon:const Icon(Icons.delete_outline)),
+          IconButton(onPressed:()=>setD((){bonusRows.removeAt(i);refreshPaymentAmount();}),icon:const Icon(Icons.delete_outline)),
         ]),
         TextButton.icon(onPressed:()=>setD(()=>addRow(bonusRows,name:'Festival Bonus')),
           icon:const Icon(Icons.add),label:const Text('Add bonus')),
@@ -1194,7 +1195,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           const SizedBox(width:8),
           Expanded(child:TextField(controller:allowanceRows[i]['amount'],keyboardType:const TextInputType.numberWithOptions(decimal:true),
             onChanged:(_){setD((){});refreshPaymentAmount();},decoration:const InputDecoration(labelText:'Amount ₹'))),
-          IconButton(onPressed:()=>setD(()=>allowanceRows.removeAt(i)),icon:const Icon(Icons.delete_outline)),
+          IconButton(onPressed:()=>setD((){allowanceRows.removeAt(i);refreshPaymentAmount();}),icon:const Icon(Icons.delete_outline)),
         ]),
         TextButton.icon(onPressed:()=>setD(()=>addRow(allowanceRows,name:'Special Allowance')),
           icon:const Icon(Icons.add),label:const Text('Add allowance')),
