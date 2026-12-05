@@ -192,7 +192,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           }
         }
       }
-      if (role == 'student') {
+      if (selectedRoles.contains('student')) {
         final rosterByPerson=<String,List<Map<String,dynamic>>>{};
         for(final person in roster){
           final id=attendanceReportIdentity(person);
