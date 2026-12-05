@@ -160,6 +160,8 @@ class OtherStaffDirectory {
         'name': name,
         'employeeId': employee,
         'designation': designation,
+        'employmentType':salaryProfile['employmentType'],
+        'contractEndDate':salaryProfile['contractEndDate'],
         'active': person['active'] != false,
         'updatedAt': DateTime.now().millisecondsSinceEpoch,
       };
