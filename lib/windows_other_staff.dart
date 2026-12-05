@@ -160,6 +160,7 @@ class OtherStaffDirectory {
         'name': name,
         'employeeId': employee,
         'designation': designation,
+        'joiningDate':WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(salaryProfile['joiningDate'])!),
         'employmentType':salaryProfile['employmentType'],
         'contractEndDate':salaryProfile['contractEndDate'],
         'active': person['active'] != false,
