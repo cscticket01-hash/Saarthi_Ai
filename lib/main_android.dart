@@ -77,6 +77,7 @@ Future<void> _registerManagedNotifications() async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SchoolSession.instance.discardHistoricalIdPdf = true;
   runApp(
     MobileStartupGate(
       restore: SchoolSession.instance.restore,
