@@ -549,6 +549,31 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   }
  }
  async function signedRequest(m,body){return googlePressure.run(googleQuotaScopes[m.schoolId]||m.schoolId,'SCRIPT_QUOTA_EXCEEDED',()=>signedRequestRaw(m,body));}
+ async function readDocumentTemplateSelection(schoolId){
+     const record={action:'managed_records',operation:'read',collection:'school_settings',
+      id:'document_templates',syncProtocol:2,liveProtocol:1};
+     const member={schoolId};
+     if(liveSync.enabled(schoolId)){
+      const state=await liveMigration.state(schoolId,'school_settings');
+      if(state==='active')return liveGateway.records(schoolId,record,body=>signedRequest(member,body));
+      if(state==='rolling_back'||state==='preparing')fail(503,'School selection authority is changing');
+     }
+     // Legacy Script point reads do not need the live transport flag.
+     // Older Script deployments can return a complete collection instead;
+     // accept only an explicitly complete verified record map, never a
+     // partial response or a stale Drive backup of an active live owner.
+     const {liveProtocol,...legacy}=record;
+     const reply=await signedRequest(member,legacy);
+     if(reply.pointRead===true)return reply;
+     if(reply.success===true&&reply.schoolId===schoolId&&reply.syncProtocol===2&&
+        typeof reply.collectionRevision==='string'&&!reply.unchanged&&!reply.partial&&
+        !reply.partialRecords&&!reply.missingRecords?.length&&reply.records&&
+        typeof reply.records==='object'&&!Array.isArray(reply.records)&&
+        Object.hasOwn(reply.records,'document_templates')){
+       return {...reply,pointRead:true,records:{document_templates:reply.records.document_templates}};
+     }
+     return reply;
+ }
  async function signedRequestRaw(m,body){const started=performance.now();const s=await cachedRead(storageStates,m.schoolId,()=>db.doc('school_storage_private/'+m.schoolId).get());if(!s.exists||s.data().ready!==true)fail(409,'Developer must connect this school Apps Script first','SCHOOL_STORAGE_NOT_CONNECTED');const c=s.data(),payload=JSON.stringify(body),timestamp=now(),nonce=randomBytes(24).toString('hex'),signature=createHmac('sha256',unprotect(c.secret,encryptionKey)).update(m.schoolId+'\n'+timestamp+'\n'+nonce+'\n'+payload).digest('hex');let url=scriptUrl(c.url);const scriptStarted=performance.now(),scriptSignal=AbortSignal.timeout(90000);let response=await fetchScript(url,{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify({schoolId:m.schoolId,timestamp,nonce,payload,signature}),signal:scriptSignal});const redirects=new Set([301,302,303,307,308]),seen=new Set();let hops=0;while(redirects.has(response.status)){if(hops++>=5)fail(502,'School script redirect limit exceeded','SCRIPT_REDIRECT_LIMIT');let target;try{const location=response.headers.get('location');if(!location)throw Error();target=new URL(location,url);}catch{fail(502,'School script redirect rejected','SCRIPT_REDIRECT_REJECTED');}if(target.protocol!=='https:'||target.hostname!=='script.googleusercontent.com'||target.username||target.password||target.port)fail(502,'School script redirect rejected','SCRIPT_REDIRECT_REJECTED');if(seen.has(target.href))fail(502,'School script redirect limit exceeded','SCRIPT_REDIRECT_LIMIT');seen.add(target.href);url=target.href;response=await fetchScript(url,{method:'GET',redirect:'manual',signal:scriptSignal},'redirect');}if(response.status===429)throw quotaError('SCRIPT_QUOTA_EXCEEDED',retryAfterMillis(response.headers?.get('retry-after'),now())||60000);if(!response.ok)fail(502,'School script request failed','SCRIPT_HTTP_ERROR');const raw=await readScript(response);if(raw.length>30*1024*1024)fail(502,'School script response is too large');let out;try{out=JSON.parse(raw);}catch{fail(502,'School script returned invalid JSON','SCRIPT_INVALID_RESPONSE');}if(!out||typeof out!=='object'||Array.isArray(out))fail(502,'School script returned an invalid signed response; pending changes are retained','SCRIPT_INVALID_RESPONSE');if(!Object.hasOwn(out,'schoolId'))fail(502,'School script did not return an authenticated school identity; pending changes are retained','SCRIPT_SIGNED_RESPONSE_UNVERIFIED');if(out.schoolId!==m.schoolId)fail(502,'School script identity or operation failed','SCRIPT_IDENTITY_MISMATCH');if(out.success!==true){if(!out.code&&typeof out.message==='string'){if(/quota|too many times|limit exceeded/i.test(out.message))out.code='SCRIPT_QUOTA_EXCEEDED';else if(/lock|timed out|timeout/i.test(out.message))out.code='SCRIPT_TIMEOUT';}if(out.code==='SCRIPT_QUOTA_EXCEEDED')fail(429,'Google school storage quota is temporarily exceeded; pending changes are retained','SCRIPT_QUOTA_EXCEEDED');if(out.code==='SCRIPT_TIMEOUT')fail(504,'School storage is busy; retry Sync. Existing data and pending changes are retained','SCRIPT_TIMEOUT');if(['SCRIPT_DELETE_ARCHIVE_PLAN_REVIEW','SCRIPT_DELETE_ARCHIVE_SCAN_REVIEW','SCRIPT_DELETE_ARCHIVE_GENERATION_REVIEW'].includes(out.code))fail(409,'School delete archive requires verified owner review; original data and operation are retained',out.code);if(['SCRIPT_SHEET_RECOVERY_REQUIRED','SCRIPT_STUDENT_PARENT_PENDING','SCRIPT_DELETE_EVERYWHERE_PENDING'].includes(out.code))fail(503,'Verified local Sheet recovery required before editing',out.code);if(out.code==='SCRIPT_EXTERNAL_EDIT_REVIEW_REQUIRED')fail(409,'External Sheet edit requires review',out.code);if(['SCRIPT_RECOVERY_MISMATCH','SCRIPT_STUDENT_GENERATION_DELETED','SCRIPT_SYNC_STATE_IDENTITY','SCRIPT_SYNC_STATE_UNAVAILABLE'].includes(out.code))fail(409,'School record recovery needs review',out.code);if(['SCRIPT_BLANK_SCHOOL_PROFILE','SCRIPT_EMPTY_PROFILE_OVERWRITE','SCRIPT_INVALID_SYNC_OPERATION'].includes(out.code))fail(422,'School record validation failed; original retained',out.code);if(['SCRIPT_STUDENT_SCAN_LIMIT','SCRIPT_STUDENT_SCAN_REVIEW'].includes(out.code))fail(409,'Student scan inventory exceeds its limit or requires review; original retained',out.code);if(out.code==='SCRIPT_DOCUMENT_REVISION_CONFLICT'||out.message==='Newer cloud document retained; resolve version conflict')fail(409,'Document version conflict; both copies retained','SCRIPT_DOCUMENT_REVISION_CONFLICT');if(out.message==='Student class/section/roll conflict')fail(409,'Student class/section/roll conflict','STUDENT_SLOT_CONFLICT');if(out.message==='Record revision conflict')rejectSignedRecord(m.schoolId,body,'RECORD_REVISION_CONFLICT','Record revision conflict');if(out.message==='Sync operation ID conflict')rejectSignedRecord(m.schoolId,body,'OPERATION_ID_CONFLICT','Sync operation ID conflict');if(body.action==='managed_mobile'&&out.message==='Student attendance is outside the school schedule')fail(400,out.message,'ATTENDANCE_SCHEDULE_CLOSED');const safe=['This QR is invalid or has not synced to this school. Ask the school to sync or regenerate the ID card.','Ask your school to regenerate this ID card.','Class, roll number or date of birth is incorrect','School session expired. Scan your ID again.','School session expired','School login required','School identity mismatch','This QR does not belong to the active school','School record or ID card was changed; scan again'];if(body.action==='managed_mobile'&&safe.includes(out.message))fail(403,out.message);const codes={'School data organization in progress; retry Sync. Pending data retained':'SCRIPT_MIGRATION_PENDING','Migration conflict; both versions retained':'SCRIPT_MIGRATION_CONFLICT','Verified school tab is missing; operator recovery required':'SCRIPT_MISSING_MIGRATED_TAB','School record verification failed':'SCRIPT_RECORD_VERIFY_FAILED','Managed storage not prepared':'SCRIPT_STORAGE_NOT_PREPARED'};fail(502,'School script identity or operation failed',codes[out.message]||(['SCRIPT_ROOT_IDENTITY_MISMATCH','SCRIPT_WORKBOOK_IDENTITY_MISMATCH','SCRIPT_WORKBOOK_REVIEW_REQUIRED','SCRIPT_LEGACY_RECORD_REVIEW_REQUIRED','SCRIPT_FOREIGN_RECORD_REJECTED','SCRIPT_INVALID_SYNC_OPERATION','SCRIPT_DOCUMENT_REVISION_REQUIRED','SCRIPT_DOCUMENT_REVISION_CONFLICT','SCRIPT_MIGRATION_CONFLICT','SCRIPT_MISSING_MIGRATED_TAB','SCRIPT_RECORD_VERIFY_FAILED','SCRIPT_STORAGE_NOT_PREPARED','SCRIPT_MIGRATION_PENDING','SCRIPT_PERMISSION_DENIED','SCRIPT_QUOTA_EXCEEDED','SCRIPT_TIMEOUT','SCRIPT_TYPE_ERROR','SCRIPT_PARSE_ERROR'].includes(out.code)?out.code:'SCRIPT_OPERATION_FAILED'));}const verified={...out,syncTiming:{brokerPreparationMillis:Math.round(scriptStarted-started),scriptRoundTripMillis:Math.round(performance.now()-scriptStarted)}};return body.action==='managed_records'&&body.operation==='delete'&&body.deleteEverywhereVersion===1?await deleteEverywhere.finish(m.schoolId,body,verified):verified;}
  async function scriptRequest(url,body){
   let response=await fetchImpl(url,{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
@@ -622,31 +647,7 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   const admin=await developer(req),id=b.schoolId;
   if(action==='developer/managed/id-library/selection-usage'){
    return require('./global-id-card-library').readSelectionUsagePage({
-    db,cursor:b.cursor??null,readSelection:async schoolId=>{
-     const record={action:'managed_records',operation:'read',collection:'school_settings',
-      id:'document_templates',syncProtocol:2,liveProtocol:1};
-     const member={schoolId};
-     if(liveSync.enabled(schoolId)){
-      const state=await liveMigration.state(schoolId,'school_settings');
-      if(state==='active')return liveGateway.records(schoolId,record,body=>signedRequest(member,body));
-      if(state==='rolling_back'||state==='preparing')fail(503,'School selection authority is changing');
-     }
-     // Legacy Script point reads do not need the live transport flag.
-     // Older Script deployments can return a complete collection instead;
-     // accept only an explicitly complete verified record map, never a
-     // partial response or a stale Drive backup of an active live owner.
-     const {liveProtocol,...legacy}=record;
-     const reply=await signedRequest(member,legacy);
-     if(reply.pointRead===true)return reply;
-     if(reply.success===true&&reply.schoolId===schoolId&&reply.syncProtocol===2&&
-        typeof reply.collectionRevision==='string'&&!reply.unchanged&&!reply.partial&&
-        !reply.partialRecords&&!reply.missingRecords?.length&&reply.records&&
-        typeof reply.records==='object'&&!Array.isArray(reply.records)&&
-        Object.hasOwn(reply.records,'document_templates')){
-       return {...reply,pointRead:true,records:{document_templates:reply.records.document_templates}};
-     }
-     return reply;
-    }
+    db,cursor:b.cursor??null,readSelection:readDocumentTemplateSelection
    });
   }
   if(action.startsWith('developer/managed/id-library/'))return globalIdCards.developerAction(action.substring('developer/managed/id-library/'.length),b,admin);
@@ -896,9 +897,36 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
   if(!lease(m).allowed||e.status!=='trial'&&e.activated!==true)fail(403,'Unable to connect: school trial or licence has ended');
   // Windows presence is monitoring only. Signed school storage and current licence
   // authorize mobile access independently of the management PC's availability.
-  if(!b.request||typeof b.request!=='object'||JSON.stringify(b.request).length>(b.request.action==='mobile_dashboard'?220000:b.request.action==='mobile_class_submit'?150000:16000)||!['mobile_login','mobile_refresh','mobile_logout','mobile_heartbeat','mobile_dashboard','mobile_notice','mobile_attendance_list','mobile_leave_request','mobile_mark_attendance','mobile_attendance_status','mobile_class_roster','mobile_class_submit','mobile_class_attendance_status','mobile_asset','mobile_document','mobile_atomic_idcard','mobile_atomic_portrait','mobile_atomic_document','mobile_complaint','mobile_complaints'].includes(b.request.action))fail(400,'Invalid mobile operation');
+  if(!b.request||typeof b.request!=='object'||JSON.stringify(b.request).length>(b.request.action==='mobile_dashboard'?220000:b.request.action==='mobile_class_submit'?150000:16000)||!['mobile_login','mobile_refresh','mobile_logout','mobile_heartbeat','mobile_dashboard','mobile_notice','mobile_attendance_list','mobile_leave_request','mobile_mark_attendance','mobile_attendance_status','mobile_class_roster','mobile_class_submit','mobile_class_attendance_status','mobile_asset','mobile_current_id_template','mobile_document','mobile_atomic_idcard','mobile_atomic_portrait','mobile_atomic_document','mobile_complaint','mobile_complaints'].includes(b.request.action))fail(400,'Invalid mobile operation');
   if(b.request.action==='mobile_login'&&b.request.cardIssueId&&!cardReaderEnforced)fail(503,'Issued card readers are not enabled','CARD_READER_DISABLED');
   const cardContext=b.request.action==='mobile_login'?null:await readCard(b.schoolId,b.request);
+  if(b.request.action==='mobile_current_id_template'){
+   const session=await signed(m,{action:'managed_mobile',
+    request:{action:'mobile_session_verify',sessionToken:b.request.sessionToken,includeIdCardUid:true},lease:{schoolId:m.schoolId,expiresAt:e.expiresAt}});
+   const kind={student:'studentId',teacher:'teacherId',office_staff:'otherStaffId',other_staff:'otherStaffId'}[session.role];
+   if(!kind||typeof session.personId!=='string')fail(403,'School ID session is unavailable');
+   const reply=await readDocumentTemplateSelection(m.schoolId);
+   if(reply.schoolId!==m.schoolId||reply.success!==true||reply.syncProtocol!==2||reply.pointRead!==true||
+      !reply.records||reply.partial||reply.partialRecords||reply.missingRecords?.length)
+    fail(503,'School ID template selection could not be verified');
+   const row=reply.records.document_templates;
+   if(row?.schoolId&&row.schoolId!==m.schoolId)fail(502,'School template identity mismatch');
+   const selection=row&&!row._syncDeleted&&!row.deleted?row[kind]??null:null;
+   const id=typeof selection==='string'&&selection.startsWith('manifest:')?selection.slice(9):null;
+   const response={success:true,schoolId:m.schoolId,projectId:m.schoolId,selection,kind,
+    ...cardContext,verifiedStudentUid:session.verifiedStudentUid||''};
+   if(/^gid-[a-f0-9]{32}$/.test(id||'')){
+    try{
+     const packageReply=await globalIdCards.schoolAction(b.request.includePackage===true?'package':'access',{id},m,{selectedKind:kind});
+     const {uid,...available}=packageReply;
+     return {...available,...response};
+    }catch(error){
+     if(error.status===403||error.status===404)fail(409,'Selected school ID template is unavailable');
+     throw error;
+    }
+   }
+   return response;
+  }
   if(['mobile_atomic_idcard','mobile_atomic_portrait'].includes(b.request.action)){
    // Both published school media receivers use the identical signed mobile
    // session and original Durable Object owner; no second photo uploader.
