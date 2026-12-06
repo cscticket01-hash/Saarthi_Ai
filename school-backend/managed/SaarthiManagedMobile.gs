@@ -270,6 +270,14 @@ function VS_commitClassAttendance(b){
 function VS_mobileAction(b){
  const action=b.action;
  if(action==='mobile_project_info')return {projectId:VS_project(),windowsAdminProtection:!!PropertiesService.getScriptProperties().getProperty('VS_FIREBASE_API_KEY'),mobileProtocol:3};
+ if(action==='mobile_verify_login_identity'){
+  if(request.projectId!==school)throw new Error('School identity mismatch');
+  const verified=VS_person(b),person=verified.person;
+  const enteredDob=VS_dob(b.dob),savedDob=VS_dob(person.dob||person.dateOfBirth);
+  if(!enteredDob||!savedDob||enteredDob!==savedDob)throw new Error('Date of birth is incorrect');
+  VS_requireLicense();
+  return {personId:person.mobileStableId||person.id,role:verified.role};
+ }
  if(action==='mobile_login'){
   const expected=VS_project();if(b.projectId!==expected)throw new Error('The QR Firebase project and this school backend do not match');
   const verified=VS_person(b);const p=verified.person;

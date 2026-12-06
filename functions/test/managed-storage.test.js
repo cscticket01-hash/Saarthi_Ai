@@ -455,3 +455,18 @@ test('mobile versioned lists transfer only changed visible records and acknowled
  write('students_directory','pupil',{name:'Pupil',class:'2',rollNo:'1',dob:'2015-01-01',mobileLinkToken:token});
  const reScoped=mobile({...request,knownRevisions:first.revisions,knownGroupRecordRevisions});assert.equal(reScoped.success,true);assert.deepEqual(reScoped.groupRecordDeltas.feeStructures.ids,['class2']);assert.equal(reScoped.feeStructures[0].amount,20);
 });
+
+test('signed mobile identity verification checks DOB without issuing a session',()=>{
+ const f=storage(),token='q'.repeat(48),dob='2015-01-01';
+ for(const [role,collection] of [['student','students_directory'],['teacher','teachers_directory']]){
+  assert.equal(f.call({action:'managed_records',operation:'write',collection,id:role,data:{schoolId:A,name:'Synthetic',dob,mobileLinkToken:token}}).success,true);
+  const request={action:'mobile_verify_login_identity',projectId:A,personId:role,role,linkToken:token,dob};
+  const verify=overrides=>f.call({action:'managed_mobile',lease:{schoolId:A,expiresAt:Date.now()+60000},request:{...request,...overrides}});
+  const result=verify({});
+  assert.equal(result.success,true,JSON.stringify(result));
+  assert.equal(result.personId,role);
+  assert.equal(result.sessionToken,undefined);
+  assert.equal(verify({dob:'2015-01-02'}).success,false);
+  assert.equal(verify({projectId:B}).success,false);
+ }
+});
