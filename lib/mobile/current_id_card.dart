@@ -142,8 +142,16 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
       return await (() async {
         if (kind == 'photo' &&
             _session.dashboard['atomicPortraitBundle'] is Map) {
-          final portrait = await _session.publishedAtomicPortrait();
-          if (portrait != null) return portrait;
+          try {
+            final portrait = await _session.publishedAtomicPortrait().timeout(
+              const Duration(seconds: 2),
+            );
+            if (portrait != null) return portrait;
+          } on SchoolAccessDenied {
+            rethrow;
+          } catch (_) {
+            // Fall back to the signed school photo endpoint.
+          }
         }
         return _asset(kind);
       })().timeout(_artworkDeadline);
@@ -161,7 +169,8 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
     _refreshing = true;
     if (showSkeleton) setState(() => _loading = true);
     try {
-      final current = await _selection();
+      final previous = _card;
+      final current = await _selection(package: previous == null);
       if (!_current) return;
       final selected = current['selection'];
       if (selected is! String || !selected.startsWith('manifest:')) {
@@ -172,7 +181,6 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
         return;
       }
       final id = selected.substring(9);
-      final previous = _card;
       final packageHash = current['packageSha256'];
       final matches =
           previous?.selection == selected &&
@@ -186,7 +194,9 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
         manifest = previous.template;
         backgrounds = previous.backgrounds;
       } else if (IdCardCatalog.isGlobalId(id)) {
-        final response = await _selection(package: true);
+        final response = current['packageBase64'] is String
+            ? current
+            : await _selection(package: true);
         if (response['selection'] != selected ||
             response['packageSha256'] != packageHash) {
           throw StateError('School changed its ID template.');
