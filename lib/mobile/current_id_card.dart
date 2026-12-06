@@ -46,6 +46,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
   bool _loading = true;
   bool _refreshing = false;
   bool _loadFailed = false;
+  bool _artworkLoading = false;
   Object? _dashboardRevision;
 
   SchoolSession get _session => widget.session;
@@ -249,10 +250,10 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
           .where(const {'photo', 'logo', 'signature', 'seal'}.contains)
           .toSet()
           .toList();
-      final assets = await Future.wait(keys.map(_cardArtwork));
-      if (!_current) return;
       setState(() {
         _loadFailed = false;
+        _loading = false;
+        _artworkLoading = keys.isNotEmpty;
         _card = (
           selection: selected,
           packageHash: packageHash,
@@ -264,14 +265,34 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
             '_greenBlueVerifiedUid': current['verifiedStudentUid'] ?? '',
             'role': _link.role,
           },
-          images: {
-            for (var i = 0; i < keys.length; i++)
-              if (assets[i] != null) keys[i]: assets[i]!,
-          },
+          images: const <String, Uint8List>{},
           backgrounds: backgrounds,
           qr: _link.rawQr,
         );
       });
+      final layout = _card!;
+      await Future.wait(
+        keys.map((key) async {
+          final bytes = await _cardArtwork(key);
+          final visible = _card;
+          if (!_current ||
+              bytes == null ||
+              visible == null ||
+              !identical(visible.data, layout.data))
+            return;
+          setState(
+            () => _card = (
+              selection: visible.selection,
+              packageHash: visible.packageHash,
+              template: visible.template,
+              data: visible.data,
+              images: {...visible.images, key: bytes},
+              backgrounds: visible.backgrounds,
+              qr: visible.qr,
+            ),
+          );
+        }),
+      );
     } catch (_) {
       if (mounted)
         setState(() {
@@ -280,7 +301,12 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
         });
     } finally {
       _refreshing = false;
-      if (mounted && _loading) setState(() => _loading = false);
+      if (mounted && (_loading || _artworkLoading)) {
+        setState(() {
+          _loading = false;
+          _artworkLoading = false;
+        });
+      }
     }
   }
 
@@ -361,6 +387,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
       images: card.images,
       backgrounds: card.backgrounds,
       qr: card.qr,
+      actionsEnabled: !_artworkLoading,
       onDownload: () => _download(card),
     );
   }
