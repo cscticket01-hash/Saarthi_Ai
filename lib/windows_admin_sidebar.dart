@@ -1,3 +1,4 @@
+import 'windows_mobile_login_codes.dart';
 import 'windows_appearance.dart';
 import 'liquid_glass_theme.dart';
 import 'package:flutter/material.dart';
@@ -5,7 +6,7 @@ import 'windows_ui_localization.dart' as ui;
 
 enum WindowsAdminPage {
   dashboard, students, fees, exams, teachers, salary, support,
-  expenses, attendance, templates, mobileLoginCodes,
+  expenses, attendance, templates,
 }
 
 /// Both the dashboard drawer and analytics rail use this exact navigation.
@@ -16,7 +17,7 @@ class WindowsAdminSidebar extends StatelessWidget {
   final Widget header;
   final ValueChanged<WindowsAdminPage> onSelected;
   final VoidCallback onLogout;
-  static const entries = <(WindowsAdminPage, String, String, IconData, Color)>[
+  static const entries = <(WindowsAdminPage?, String, String, IconData, Color)>[
     (WindowsAdminPage.dashboard, 'Dashboard', 'School overview & notices', Icons.dashboard_rounded, Color(0xFF00D9A5)),
     (WindowsAdminPage.students, 'Student Records', 'Students, profiles & ID cards', Icons.people_alt_rounded, Color(0xFF00A884)),
     (WindowsAdminPage.fees, 'Fees Collection', 'Collect fees, receipts & dues', Icons.payments_rounded, Colors.greenAccent),
@@ -27,7 +28,7 @@ class WindowsAdminSidebar extends StatelessWidget {
     (WindowsAdminPage.expenses, 'School Expenses', 'Expense entry, ledger & reports', Icons.account_balance_wallet_rounded, Colors.amberAccent),
     (WindowsAdminPage.attendance, 'Attendance', 'Student / teacher records & calendar', Icons.fact_check_rounded, Color(0xFF69C2FF)),
     (WindowsAdminPage.templates, 'Templates', 'ID cards, report cards & receipts', Icons.dashboard_customize_rounded, Color(0xFFCE93D8)),
-    (WindowsAdminPage.mobileLoginCodes, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
+    (null, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
   ];
   @override
   Widget build(BuildContext context) { WindowsAppearance.watch(context); return  SizedBox(
@@ -43,12 +44,20 @@ class WindowsAdminSidebar extends StatelessWidget {
             child: Material(color: WindowsAppearance.primary.withValues(alpha: .07),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
                 side: BorderSide(color: WindowsAppearance.primary.withValues(alpha: .18))),
-              child: ListTile(key: ValueKey('admin-nav-${entry.$1.name}'),
+              child: ListTile(key: ValueKey('admin-nav-${entry.$1?.name ?? 'mobileLoginCodes'}'),
                 leading: Icon(entry.$4, color: WindowsAppearance.primary),
                 title: ui.Text(entry.$2, style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 12.5, fontWeight: FontWeight.w800)),
                 subtitle: ui.Text(entry.$3, maxLines: 2, style:  TextStyle(fontFamily: 'Segoe UI', fontSize: 10, color: WindowsAppearance.foreground(Colors.white54))),
                 trailing: Icon(Icons.chevron_right_rounded, color: WindowsAppearance.primary),
-                onTap: () => onSelected(entry.$1)),
+                onTap: () {
+                  if (entry.$1 == null) {
+                    Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const WindowsMobileLoginCodes(),
+                    ));
+                  } else {
+                    onSelected(entry.$1!);
+                  }
+                }),
             ),
           ),
         ])),
