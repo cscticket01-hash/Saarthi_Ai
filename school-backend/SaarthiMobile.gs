@@ -91,11 +91,17 @@ function VS_mobileAction(b){
   VS_touchPresence(session,b.version);
   const profile=VS_mobileSchoolProfile();
   const notices=VS_query('school_notices').sort((a,c)=>(c.timestamp||c.createdAt||0)-(a.timestamp||a.createdAt||0)).slice(0,100);
-  const studentClass=String(session.person.class||'').replace(/[^0-9]/g,'');
-  const mobileNotices=VS_query('school_settings').filter(row=>row.kind==='mobile_notice'&&row.status!=='deleted'&&(row.audience==='school'||(session.role==='student'&&row.audience==='class'&&String(row.classId||'').replace(/[^0-9]/g,'')===studentClass))).sort((a,c)=>(c.timestamp||0)-(a.timestamp||0)).slice(0,100);
+  const classKey=value=>{
+   const label=String(value||'').trim().toUpperCase().replace(/^CLASS\s*/,'');
+   const romans=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+   const index=romans.indexOf(label);
+   return index>=0?String(index+1):/^(?:[1-9]|1[0-2])$/.test(label)?label:'';
+  };
+  const studentClass=classKey(session.person.class);
+  const mobileNotices=VS_query('school_settings').filter(row=>row.kind==='mobile_notice'&&row.status!=='deleted'&&(row.audience==='school'||(session.role==='student'&&row.audience==='class'&&studentClass&&classKey(row.classId)===studentClass))).sort((a,c)=>(c.timestamp||0)-(a.timestamp||0)).slice(0,100);
   const result={person:VS_safePerson(session.person),school:profile,notices:notices,mobileNotices:mobileNotices,templates:VS_get('school_settings','document_templates')||{},calendar:VS_query('school_calendar'),calendarSettings:VS_get('school_settings','calendar')||{closedWeekdays:[0]}};
   if(session.role==='student'){
-   result.examinations=VS_query('exams').filter(row=>studentClass&&String(row.studentClass||row.class||'').replace(/[^0-9]/g,'')===studentClass);
+   result.examinations=VS_query('exams').filter(row=>studentClass&&!row.deleted&&!row._syncDeleted&&classKey(row.studentClass||row.class)===studentClass);
    result.reportCards=VS_own('exam_results',session);
    result.fees=VS_own('fee_ledger',session);
    result.payments=VS_own('fee_payments',session);

@@ -1190,9 +1190,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
       ),
       const SizedBox(height: 14),
-      if (_list(_data['notices']).isEmpty)
+      if (_schoolNotices.isEmpty)
         _card(const Text('No notices from your school yet.')),
-      ...sortedNoticeRows(_list(_data['notices'])).map(
+      ..._schoolNotices.map(
         (n) => _card(
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2074,8 +2074,13 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     }
   }
 
+  List<Map<String, dynamic>> get _schoolNotices => sortedNoticeRows([
+    ..._list(_data['notices']),
+    ..._list(_data['mobileNotices']),
+  ]);
+
   Widget _noticesPage() {
-    final notices = sortedNoticeRows([..._list(_data['notices']), ..._list(_data['mobileNotices'])]);
+    final notices = _schoolNotices;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2123,7 +2128,14 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   }
 
   Widget _examRoutine() {
-    String classKey(Object? value) => value?.toString().replaceAll(RegExp('[^0-9]'), '') ?? '';
+    String classKey(Object? value) {
+      final label = (value ?? '').toString().trim().toUpperCase()
+          .replaceFirst(RegExp(r'^CLASS\s*'), '');
+      const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+      final index = roman.indexOf(label);
+      if (index >= 0) return '${index + 1}';
+      return RegExp(r'^(?:[1-9]|1[0-2])$').hasMatch(label) ? label : '';
+    }
     final studentClass = classKey(_s.person['class']);
     final exams = _list(_data['examinations']).where((exam) =>
       studentClass.isNotEmpty && classKey(exam['studentClass'] ?? exam['class']) == studentClass

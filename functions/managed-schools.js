@@ -229,10 +229,19 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
  const edgeQueue=(school,lane)=>createAttendanceQueue({store:cloudflareSync.attendanceStore(school,lane),now,deliver:deliverAttendance,retryAtForSchool:id=>googlePressure.retryAt(googleQuotaScopes[id]||id,'SCRIPT_QUOTA_EXCEEDED'),completionReceipt:({school:schoolId,item,ack,values})=>{
   if(!liveSync.enabled(schoolId)&&item.mode!=='class')return values;
   const request=item.payloadTransport==='cloudflare-v1'?cloudflareSync.decryptAttendance(item.payload):JSON.parse(unprotect(item.payload,encryptionKey));
-  const finished=require('./attendance-payload-receipt').attendancePayloadFinishValues({schoolId,operationId:item.operationId,row:item,request,verifiedAck:{...ack,schoolId},values});
-  if(item.mode==='class'&&finished?.state==='completed')
-   void notifyClassAttendance(schoolId,item.operationId,request).catch(error=>{try{pushDiagnostics({event:'managed_attendance_notification_failure',code:error?.code||'FCM_UNAVAILABLE'});}catch{}});
-  return finished;
+  return require('./attendance-payload-receipt').attendancePayloadFinishValues({schoolId,operationId:item.operationId,row:item,request,verifiedAck:{...ack,schoolId},values});
+ },onCompleted:({school:schoolId,item,values})=>{
+  if(item.mode!=='class'||values.attendanceOwnerReceipt?.driveVerified!==true||!messaging)return;
+  void (async()=>{
+   const request=item.payloadTransport==='cloudflare-v1'?cloudflareSync.decryptAttendance(item.payload):JSON.parse(unprotect(item.payload,encryptionKey));
+   for(let attempt=0;attempt<3;attempt++){
+    try{await notifyClassAttendance(schoolId,item.operationId,request);return;}
+    catch(error){
+     if(attempt===2)throw error;
+     await new Promise(resolve=>setTimeout(resolve,1000*2**attempt));
+    }
+   }
+  })().catch(error=>{try{pushDiagnostics({event:'managed_attendance_notification_failure',code:error?.code||'FCM_UNAVAILABLE'});}catch{}});
  }});
  const attendanceRow=async(school,id)=>{if(edgeEnabled(school)){const value=await cloudflareSync.attendanceStore(school).get(id);if(value)return {exists:true,source:'cloudflare',data:()=>value};}const row=await db.doc(attendanceCollection+'/'+id).get();return {exists:row.exists,source:'firebase',data:()=>row.data()};};
  const noticeBaseline=school=>signedRequest({schoolId:school},{action:'managed_records',collection:'school_notices',operation:'read',syncProtocol:2});
@@ -361,10 +370,15 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
    for(let offset=0;offset<pending.length;offset+=500){
     const batch=pending.slice(offset,offset+500);
     const result=await messaging.sendEach(batch);
-    result.responses.forEach((response,index)=>{if(response.success)next.add(hash(batch[index].token));});
-    await jobRef.set({sentTokenHashes:[...next],completed:next.size>=messages.length,leaseUntil:0,totalDevices:messages.length,updatedAt:now()},{merge:true});
+    result.responses.forEach((response,index)=>{
+     if(response.success||['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(response.error?.code))
+      next.add(hash(batch[index].token));
+    });
+    await jobRef.set({sentTokenHashes:[...next],completed:false,leaseUntil:now()+60000,totalDevices:messages.length,updatedAt:now()},{merge:true});
     if(result.failureCount>0)try{pushDiagnostics({event:'managed_attendance_notification_partial_failure',code:'FCM_PARTIAL_FAILURE',count:result.failureCount});}catch{}
    }
+   if(!messages.every(message=>next.has(hash(message.token))))throw Error('Attendance push delivery remains incomplete');
+   await jobRef.set({completed:true,leaseUntil:0,updatedAt:now()},{merge:true});
   }catch(error){
    await jobRef.set({leaseUntil:0,updatedAt:now(),lastFailureCode:error?.code||'FCM_UNAVAILABLE'},{merge:true});
    throw error;
