@@ -340,6 +340,8 @@ function VS_mobileAction(b){
    let revision=key==='reportCards'
     ? JSON.stringify([props.getProperty('VS_RECORD_REV_exam_results')||'legacy',props.getProperty('VS_RECORD_REV_exam_center_results')||'legacy'])
     : props.getProperty('VS_RECORD_REV_'+col)||'legacy';
+   if(key==='examinations'&&session.role==='student')revision=VS_hash(JSON.stringify([revision,'class-exams-v1',VS_classNumber(session.person.class)]));
+   if(key==='mobileNotices'&&session.role==='teacher')revision=VS_hash(JSON.stringify([revision,result.classAttendanceAssignments.classes]));
    if(b.mobileRecordDeltaVersion===1)revision=VS_hash(JSON.stringify([revision,session.role,session.personId,safePerson]));
    revisions[key]=revision;
    // Object groups keep their original revision contract. For list groups,
@@ -355,12 +357,12 @@ function VS_mobileAction(b){
     result.noticeIds=notices.map(n=>n.id);result.noticesDelta=true;
     result.notices=b.mobileRecordDeltaVersion===1?notices:notices.filter(n=>prior[n.id]!==n._noticeRevision);
    }
-   else if(key==='examinations')result.examinations=VS_query(col);
    else if(key==='feeStructures'){const normalize=value=>String(value||'').toLowerCase().replace(/[ _]/g,'').replace(/^class/,'');const assigned=normalize(session.person.class);result.feeStructures=VS_query(col).filter(row=>assigned&&normalize(row.className||row.class||String(row.id).split('__')[0])===assigned);}
    else if(key==='calendar')result.calendar=VS_query(col);
-   else if(key==='examinations'&&session.role==='student'){
+   else if(key==='examinations'){
     const classId=VS_classNumber(session.person.class);
-    result.examinations=VS_query(col).filter(row=>classId&&VS_classNumber(row.studentClass||row.class)===classId);
+    result.examinations=VS_query(col).filter(row=>!row.deleted&&!row._syncDeleted&&
+     (session.role!=='student'||(classId&&VS_classNumber(row.studentClass||row.class)===classId)));
    }
    else if(key==='mobileNotices'){
     const classIds=session.role==='student'?[VS_classNumber(session.person.class)].filter(Boolean):

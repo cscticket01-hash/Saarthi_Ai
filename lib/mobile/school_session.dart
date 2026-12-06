@@ -467,7 +467,7 @@ class SchoolSession {
     if (!{'class', 'school'}.contains(audience) || !RegExp(r'^[0-9]{1,2}$').hasMatch(classId))
       throw ArgumentError('Invalid notice audience or class.');
     final origin = _generation;
-    final requestId = 'mn-\${DateTime.now().microsecondsSinceEpoch}-\${origin}';
+    final requestId = 'mn-${DateTime.now().microsecondsSinceEpoch}-${origin}';
     final result = await schoolCall('mobile_notice_create', {
       'clientNoticeId': requestId, 'title': cleanTitle, 'description': cleanDescription,
       'audience': audience, 'classId': classId,

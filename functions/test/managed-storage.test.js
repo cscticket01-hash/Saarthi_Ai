@@ -45,13 +45,47 @@ test('managed mobile reuses existing QR verification and never exposes another p
  const f=storage();const write=(col,id,data)=>f.call({action:'managed_records',operation:'write',collection:col,id,data:{...data,schoolId:A}});
  write('students_directory','pupil',{name:'Own pupil',class:'Class 1',rollNo:'1',dob:'2015-01-01',mobileLinkToken:'x'.repeat(48)});
  write('exam_results','own',{personId:'pupil',marks:90});write('exam_results','foreign',{personId:'other',marks:15});
+ write('exams','own-class',{studentClass:'Class 1',examName:'Own class routine'});
+ write('exams','other-class',{studentClass:'Class 2',examName:'Other class routine'});
+ write('exams','deleted-exam',{studentClass:'Class 1',examName:'Deleted routine',deleted:true});
+ write('fee_payments','own-payment',{personId:'pupil',receiptDocumentId:'FEE-own-payment'});
+ write('fee_payments','other-payment',{personId:'other',receiptDocumentId:'FEE-other-payment'});
  const mobile=request=>f.call({action:'managed_mobile',lease:{schoolId:A,expiresAt:Date.now()+60000},request});
  const login={action:'mobile_login',role:'student',personId:'pupil',linkToken:'x'.repeat(48),studentClass:'Class 1',rollNo:'1',dob:'2015-01-01'};
  assert.equal(mobile({...login,linkToken:'y'.repeat(48)}).success,false);assert.equal(mobile({...login,dob:'2010-01-01'}).success,false);
  const session=mobile(login);assert.equal(session.success,true);assert.equal(session.projectId,A);assert.equal(session.person.mobileLinkToken,undefined);
  const dashboard=mobile({action:'mobile_dashboard',sessionToken:session.sessionToken});assert.equal(dashboard.success,true);assert.equal(dashboard.reportCards.length,1);assert.equal(dashboard.reportCards[0].marks,90);
+ assert.deepEqual(dashboard.examinations.map(row=>row.id),['own-class']);
+ assert.deepEqual(dashboard.payments.map(row=>row.receiptDocumentId),['FEE-own-payment']);
  assert.equal(f.call({action:'managed_mobile',lease:{schoolId:B,expiresAt:Date.now()+60000},request:login}).success,false);
  write('students_directory','pupil',{name:'Own pupil',mobileLinkToken:'z'.repeat(48)});assert.equal(mobile({action:'mobile_dashboard',sessionToken:session.sessionToken}).success,false);
+});
+test('mobile notices enforce permanent and proxy teacher audiences',()=>{
+ const f=storage(),token='x'.repeat(48);
+ const write=(collection,id,data)=>f.call({action:'managed_records',operation:'write',collection,id,data:{...data,schoolId:A}});
+ write('teachers_directory','teacher',{name:'Teacher',mobileLinkToken:token});
+ write('students_directory','pupil',{name:'Pupil',class:'Class I',dob:'2015-01-01',mobileLinkToken:token});
+ write('students_directory','other',{name:'Other',class:'Class II',dob:'2015-01-01',mobileLinkToken:token});
+ const teacher={personId:'teacher',documentId:'teacher'};
+ write('school_settings','attendance_class_teachers',{version:1,assignments:{1:teacher}});
+ const day=new Date(Date.now()+19800000).toISOString().slice(0,10);
+ write('school_settings','attendance_proxy_'+day,{version:1,day,assignments:{2:teacher}});
+ const mobile=request=>f.call({action:'managed_mobile',lease:{schoolId:A,expiresAt:Date.now()+60000},request});
+ const signIn=(role,personId)=>mobile({action:'mobile_login',role,personId,linkToken:token,dob:'2015-01-01'});
+ const session=signIn('teacher','teacher');
+ assert.equal(session.success,true);
+ const request={action:'mobile_notice_create',sessionToken:session.sessionToken,title:'School notice',
+  description:'Class announcement',classId:'1',audience:'class',clientNoticeId:'notice-request-0001'};
+ const saved=mobile(request);assert.equal(saved.success,true,JSON.stringify(saved));
+ assert.deepEqual(saved.recipientPersonIds,['pupil']);
+ assert.equal(mobile(request).notice.id,saved.notice.id);
+ assert.equal(mobile({...request,classId:'2',audience:'school',clientNoticeId:'notice-request-0002'}).success,false);
+ assert.equal(mobile({...request,sessionToken:signIn('student','pupil').sessionToken}).success,false);
+ const whole=mobile({...request,audience:'school',clientNoticeId:'notice-request-0003'});
+ assert.equal(whole.success,true,JSON.stringify(whole));
+ const other=signIn('student','other');assert.equal(other.success,true,JSON.stringify(other));
+ const dashboard=mobile({action:'mobile_dashboard',sessionToken:other.sessionToken});
+ assert.deepEqual(dashboard.mobileNotices.map(row=>row.id),[whole.notice.id]);
 });
 test('mobile dashboard reuses verified workbook only within its locked request and revalidates next request',()=>{
  const f=storage();const write=(collection,id,data)=>f.call({action:'managed_records',operation:'write',collection,id,data:{...data,schoolId:A}});

@@ -1304,9 +1304,16 @@ function createManagedSchools({globalIdCardBucket=null,liveSyncSchools=[],atomic
     if(b.request.action==='mobile_notice_create'){
      const notice=result.notice;
      if(!notice||notice.schoolId!==m.schoolId||notice.kind!=='mobile_notice')fail(502,'Mobile notice acknowledgement is invalid');
-     invalidate(m.schoolId);await changeHint(m.schoolId,'school_settings');
-     if(notice.audience==='school')await notifyChanged(m.schoolId,notice.id,true);
-     else await notifyMobileNoticeRecipients(m.schoolId,notice.id,result.recipientPersonIds);
+     const recipients=result.recipientPersonIds;
+     delete result.recipientPersonIds;
+     invalidate(m.schoolId);
+     try{
+      await changeHint(m.schoolId,'school_settings');
+      if(notice.audience==='school')await notifyChanged(m.schoolId,notice.id,true);
+      else await notifyMobileNoticeRecipients(m.schoolId,notice.id,recipients);
+     }catch(error){
+      try{pushDiagnostics({event:'managed_mobile_notice_push_failure',code:error?.code||'FCM_UNAVAILABLE'});}catch{}
+     }
     }
   if(['mobile_logout','mobile_mark_attendance','mobile_leave_request','mobile_complaint','mobile_profile_update','mobile_notice_create'].includes(b.request.action))invalidate(m.schoolId);
   const verifiedCard=b.request.action==='mobile_login'?await cardReader.verifyLogin({schoolId:b.schoolId,role:b.request.role,personId:b.request.personId,linkToken:b.request.linkToken,deviceId:b.request.deviceId,cardIssueId:b.request.cardIssueId},result):cardContext;

@@ -1904,7 +1904,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       final bytes = await _s.publishedAtomicFinancialDocument('receipt', documentId);
       if (!mounted || !identical(active, _s.link)) return;
       if (bytes == null) throw StateError('This fee receipt is not available for this school yet.');
-      await _previewPdf(bytes, 'Fee receipt \${payment['receiptNo'] ?? ''}');
+      await _previewPdf(bytes, 'Fee receipt ${payment['receiptNo'] ?? ''}');
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Fee receipt is not available yet. Refresh and try again.')),
@@ -2039,6 +2039,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
+              key: ValueKey(canPublishWholeSchool()),
               value: audience,
               decoration: const InputDecoration(labelText: 'Notice audience'),
               items: [
@@ -2156,6 +2157,32 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
             const Text('Subject-wise details have not been published yet.', style: TextStyle(color: Colors.white60, fontSize: 12)),
         ])),
     ]);
+  }
+
+  Future<void> _saveStudentMobileNumber() async {
+    if (_profileSaving) return;
+    final number = _profileMobileController.text.trim();
+    if (!RegExp(r'^[6-9][0-9]{9}$').hasMatch(number)) {
+      setState(() => _profileMessage = 'Enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    final active = _s.link;
+    setState(() {
+      _profileSaving = true;
+      _profileMessage = null;
+    });
+    try {
+      await _s.updateStudentMobileNumber(number);
+      if (mounted && identical(active, _s.link)) {
+        setState(() => _profileMessage = 'Parent mobile number updated.');
+      }
+    } catch (_) {
+      if (mounted && identical(active, _s.link)) {
+        setState(() => _profileMessage = 'Could not confirm the update. Refresh and try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _profileSaving = false);
+    }
   }
 
   Widget _studentProfilePage() {
