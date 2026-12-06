@@ -22,7 +22,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 
 import 'mobile/school_session.dart';
-import 'mobile/record_id_card.dart';
+import 'mobile/current_id_card.dart';
 import 'mobile/attendance_history.dart';
 import 'mobile/attendance_summary.dart';
 import 'mobile/attendance_location.dart';
@@ -795,39 +795,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     );
   }
 
-  String? _portraitCacheKey;
-  Future<Uint8List?>? _portraitRead;
-  Future<Uint8List?> _schoolPortrait() {
-    final key=jsonEncode([_s.link?.projectId,_s.link?.role,
-      _s.link?.personId,_data['atomicPortraitBundle']]);
-    if(_portraitCacheKey==key&&_portraitRead!=null)return _portraitRead!;
-    _portraitCacheKey=key;
-    final read=_s.publishedAtomicPortrait();
-    _portraitRead=read;
-    unawaited(read.catchError((Object _) {
-      if(identical(_portraitRead,read))_portraitRead=null;
-      return null;
-    }));
-    return read;
-  }
 
-  Future<Uint8List?>? _cardRefresh;
-  Future<Uint8List?> _refreshPublishedCard() {
-    if (_cardRefresh != null) return _cardRefresh!;
-    final pending = _fetchPublishedCard();
-    _cardRefresh = pending;
-    pending.then(
-      (_) {
-        if (identical(_cardRefresh, pending)) _cardRefresh = null;
-      },
-      onError: (Object _, StackTrace __) {
-        if (identical(_cardRefresh, pending)) _cardRefresh = null;
-      },
-    );
-    return pending;
-  }
-
-  Future<Uint8List?> _fetchPublishedCard() => _s.publishedIdCard();
 
   Future<void> _openSchoolDocument(Map<String, dynamic> document) async {
     final active = _s.link;
@@ -947,38 +915,6 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   Future<void> _showPdf(String kind, Map<String, dynamic> d) async {
     Uint8List? previousReport;
     try {
-      if (kind == 'studentId' || kind == 'teacherId') {
-        // A published atomic card must always use its signed bundle SHA.
-        // Never open a previous legacy PDF from cache when the new bundle
-        // is photo-less, replaced, or not yet verified on this device.
-        final atomic = _data['atomicIdCardBundle'];
-        if(atomic is Map && atomic['noPhoto']==true){
-          throw StateError('The school ID is saved, but its preview is hidden until a photo is attached.');
-        }
-        final cached = atomic is Map ? null : await _s.cachedPdf('idCard');
-        final manifest = _data['idCardPackage'];
-        final expected = manifest is Map
-            ? manifest['documentRevision']?.toString()
-            : null;
-        if (cached != null &&
-            !(_data.containsKey('idCardPackage') && manifest == null) &&
-            (expected == null || expected == _s.cachedPdfVersion('idCard'))) {
-          unawaited(_refreshPublishedCard().catchError((Object _) => null));
-          await _previewPdf(cached, 'School ID card • Front & back');
-          return;
-        }
-        var published = await _refreshPublishedCard();
-        if (published == null) {
-          await _load(afterSignal: true);
-          published = await _refreshPublishedCard();
-        }
-        if (published == null)
-          throw StateError(
-            'Your school is preparing your ID card. Please try again shortly.',
-          );
-        await _previewPdf(published, 'School ID card • Front & back');
-        return;
-      }
       final selections = _data['templates'] is Map
           ? _data['templates'] as Map
           : {};
@@ -1008,16 +944,12 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
             : null;
       }
 
-      final photo = kind == 'studentId' || kind == 'teacherId'
-          ? await asset('photo')
-          : null;
       final logo = await asset('logo');
       final pdf = await renderSchoolDocument(
         kind: kind,
         template: index,
         data: data,
         qr: _s.link!.rawQr,
-        photo: photo,
         logo: logo,
       );
       if (kind == 'reportCard') {
@@ -1184,6 +1116,12 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           ],
         ),
       ),
+      if (_teacher || _staff)
+        _card(ListTile(
+          leading: const Icon(Icons.badge_outlined),
+          title: const Text('My ID Card'),
+          onTap: () => _openMobileSection('My ID Card', MobileCurrentIdCard(session: _s)),
+        )),
       const SizedBox(height: 8),
       const Text(
         'School notices',
@@ -1767,69 +1705,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         Text('School-verified ID card',
           style: TextStyle(fontWeight: FontWeight.bold)),
       ]),
-      _card(
-        Column(
-          children: [
-            if(_data['atomicPortraitBundle'] is Map)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: FutureBuilder<Uint8List?>(
-                  future:_schoolPortrait(),
-                  builder:(context,snapshot){
-                    final bytes=snapshot.data;
-                    if(bytes==null||bytes.isEmpty)
-                      return const CircleAvatar(
-                        radius:42,child:Icon(Icons.person_outline,size:40));
-                    return ClipOval(child:Image.memory(bytes,
-                      width:84,height:84,fit:BoxFit.cover,
-                      errorBuilder:(_,__,___)=>const CircleAvatar(
-                        radius:42,child:Icon(Icons.person_outline,size:40))));
-                  },
-                ),
-              ),
-            Text(_s.person['name']?.toString() ?? ''),
-            const SizedBox(height: 12),
-            if(_data['atomicIdCardBundle'] is Map &&
-                (_data['atomicIdCardBundle'] as Map)['noPhoto']==true)
-              const Text(
-                'Your school ID card is securely synced. The preview is hidden until your school adds a photo.',
-                textAlign: TextAlign.center,
-              )
-            else
-              MobileRecordIdCard(
-                key: ValueKey(jsonEncode([
-                  _s.link?.schoolId, _s.link?.role, _s.link?.personId,
-                  _s.person['_syncRevision'], _data['revision'],
-                ])),
-                schoolName: _s.schoolName,
-                schoolId: _s.link?.schoolId ?? '',
-                role: _s.link?.role ?? '',
-                personId: _s.link?.personId ?? '',
-                person: Map<String, dynamic>.from(_s.person),
-                verified: !_blocked && _s.lastDashboardVerifiedAt != null,
-                portrait: _data['atomicPortraitBundle'] is Map
-                    ? FutureBuilder<Uint8List?>(
-                        future: _schoolPortrait(),
-                        builder: (_, snapshot) {
-                          final bytes = snapshot.data;
-                          return bytes == null || bytes.isEmpty
-                              ? const CircleAvatar(radius: 34,
-                                  child: Icon(Icons.person_outline, size: 38))
-                              : ClipOval(child: Image.memory(bytes,
-                                  width: 70, height: 70, fit: BoxFit.cover));
-                        },
-                      )
-                    : null,
-                // Existing historical PDF may be opened on explicit tap only.
-                onOpenHistoricalPdf: _data['idCardPackage'] is Map ||
-                        _data['atomicIdCardBundle'] is Map
-                    ? () => _showPdf(_s.link?.role == 'teacher'
-                        ? 'teacherId' : 'studentId', _s.person)
-                    : null,
-              ),
-          ],
-        ),
-      ),
+      _card(MobileCurrentIdCard(session: _s)),
       const SizedBox(height: 10),
       const Row(children: [
         Icon(Icons.auto_stories_outlined, color: Colors.tealAccent),
