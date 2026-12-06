@@ -13,6 +13,7 @@ import '../id_card_manifest.dart';
 import '../id_card_native_preview.dart';
 import '../school_image_input.dart';
 import '../template_loading_skeleton.dart';
+import '../windows_student_id_cards.dart' show studentIdTemplateId;
 import 'school_session.dart';
 import 'school_notifications.dart';
 
@@ -165,6 +166,22 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
     }
   }
 
+  String? _supportedSelection(Object? value) {
+    if (value is String && value.startsWith('manifest:') && value.length > 9) {
+      return value;
+    }
+    if (value == 'plain') return 'manifest:school-id-v1';
+    if (_kind == 'studentId' &&
+        value is num &&
+        value.isFinite &&
+        value >= 0 &&
+        value == value.truncate()) {
+      return 'manifest:$studentIdTemplateId';
+    }
+    // An empty or deleted selection cannot authorize a previously used card.
+    return null;
+  }
+
   Future<void> _refresh({bool showSkeleton = false}) async {
     if (!_current || _refreshing) return;
     _refreshing = true;
@@ -174,8 +191,8 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
       final previous = _card;
       final current = await _selection(package: previous == null);
       if (!_current) return;
-      final selected = current['selection'];
-      if (selected is! String || !selected.startsWith('manifest:')) {
+      final selected = _supportedSelection(current['selection']);
+      if (selected == null) {
         setState(() {
           _card = null;
           _loadFailure = null;
@@ -237,7 +254,8 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
         }
       } else {
         final entry = await IdCardCatalog.find(id);
-        if (!entry.kinds.contains(_kind)) {
+        final explicitPlain = current['selection'] == 'plain';
+        if (!entry.kinds.contains(_kind) && !explicitPlain) {
           throw const FormatException('School ID template role mismatch.');
         }
         manifest = await entry.manifest();
@@ -315,7 +333,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
   Future<void> _download(_Card card) async {
     final latest = await _selection();
     if (!_current ||
-        latest['selection'] != card.selection ||
+        _supportedSelection(latest['selection']) != card.selection ||
         latest['packageSha256'] != card.packageHash ||
         !identical(_card, card)) {
       unawaited(_refresh());
@@ -370,7 +388,8 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            _loadFailure ?? 'Your school has not selected a supported ID card template.',
+            _loadFailure ??
+                'Your school has not selected a supported ID card template.',
           ),
           TextButton.icon(
             onPressed: () => _refresh(showSkeleton: true),
