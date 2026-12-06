@@ -20,7 +20,7 @@ function VS_managedMobileUnlocked(request,lease,delivery) {
  function VS_messagingOptions(){return null;} // No per-school Firebase project is required.
  function VS_mobileSchoolProfile(){const p=VS_get('school_config','school_profile_cache')||{};const out={};['schoolName','principalName','schoolContactNo'].forEach(k=>{if(p[k]!==undefined)out[k]=p[k];});return out;}
  function VS_queueComplaint(b,role,app,personId){const text=String(b.message||b.description||'').slice(0,3000);if(!text)throw new Error('Describe the problem');VS_set('mobile_complaints',VS_secret(),{message:text,role:role,personId:personId,createdAt:Date.now()});return {message:'Problem reported to school'};}
- function VS_mobileAsset(b,session){const profile=VS_get('school_config','school_profile_cache')||{};let url;if(b.kind==='photo')url=session.person.photoUrl;else if(b.kind==='logo')url=profile.logoUrl;else if(b.kind==='signature')url=profile.principalSignatureUrl;else if(b.kind==='seal')url=profile.sealUrl;else throw new Error('Invalid asset');const match=String(url||'').match(/\/file\/d\/([A-Za-z0-9_-]+)/);if(!match)throw new Error('School Drive asset unavailable');const blob=VS_managedFile(match[1]).getBlob();if(blob.getBytes().length>5*1024*1024)throw new Error('Asset too large');return {base64:Utilities.base64Encode(blob.getBytes()),mime:blob.getContentType()};}
+ function VS_mobileAsset(b,session){const profile=VS_get('school_config','school_profile_cache')||{};let url;if(b.kind==='photo')url=session.person.photoUrl;else if(b.kind==='logo')url=profile.logoUrl;else if(b.kind==='signature')url=profile.principalSignatureUrl;else if(b.kind==='seal')url=profile.sealUrl;else throw new Error('Invalid asset');const match=String(url||'').match(/\/file\/d\/([A-Za-z0-9_-]+)/);if(!match)return {available:false};const blob=VS_managedFile(match[1]).getBlob();if(blob.getBytes().length>5*1024*1024)throw new Error('Asset too large');return {available:true,base64:Utilities.base64Encode(blob.getBytes()),mime:blob.getContentType()};}
 function VS_hash(s) {return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(s)).map(v=>('0'+((v+256)%256).toString(16)).slice(-2)).join('');}
 function VS_secret() {return Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,'');}
 function VS_dob(raw){if(raw instanceof Date&&!isNaN(raw.getTime()))return Utilities.formatDate(raw,'Asia/Kolkata','yyyy-MM-dd');const s=String(raw||'').trim();const m=s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);if(m)return m[3]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2);const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(iso)return iso[0];return s.toLowerCase();}
@@ -83,7 +83,7 @@ function VS_own(col,session){
 }
 function VS_safePerson(p){
  const allowed=['id','name','class','rollNo','dob','dateOfBirth','parentName','fatherName','parentContact','photoUrl',
-  'studentUid','teacherId','employeeId','designation','role','subject','idCardUrl','mobileStableId'];
+  'studentUid','teacherId','designation','role','subject','idCardUrl','streetAddress','address','district','state','pinCode','pincode','bloodGroup','mobileNumber','employeeId','staffId','mobileStableId'];
  const out={};allowed.forEach(k=>{if(p[k]!==undefined)out[k]=p[k];});return out;
 }
 function VS_distance(a,b,c,d){const rad=x=>x*Math.PI/180;const h=Math.sin(rad(c-a)/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(rad(d-b)/2)**2;return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));}
@@ -301,7 +301,20 @@ function VS_mobileAction(b){
   return {classAttendance:info};
  }
  if(action==='mobile_class_validate')return VS_classAdmission(session,b);
- if(action==='mobile_session_verify')return {personId:session.personId,role:session.role,expiresAt:session.doc.expiresAt};
+ if(action==='mobile_session_verify'){
+  const result={personId:session.personId,role:session.role,expiresAt:session.doc.expiresAt};
+  if(b.includeIdCardUid===true&&session.role==='student'&&/^p-[a-f0-9]{32,64}$/.test(session.personId)){
+   const activation=VS_get('school_config','universal_uid_v1_activation');
+   const assignment=VS_get('school_config','universal_uid_v1_'+session.personId);
+   if(activation&&assignment&&!activation.deleted&&!assignment.deleted&&activation.schoolId===school&&assignment.schoolId===school&&
+      activation.uidProtocol===1&&assignment.uidProtocol===1&&assignment.personId===session.personId&&
+      assignment.sourceCollection==='students_directory'&&assignment.family==='STU'&&assignment.category==='student'&&
+      typeof activation.schoolCode==='string'&&Number.isInteger(assignment.serial)&&assignment.serial>=1&&assignment.serial<=999999&&
+      assignment.universalUid==='STU-'+activation.schoolCode+'-'+String(assignment.serial).padStart(6,'0'))
+    result.verifiedStudentUid=assignment.universalUid;
+  }
+  return result;
+ }
  if(action==='mobile_logout'){VS_firestore('DELETE','mobile_sessions/'+VS_hash(b.sessionToken));return {loggedOut:true};}
  if(action==='mobile_heartbeat'){VS_touchPresence(session,b.version);return {allowed:true};}
  if(action==='mobile_messaging_config')return {messaging:VS_messagingOptions()};

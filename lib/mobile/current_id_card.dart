@@ -1,0 +1,294 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../id_card_catalog.dart';
+import '../id_card_engine.dart';
+import '../id_card_manifest.dart';
+import '../id_card_native_preview.dart';
+import '../school_image_input.dart';
+import 'school_session.dart';
+import 'school_notifications.dart';
+
+typedef _Card = ({
+  String selection,
+  Object? packageHash,
+  IdCardManifest template,
+  Map<String, dynamic> data,
+  Map<String, Uint8List> images,
+  Map<String, Uint8List> backgrounds,
+  String qr,
+});
+
+class MobileCurrentIdCard extends StatefulWidget {
+  const MobileCurrentIdCard({super.key, required this.session});
+  final SchoolSession session;
+
+  @override
+  State<MobileCurrentIdCard> createState() => _MobileCurrentIdCardState();
+}
+
+class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
+    with WidgetsBindingObserver {
+  static const _downloads = MethodChannel('vidyasaarthi/id_card_download');
+  late final SchoolLink _link;
+  late final Timer _timer;
+  late final StreamSubscription<RemoteMessage> _signals;
+  _Card? _card;
+  bool _loading = true;
+  bool _refreshing = false;
+  Object? _dashboardRevision;
+
+  SchoolSession get _session => widget.session;
+  bool get _current =>
+      mounted && _session.loggedIn && identical(_link, _session.link);
+  String get _kind => switch (_link.role) {
+    'student' => 'studentId',
+    'teacher' => 'teacherId',
+    _ => 'otherStaffId',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _link = _session.link!;
+    _dashboardRevision = _session.dashboard['revision'];
+    WidgetsBinding.instance.addObserver(this);
+    _session.connectionChanges.addListener(_dashboardChanged);
+    _signals = FirebaseMessaging.onMessage.listen((message) {
+      if (SchoolNotifications.belongsToSession(message.data, _link.projectId)) {
+        unawaited(_refresh());
+      }
+    });
+    _timer = Timer.periodic(
+      const Duration(seconds: 45),
+      (_) => unawaited(_refresh()),
+    );
+    unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    unawaited(_signals.cancel());
+    WidgetsBinding.instance.removeObserver(this);
+    _session.connectionChanges.removeListener(_dashboardChanged);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+  }
+
+  void _dashboardChanged() {
+    final revision = _session.dashboard['revision'];
+    if (_dashboardRevision == revision && _current) return;
+    _dashboardRevision = revision;
+    if (!_current) {
+      if (mounted) setState(() => _card = null);
+      return;
+    }
+    unawaited(_refresh());
+  }
+
+  Future<Map<String, dynamic>> _selection({bool package = false}) async {
+    if (!_link.managed) {
+      final dashboard = await _session.refreshDashboard(afterSignal: true);
+      final templates = dashboard['templates'];
+      return {
+        'selection':
+            templates is Map &&
+                templates['deleted'] != true &&
+                templates['_syncDeleted'] != true
+            ? templates[_kind]
+            : null,
+      };
+    }
+    final reply = await _session.schoolCall('mobile_current_id_template', {
+      if (package) 'includePackage': true,
+    });
+    if (reply['success'] != true ||
+        reply['schoolId'] != _link.schoolId ||
+        reply['kind'] != _kind) {
+      throw const FormatException('School ID template response is invalid.');
+    }
+    return reply;
+  }
+
+  Future<Uint8List?> _asset(String kind) async {
+    final reply = await _session.schoolCall('mobile_asset', {'kind': kind});
+    final encoded = reply['base64'];
+    if (reply['available'] == false || encoded is! String) return null;
+    final bytes = base64Decode(encoded);
+    SchoolImageInput.validate(bytes);
+    return bytes;
+  }
+
+  Future<void> _refresh() async {
+    if (!_current || _refreshing) return;
+    _refreshing = true;
+    try {
+      final current = await _selection();
+      if (!_current) return;
+      final selected = current['selection'];
+      if (selected is! String || !selected.startsWith('manifest:')) {
+        setState(() => _card = null);
+        return;
+      }
+      final id = selected.substring(9);
+      final previous = _card;
+      final packageHash = current['packageSha256'];
+      final matches =
+          previous?.selection == selected &&
+          previous?.packageHash == packageHash;
+      if (previous != null && !matches) {
+        setState(() => _card = null);
+      }
+      final IdCardManifest manifest;
+      final Map<String, Uint8List> backgrounds;
+      if (previous != null && matches) {
+        manifest = previous.template;
+        backgrounds = previous.backgrounds;
+      } else if (IdCardCatalog.isGlobalId(id)) {
+        final response = await _selection(package: true);
+        if (response['selection'] != selected ||
+            response['packageSha256'] != packageHash) {
+          throw StateError('School changed its ID template.');
+        }
+        final metadata = response['template'];
+        final encoded = response['packageBase64'];
+        if (metadata is! Map ||
+            metadata['id'] != id ||
+            metadata['kind'] != _kind ||
+            encoded is! String ||
+            encoded.length > 11200000) {
+          throw const FormatException('School ID artwork is unavailable.');
+        }
+        final bytes = base64Decode(encoded);
+        if (sha256.convert(bytes).toString() != response['packageSha256']) {
+          throw const FormatException('School ID artwork checksum mismatch.');
+        }
+        final json = jsonDecode(utf8.decode(bytes)) as Map;
+        manifest = IdCardManifest.fromJson(
+          Map<String, dynamic>.from(json['manifest'] as Map),
+        );
+        final raw = json['backgrounds'] as Map;
+        if (manifest.id != id ||
+            !raw.containsKey('front') ||
+            raw.containsKey('back') != manifest.hasBack ||
+            raw.length != (manifest.hasBack ? 2 : 1)) {
+          throw const FormatException('School ID artwork sides do not match.');
+        }
+        backgrounds = {
+          for (final item in raw.entries)
+            item.key as String: base64Decode(item.value as String),
+        };
+        for (final image in backgrounds.values) {
+          SchoolImageInput.validate(image);
+        }
+      } else {
+        final entry = await IdCardCatalog.find(id);
+        if (!entry.kinds.contains(_kind)) {
+          throw const FormatException('School ID template role mismatch.');
+        }
+        manifest = await entry.manifest();
+        backgrounds = await entry.backgrounds();
+      }
+      if (!_current) return;
+      final person = Map<String, dynamic>.of(_session.person);
+      final school = _session.dashboard['school'];
+      final keys = manifest.regions
+          .where((region) => region.kind == 'image')
+          .map((region) => region.key)
+          .where(const {'photo', 'logo', 'signature', 'seal'}.contains)
+          .toSet()
+          .toList();
+      final assets = await Future.wait(
+        keys.map((key) async {
+          if (key == 'photo' &&
+              _session.dashboard['atomicPortraitBundle'] is Map) {
+            final portrait = await _session.publishedAtomicPortrait();
+            if (portrait != null) return portrait;
+          }
+          return _asset(key);
+        }),
+      );
+      if (!_current) return;
+      setState(
+        () => _card = (
+          selection: selected,
+          packageHash: packageHash,
+          template: manifest,
+          data: {
+            if (school is Map) ...Map<String, dynamic>.from(school),
+            'schoolName': _session.schoolName,
+            ...person,
+            '_greenBlueVerifiedUid': current['verifiedStudentUid'] ?? '',
+            'role': _link.role,
+          },
+          images: {
+            for (var i = 0; i < keys.length; i++)
+              if (assets[i] != null) keys[i]: assets[i]!,
+          },
+          backgrounds: backgrounds,
+          qr: _link.rawQr,
+        ),
+      );
+    } catch (_) {
+      if (mounted) setState(() => _card = null);
+    } finally {
+      _refreshing = false;
+      if (mounted && _loading) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _download(_Card card) async {
+    final latest = await _selection();
+    if (!_current ||
+        latest['selection'] != card.selection ||
+        latest['packageSha256'] != card.packageHash ||
+        !identical(_card, card)) {
+      unawaited(_refresh());
+      throw StateError(
+        'School ID changed. Wait for the updated card and retry.',
+      );
+    }
+    final bytes = await IdCardEngine.renderLocalDownload(
+      card.template,
+      card.data,
+      images: card.images,
+      backgrounds: card.backgrounds,
+      qr: card.qr,
+    );
+    if (!_current || !identical(_card, card)) return;
+    final saved = await _downloads.invokeMethod<bool>('save', bytes);
+    if (saved == true && _current) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('ID card downloaded.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final card = _card;
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (!_current || card == null) {
+      return const Text('The current school ID card is unavailable.');
+    }
+    return NativeIdCardPreview(
+      inline: true,
+      template: card.template,
+      data: card.data,
+      images: card.images,
+      backgrounds: card.backgrounds,
+      qr: card.qr,
+      onDownload: () => _download(card),
+    );
+  }
+}

@@ -19,7 +19,7 @@ class NativeIdCardPreview extends StatefulWidget {
     super.key, required this.template, required this.data,
     this.images = const {}, this.backgrounds = const {}, this.qr = '',
     this.onDownload, this.onPrint, this.onPrintDocument,
-    this.sideBuilder, this.actionsEnabled = true,
+    this.sideBuilder, this.actionsEnabled = true, this.inline = false,
   });
   final IdCardManifest template;
   final Map<String, dynamic> data;
@@ -27,7 +27,7 @@ class NativeIdCardPreview extends StatefulWidget {
   final String qr;
   /// Legacy vector designs use the same popup, but supply their shared native layers.
   final Widget Function(String side)? sideBuilder;
-  final bool actionsEnabled;
+  final bool actionsEnabled, inline;
 
   static Future<void> open(BuildContext context, WidgetBuilder builder) =>
       showDialog<void>(context: context, barrierDismissible: false, builder: builder);
@@ -228,6 +228,20 @@ class _NativeIdCardPreviewState extends State<NativeIdCardPreview> {
           label: const Text('Download ID Card'),
         ),
     ];
+    if (widget.inline) {
+      return LayoutBuilder(builder: (context, constraints) {
+        final height = math.min(420.0, constraints.maxWidth / ratio);
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Center(child: side('front', data, qr, height)),
+          if (template.hasBack) ...[
+            const SizedBox(height: 12),
+            Center(child: side('back', data, qr, height)),
+          ],
+          if (error != null) Text(error!, style: TextStyle(color: theme.colorScheme.error)),
+          if (actions.isNotEmpty) ...[const SizedBox(height: 12), ...actions],
+        ]);
+      });
+    }
     return PopScope(canPop: !busy, child: Dialog(
       key: const ValueKey('id-card-preview-dialog'),
       insetPadding: const EdgeInsets.all(16),

@@ -444,11 +444,11 @@ function createGlobalIdCardLibrary({db,bucket,now=Date.now,policyReviewed=proces
     }
     invalid(400,'Unknown global ID card operation');
   }
-  async function schoolAction(action,b,member){
+  async function schoolAction(action,b,member,{selectedKind}={}){
     if(action==='package'||action==='access'){
       await storage();
       const snap=await refs(b.id).get(),row=snap.data();
-      if(!snap.exists||row.version!==b.version)invalid(404,'Template version unavailable');
+      if(!snap.exists||(selectedKind?row.kind!==selectedKind:row.version!==b.version))invalid(404,'Template version unavailable');
       const grant=row.accessType==='premium'?(await db.doc('global_id_card_entitlements/'+member.schoolId+'/templates/'+row.id).get()).data():null;
       if(!accessDecision(row,grant,member.schoolId))invalid(403,'Template access not verified');
       if(action==='access')return {success:true,schoolId:member.schoolId,uid:member.uid,packageSha256:row.packageSha256};

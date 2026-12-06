@@ -1152,6 +1152,8 @@ class SchoolSession {
   String? _registeredPushToken;
   Duration? lastDashboardRefreshDuration;
   Map<String, dynamic> _pdfCache = {};
+  // The Android wallet renders the selected card and exports only on demand.
+  bool discardHistoricalIdPdf = false;
   Map<String, Uint8List> _pdfMemory = {};
   Future<Map<String, dynamic>>? _refresh;
   Future<Map<String, dynamic>>? _signalRefresh;
@@ -1884,7 +1886,10 @@ class SchoolSession {
     if (link?.role != 'teacher' || !result.containsKey('classAttendanceAssignments')) {
       merged.remove('classAttendanceAssignments');
     }
-    final removedPdfs = <String, dynamic>{};
+    final removedPdfs = <String, dynamic>{
+      if (discardHistoricalIdPdf && _pdfCache.containsKey('idCard'))
+        'idCard': _pdfCache['idCard'],
+    };
     if(result['atomicBundleDiscoveryVersion']==1){
       // Only a newly verified signed mobile owner lookup can prove that a
       // previous school-published card/portrait is no longer authorized.
