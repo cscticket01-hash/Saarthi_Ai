@@ -312,11 +312,14 @@ class _SchoolLogin extends StatefulWidget {
 class _SchoolLoginState extends State<_SchoolLogin> {
   SchoolLink? _link;
   final _dob = TextEditingController();
+  final _otp = TextEditingController();
+  String? _maskedEmail, _otpRequestId;
   bool _busy = false;
   String? _error;
   @override
   void dispose() {
     _dob.dispose();
+    _otp.dispose();
     super.dispose();
   }
 
@@ -330,20 +333,41 @@ class _SchoolLoginState extends State<_SchoolLogin> {
       _link = link;
       _error = null;
       _dob.clear();
+      _otp.clear();
+      _maskedEmail = _otpRequestId = null;
     });
-    if (link.role != 'student') await _login();
+    if (!link.managed && link.role != 'student') await _login();
   }
 
-  Future<void> _login() async {
+  Future<void> _login({bool resend = false}) async {
     if (_link == null || _busy) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await SchoolSession.instance.login(
-        _link!,
-        dob: _dob.text.trim(),
+      final session = SchoolSession.instance;
+      final dob = _dob.text.trim();
+      if (_link!.managed && (_otpRequestId == null || resend)) {
+        final challenge = await session.emailLoginChallenge(
+          _link!, dob: dob, send: _maskedEmail != null,
+        );
+        if (!mounted) return;
+        if (_maskedEmail != null) {
+          setState(() {
+            _otp.clear();
+            _otpRequestId = challenge['requestId'] as String;
+          });
+          return;
+        }
+        if (challenge['required'] == true) {
+          setState(() => _maskedEmail = challenge['maskedEmail'] as String);
+          return;
+        }
+      }
+      await session.login(
+        _link!, dob: dob,
+        otpRequestId: _otpRequestId, otpCode: _otp.text.trim(),
       );
       if (!mounted) return;
       Navigator.pushReplacement(
@@ -444,9 +468,10 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     style: const TextStyle(color: Colors.white38, fontSize: 12),
                   ),
                   const SizedBox(height: 20),
-                  if (_link!.role == 'student') ...[
+                  if (_link!.managed || _link!.role == 'student') ...[
                     TextField(
                       controller: _dob,
+                      enabled: !_busy && _maskedEmail == null,
                       keyboardType: TextInputType.number,
                       inputFormatters: [DateOfBirthInputFormatter()],
                       decoration: const InputDecoration(
@@ -460,6 +485,22 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                       'Your school ID QR securely identifies your school account.',
                       style: TextStyle(color: Colors.white54),
                     ),
+                  if (_maskedEmail?.isNotEmpty == true)
+                    Text('Email code to $_maskedEmail'),
+                  if (_maskedEmail == '')
+                    const Text('Ask your school to add a registered email.'),
+                  if (_otpRequestId != null)
+                    TextField(
+                      controller: _otp,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      decoration: const InputDecoration(labelText: 'Email code'),
+                    ),
+                  if (_otpRequestId != null)
+                    TextButton(
+                      onPressed: _busy ? null : () => _login(resend: true),
+                      child: const Text('Resend email code'),
+                    ),
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -469,10 +510,10 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                       ),
                     ),
                   FilledButton(
-                    onPressed: _busy ? null : _login,
+                    onPressed: _busy || _maskedEmail == '' ? null : () => _login(),
                     child: Padding(
                       padding: const EdgeInsets.all(9),
-                      child: Text(_busy ? 'Verifying school…' : 'Log in'),
+                      child: Text(_busy ? 'Verifying school…' : _otpRequestId != null ? 'Verify code' : _maskedEmail != null ? 'Send Email OTP' : 'Continue'),
                     ),
                   ),
                 ],

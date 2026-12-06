@@ -95,3 +95,12 @@ test('Brevo transport sends one transactional email to the resolved recipient', 
     }});
   await sender({email: principal.email, code: '123456'});
 });
+
+test('Brevo quota and network errors return safe login errors', async () => {
+  const config = {apiKey: 'fixture', sender: 'login@example.com'};
+  const message = {email: principal.email, code: '123456'};
+  const limited = createBrevoLoginSender({...config, fetchImpl: async () => ({ok: false, status: 429})});
+  await assert.rejects(limited(message), {status: 429, code: 'OTP_EMAIL_QUOTA'});
+  const offline = createBrevoLoginSender({...config, fetchImpl: async () => { throw Error('private provider error'); }});
+  await assert.rejects(offline(message), {status: 503, code: 'OTP_EMAIL_SEND_FAILED'});
+});

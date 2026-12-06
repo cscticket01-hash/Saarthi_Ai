@@ -157,7 +157,10 @@ function createBrevoLoginSender({apiKey, sender, fetchImpl = fetch}) {
         textContent: 'Your login code is ' + code + '. It expires in 5 minutes.',
       }),
       signal: AbortSignal.timeout(10_000),
+    }).catch(() => {
+      refuse(503, 'OTP_EMAIL_SEND_FAILED', 'The email code could not be sent.');
     });
+    if (reply.status === 429) refuse(429, 'OTP_EMAIL_QUOTA', 'Email sending is temporarily limited. Request a school code on campus.');
     if (!reply.ok) refuse(503, 'OTP_EMAIL_SEND_FAILED', 'The email code could not be sent.');
   };
 }
