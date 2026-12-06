@@ -45,7 +45,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
   _Card? _card;
   bool _loading = true;
   bool _refreshing = false;
-  bool _loadFailed = false;
+  String? _loadFailure;
   bool _artworkLoading = false;
   Object? _dashboardRevision;
 
@@ -169,6 +169,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
     if (!_current || _refreshing) return;
     _refreshing = true;
     if (showSkeleton) setState(() => _loading = true);
+    var failure = 'Could not verify the school ID template.';
     try {
       final previous = _card;
       final current = await _selection(package: previous == null);
@@ -177,7 +178,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
       if (selected is! String || !selected.startsWith('manifest:')) {
         setState(() {
           _card = null;
-          _loadFailed = false;
+          _loadFailure = null;
         });
         return;
       }
@@ -189,6 +190,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
       if (previous != null && !matches) {
         setState(() => _card = null);
       }
+      failure = 'Could not load the verified ID card design.';
       final IdCardManifest manifest;
       final Map<String, Uint8List> backgrounds;
       if (previous != null && matches) {
@@ -251,7 +253,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
           .toSet()
           .toList();
       setState(() {
-        _loadFailed = false;
+        _loadFailure = null;
         _loading = false;
         _artworkLoading = keys.isNotEmpty;
         _card = (
@@ -297,7 +299,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
       if (mounted)
         setState(() {
           _card = null;
-          _loadFailed = true;
+          _loadFailure = failure;
         });
     } finally {
       _refreshing = false;
@@ -368,9 +370,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            _loadFailed
-                ? 'Could not load the school ID card.'
-                : 'The current school ID card is unavailable.',
+            _loadFailure ?? 'Your school has not selected a supported ID card template.',
           ),
           TextButton.icon(
             onPressed: () => _refresh(showSkeleton: true),
