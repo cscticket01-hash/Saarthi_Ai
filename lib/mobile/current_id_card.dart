@@ -12,6 +12,7 @@ import '../id_card_engine.dart';
 import '../id_card_manifest.dart';
 import '../id_card_native_preview.dart';
 import '../school_image_input.dart';
+import '../template_loading_skeleton.dart';
 import 'school_session.dart';
 import 'school_notifications.dart';
 
@@ -35,6 +36,8 @@ class MobileCurrentIdCard extends StatefulWidget {
 
 class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
     with WidgetsBindingObserver {
+  static const _selectionDeadline = Duration(seconds: 15);
+  static const _artworkDeadline = Duration(seconds: 5);
   static const _downloads = MethodChannel('vidyasaarthi/id_card_download');
   late final SchoolLink _link;
   late final Timer _timer;
@@ -42,6 +45,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
   _Card? _card;
   bool _loading = true;
   bool _refreshing = false;
+  bool _loadFailed = false;
   Object? _dashboardRevision;
 
   SchoolSession get _session => widget.session;
@@ -97,7 +101,10 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
     unawaited(_refresh());
   }
 
-  Future<Map<String, dynamic>> _selection({bool package = false}) async {
+  Future<Map<String, dynamic>> _selection({bool package = false}) =>
+      _readSelection(package: package).timeout(_selectionDeadline);
+
+  Future<Map<String, dynamic>> _readSelection({required bool package}) async {
     if (!_link.managed) {
       final dashboard = await _session.refreshDashboard(afterSignal: true);
       final templates = dashboard['templates'];
@@ -130,15 +137,38 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
     return bytes;
   }
 
-  Future<void> _refresh() async {
+  Future<Uint8List?> _cardArtwork(String kind) async {
+    try {
+      return await (() async {
+        if (kind == 'photo' &&
+            _session.dashboard['atomicPortraitBundle'] is Map) {
+          final portrait = await _session.publishedAtomicPortrait();
+          if (portrait != null) return portrait;
+        }
+        return _asset(kind);
+      })().timeout(_artworkDeadline);
+    } on SchoolAccessDenied {
+      rethrow;
+    } catch (_) {
+      // Older Apps Script versions reject absent artwork. The verified layout
+      // can still render, and required-field checks continue to gate export.
+      return null;
+    }
+  }
+
+  Future<void> _refresh({bool showSkeleton = false}) async {
     if (!_current || _refreshing) return;
     _refreshing = true;
+    if (showSkeleton) setState(() => _loading = true);
     try {
       final current = await _selection();
       if (!_current) return;
       final selected = current['selection'];
       if (selected is! String || !selected.startsWith('manifest:')) {
-        setState(() => _card = null);
+        setState(() {
+          _card = null;
+          _loadFailed = false;
+        });
         return;
       }
       final id = selected.substring(9);
@@ -209,19 +239,11 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
           .where(const {'photo', 'logo', 'signature', 'seal'}.contains)
           .toSet()
           .toList();
-      final assets = await Future.wait(
-        keys.map((key) async {
-          if (key == 'photo' &&
-              _session.dashboard['atomicPortraitBundle'] is Map) {
-            final portrait = await _session.publishedAtomicPortrait();
-            if (portrait != null) return portrait;
-          }
-          return _asset(key);
-        }),
-      );
+      final assets = await Future.wait(keys.map(_cardArtwork));
       if (!_current) return;
-      setState(
-        () => _card = (
+      setState(() {
+        _loadFailed = false;
+        _card = (
           selection: selected,
           packageHash: packageHash,
           template: manifest,
@@ -238,10 +260,14 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
           },
           backgrounds: backgrounds,
           qr: _link.rawQr,
-        ),
-      );
+        );
+      });
     } catch (_) {
-      if (mounted) setState(() => _card = null);
+      if (mounted)
+        setState(() {
+          _card = null;
+          _loadFailed = true;
+        });
     } finally {
       _refreshing = false;
       if (mounted && _loading) setState(() => _loading = false);
@@ -277,9 +303,46 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
   @override
   Widget build(BuildContext context) {
     final card = _card;
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (!_current || card == null) {
+    if (!_current) {
       return const Text('The current school ID card is unavailable.');
+    }
+    if (_loading) {
+      return const TemplateSkeleton(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SkeletonBlock(width: 130, height: 16),
+            SizedBox(height: 14),
+            AspectRatio(
+              aspectRatio: 1.58,
+              child: SkeletonBlock(
+                width: double.infinity,
+                height: double.infinity,
+                radius: 14,
+              ),
+            ),
+            SizedBox(height: 14),
+            SkeletonBlock(width: 146, height: 36, radius: 12),
+          ],
+        ),
+      );
+    }
+    if (card == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _loadFailed
+                ? 'Could not load the school ID card.'
+                : 'The current school ID card is unavailable.',
+          ),
+          TextButton.icon(
+            onPressed: () => _refresh(showSkeleton: true),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry'),
+          ),
+        ],
+      );
     }
     return NativeIdCardPreview(
       inline: true,
