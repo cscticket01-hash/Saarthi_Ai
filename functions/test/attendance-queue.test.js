@@ -359,3 +359,19 @@ test('synthetic 50,000 pupil marks in 1,000 class submissions across 100 schools
  assert.equal([...s.rows.values()].filter(r=>r.state!=='completed').length,0);
  // Isolated queue test only: no live API/Drive throughput claim.
 });
+
+test('attendance completion callback runs only after the claim is durably finalized',async()=>{
+ const s=store(),finish=s.finish,completed=[];
+ s.finish=async()=>false;
+ const q=createAttendanceQueue({store:s,now:()=>1000,
+  deliver:async(_,items)=>items.map(item=>({operationId:item.operationId,success:true})),
+  onCompleted:({item})=>completed.push(s.rows.get(item.operationId).state)});
+ const rejected=await q.enqueue(event(A,'rejected'));
+ await assert.rejects(q.drain(),/claim changed/);
+ assert.deepEqual(completed,[]);
+ s.rows.delete(rejected.operationId);
+ s.finish=finish;
+ await q.enqueue(event(A,'accepted'));
+ await q.drain();
+ assert.deepEqual(completed,['completed']);
+});

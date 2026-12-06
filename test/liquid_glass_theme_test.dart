@@ -11,6 +11,7 @@ void main() {
   test('Android Liquid Glass uses translucent cards and native dark navigation', () {
     final theme = mobileLiquidGlassTheme();
     expect(theme.brightness, Brightness.dark);
+    expect(theme.colorScheme.primary, const Color(0xFF00D6B1));
     expect(theme.scaffoldBackgroundColor, Colors.transparent);
     expect(theme.cardTheme.color!.a, lessThan(1));
     expect(theme.navigationBarTheme.backgroundColor, isNotNull);

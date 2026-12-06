@@ -17,7 +17,7 @@ async function boundedResults(rows,visit,limit=4){
 }
 /** Durable coordination only. School operational records remain in school Drive.
  * No accepted acknowledgement is sent before store.create has completed. */
-function createAttendanceQueue({store,deliver,now=Date.now,batchSize=100,minBatchSize=25,maxBatchSize=200,deliveryBatchSize=25,random=Math.random,targetBatchMillis=2000,maxConcurrency=2,retryAtForSchool=()=>0,completionReceipt=null}){
+function createAttendanceQueue({store,deliver,now=Date.now,batchSize=100,minBatchSize=25,maxBatchSize=200,deliveryBatchSize=25,random=Math.random,targetBatchMillis=2000,maxConcurrency=2,retryAtForSchool=()=>0,completionReceipt=null,onCompleted=null}){
  if(typeof retryAtForSchool!=='function'||!Number.isInteger(minBatchSize)||!Number.isInteger(maxBatchSize)||minBatchSize<1||maxBatchSize>200||minBatchSize>maxBatchSize||!Number.isInteger(batchSize)||batchSize<minBatchSize||batchSize>maxBatchSize||!Number.isInteger(deliveryBatchSize)||deliveryBatchSize<1||deliveryBatchSize>25||!Number.isFinite(targetBatchMillis)||targetBatchMillis<=0||typeof random!=='function'||!Number.isInteger(maxConcurrency)||maxConcurrency<1||maxConcurrency>2)throw new Error('Invalid bounded attendance batch configuration');
  let draining=false,currentBatchSize=batchSize,currentConcurrency=1;
  const schoolCooldowns=new Map();let lastSchool=null;
@@ -117,6 +117,8 @@ function createAttendanceQueue({store,deliver,now=Date.now,batchSize=100,minBatc
      // custom adapters returning void retain their existing contract.
      const applied=await store.finish(item.operationId,item.claim,finishValues);
      if(applied===false)throw Error('Attendance finalization claim changed; original operation retained');
+     if(finishValues.state==='completed'&&onCompleted)
+      onCompleted({school,item,values:finishValues});
      return {state,retryAt};
     });
     phases.finishMs+=Math.round(performance.now()-finishStart);
