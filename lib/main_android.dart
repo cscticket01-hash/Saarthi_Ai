@@ -1,3 +1,4 @@
+import 'package:geolocator/geolocator.dart';
 import 'mobile/complaint_screen.dart';
 import 'notice_time.dart';
 import 'liquid_glass_theme.dart';
@@ -314,6 +315,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
   final _dob = TextEditingController();
   final _otp = TextEditingController();
   String? _maskedEmail, _otpRequestId;
+  bool _schoolCode = false;
   bool _busy = false;
   String? _error;
   @override
@@ -335,11 +337,12 @@ class _SchoolLoginState extends State<_SchoolLogin> {
       _dob.clear();
       _otp.clear();
       _maskedEmail = _otpRequestId = null;
+      _schoolCode = false;
     });
     if (!link.managed && link.role != 'student') await _login();
   }
 
-  Future<void> _login({bool resend = false}) async {
+  Future<void> _login({bool resend = false, bool schoolCode = false}) async {
     if (_link == null || _busy) return;
     setState(() {
       _busy = true;
@@ -348,15 +351,38 @@ class _SchoolLoginState extends State<_SchoolLogin> {
     try {
       final session = SchoolSession.instance;
       final dob = _dob.text.trim();
-      if (_link!.managed && (_otpRequestId == null || resend)) {
+      if (_link!.managed && (_otpRequestId == null || resend || schoolCode)) {
+        Map<String, dynamic>? location;
+        if (schoolCode) {
+          var permission = await Geolocator.checkPermission();
+          if (permission == LocationPermission.denied) {
+            permission = await Geolocator.requestPermission();
+          }
+          if (permission == LocationPermission.denied ||
+              permission == LocationPermission.deniedForever ||
+              !await Geolocator.isLocationServiceEnabled()) {
+            throw StateError('Enable location to request a school code.');
+          }
+          final position = await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.high,
+            timeLimit: const Duration(seconds: 15),
+          );
+          if (position.isMocked || position.timestamp == null) {
+            throw StateError('A current GPS reading is required.');
+          }
+          location = {'latitude': position.latitude, 'longitude': position.longitude,
+            'accuracy': position.accuracy,
+            'capturedAt': position.timestamp!.millisecondsSinceEpoch};
+        }
         final challenge = await session.emailLoginChallenge(
-          _link!, dob: dob, send: _maskedEmail != null,
+          _link!, dob: dob, send: _maskedEmail != null, location: location,
         );
         if (!mounted) return;
         if (_maskedEmail != null) {
           setState(() {
             _otp.clear();
             _otpRequestId = challenge['requestId'] as String;
+            _schoolCode = schoolCode;
           });
           return;
         }
@@ -489,14 +515,21 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     Text('Email code to $_maskedEmail'),
                   if (_maskedEmail == '')
                     const Text('Ask your school to add a registered email.'),
+                  if (_schoolCode && _otpRequestId != null)
+                    Text('School request reference: ${_otpRequestId!.substring(0, 8)}'),
                   if (_otpRequestId != null)
                     TextField(
                       controller: _otp,
                       keyboardType: TextInputType.number,
                       maxLength: 6,
-                      decoration: const InputDecoration(labelText: 'Email code'),
+                      decoration: InputDecoration(labelText: _schoolCode ? 'School code' : 'Email code'),
                     ),
-                  if (_otpRequestId != null)
+                  if (_maskedEmail != null)
+                    OutlinedButton(
+                      onPressed: _busy ? null : () => _login(schoolCode: true),
+                      child: const Text('Get Code from School'),
+                    ),
+                  if (_otpRequestId != null && !_schoolCode)
                     TextButton(
                       onPressed: _busy ? null : () => _login(resend: true),
                       child: const Text('Resend email code'),
@@ -510,7 +543,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                       ),
                     ),
                   FilledButton(
-                    onPressed: _busy || _maskedEmail == '' ? null : () => _login(),
+                    onPressed: _busy || (_maskedEmail == '' && _otpRequestId == null) ? null : () => _login(),
                     child: Padding(
                       padding: const EdgeInsets.all(9),
                       child: Text(_busy ? 'Verifying school…' : _otpRequestId != null ? 'Verify code' : _maskedEmail != null ? 'Send Email OTP' : 'Continue'),

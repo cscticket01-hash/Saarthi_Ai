@@ -5,7 +5,7 @@ import 'windows_ui_localization.dart' as ui;
 
 enum WindowsAdminPage {
   dashboard, students, fees, exams, teachers, salary, support,
-  expenses, attendance, templates,
+  expenses, attendance, templates, mobileLoginCodes,
 }
 
 /// Both the dashboard drawer and analytics rail use this exact navigation.
@@ -27,6 +27,7 @@ class WindowsAdminSidebar extends StatelessWidget {
     (WindowsAdminPage.expenses, 'School Expenses', 'Expense entry, ledger & reports', Icons.account_balance_wallet_rounded, Colors.amberAccent),
     (WindowsAdminPage.attendance, 'Attendance', 'Student / teacher records & calendar', Icons.fact_check_rounded, Color(0xFF69C2FF)),
     (WindowsAdminPage.templates, 'Templates', 'ID cards, report cards & receipts', Icons.dashboard_customize_rounded, Color(0xFFCE93D8)),
+    (WindowsAdminPage.mobileLoginCodes, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
   ];
   @override
   Widget build(BuildContext context) { WindowsAppearance.watch(context); return  SizedBox(

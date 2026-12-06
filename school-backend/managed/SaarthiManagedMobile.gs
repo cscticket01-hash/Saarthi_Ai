@@ -276,7 +276,8 @@ function VS_mobileAction(b){
   const enteredDob=VS_dob(b.dob),savedDob=VS_dob(person.dob||person.dateOfBirth);
   if(!enteredDob||!savedDob||enteredDob!==savedDob)throw new Error('Date of birth is incorrect');
   VS_requireLicense();
-  return {personId:person.mobileStableId||person.id,role:verified.role,
+  return {personId:person.mobileStableId||person.id,role:verified.role,name:String(person.name||person.fullName||''),
+   schoolLocation:VS_get('school_settings','school_location'),
    loginEmail:String(verified.role==='student'?(person.guardianEmail||person.parentEmail||''):(person.email||''))};
  }
  if(action==='mobile_login'){

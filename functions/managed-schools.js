@@ -1018,9 +1018,10 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
   if(!lease(m).allowed||e.status!=='trial'&&e.activated!==true)fail(403,'Unable to connect: school trial or licence has ended');
   // Windows presence is monitoring only. Signed school storage and current licence
   // authorize mobile access independently of the management PC's availability.
-  if(!b.request||typeof b.request!=='object'||JSON.stringify(b.request).length>(b.request.action==='mobile_dashboard'?220000:b.request.action==='mobile_class_submit'?150000:16000)||!['mobile_login_otp_options','mobile_login_otp_email','mobile_login','mobile_refresh','mobile_logout','mobile_heartbeat','mobile_dashboard','mobile_notice','mobile_notice_create','mobile_attendance_list','mobile_attendance_summary','mobile_profile_update','mobile_leave_request','mobile_mark_attendance','mobile_attendance_status','mobile_class_roster','mobile_class_submit','mobile_class_attendance_status','mobile_asset','mobile_current_id_template','mobile_document','mobile_atomic_idcard','mobile_atomic_portrait','mobile_atomic_document','mobile_complaint','mobile_complaints'].includes(b.request.action))fail(400,'Invalid mobile operation');
+  if(!b.request||typeof b.request!=='object'||JSON.stringify(b.request).length>(b.request.action==='mobile_dashboard'?220000:b.request.action==='mobile_class_submit'?150000:16000)||!['mobile_login_otp_options','mobile_login_otp_email','mobile_login_otp_school','mobile_login','mobile_refresh','mobile_logout','mobile_heartbeat','mobile_dashboard','mobile_notice','mobile_notice_create','mobile_attendance_list','mobile_attendance_summary','mobile_profile_update','mobile_leave_request','mobile_mark_attendance','mobile_attendance_status','mobile_class_roster','mobile_class_submit','mobile_class_attendance_status','mobile_asset','mobile_current_id_template','mobile_document','mobile_atomic_idcard','mobile_atomic_portrait','mobile_atomic_document','mobile_complaint','mobile_complaints'].includes(b.request.action))fail(400,'Invalid mobile operation');
   if(b.request.action==='mobile_login'&&b.request.cardIssueId&&!cardReaderEnforced)fail(503,'Issued card readers are not enabled','CARD_READER_DISABLED');
-  const otpRequest=b.request.action==='mobile_login_otp_email';
+  const schoolCode=b.request.action==='mobile_login_otp_school';
+  const otpRequest=schoolCode||b.request.action==='mobile_login_otp_email';
   const otpOptions=b.request.action==='mobile_login_otp_options';
   const otpResponse={success:true,schoolId:m.schoolId,projectId:m.schoolId};
   if(otpOptions&&!otpSchools.has(m.schoolId))return {...otpResponse,required:false};
@@ -1032,14 +1033,21 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
     lease:{schoolId:m.schoolId,expiresAt:e.expiresAt}});
    if(identity.success!==true||identity.role!==role||typeof identity.personId!=='string')
     fail(403,'School login identity could not be verified');
-   const principal={schoolId:m.schoolId,role:identity.role,personId:identity.personId,email:identity.loginEmail};
+   const principal={schoolId:m.schoolId,role:identity.role,personId:identity.personId,email:identity.loginEmail,name:identity.name};
    const installationId=typeof deviceId==='string'&&/^[A-Za-z0-9_-]{43}=?$/.test(deviceId)?hash(deviceId):'';
    if(otpOptions){
     const email=String(principal.email||'').trim();
     const parts=/^([^\s@])[^\s@]*@([^\s@]+\.[^\s@]+)$/.exec(email);
     return {...otpResponse,required:true,maskedEmail:parts?parts[1]+'***@'+parts[2]:''};
    }
-   if(otpRequest)return {...otpResponse,...await mobileLoginOtp.request({principal,installationId,channel:'email'})};
+   if(otpRequest){
+    const location=b.request.location;
+    if(schoolCode&&(!Number.isSafeInteger(location?.capturedAt)||
+      location.capturedAt>now()+5000||location.capturedAt<now()-30000))
+     fail(403,'A recent school location reading is required');
+    return {...otpResponse,...await mobileLoginOtp.request({principal,installationId,
+     channel:schoolCode?'school':'email',location,schoolLocation:identity.schoolLocation})};
+   }
    await mobileLoginOtp.verify({principal,installationId,requestId:otpRequestId,code:otpCode});
    b.request={...b.request};
    delete b.request.otpRequestId;
@@ -1402,6 +1410,12 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
  const m=await identity(req,b.schoolId);
  m.edgeDeliveryVersion=b.edgeDeliveryVersion===1?1:0;
  const deviceDecision=await deviceAccess.authorize({req,body:b,identity:m,entitlement:lease(m)});if(deviceDecision.handled)return deviceDecision.result;
+ if(action==='managed/mobile-login-codes/list'||action==='managed/mobile-login-codes/reveal'){
+  if(!lease(m).allowed||!otpSchools.has(m.schoolId))fail(403,'Mobile login codes are unavailable');
+  if(action.endsWith('/list'))return {success:true,schoolId:m.schoolId,requests:await mobileLoginOtp.listSchoolCodes(m.schoolId)};
+  return {success:true,schoolId:m.schoolId,...await mobileLoginOtp.revealSchoolCode({
+   schoolId:m.schoolId,principal:{schoolId:m.schoolId,role:b.role,personId:b.personId},requestId:b.requestId})};
+ }
  if(action.startsWith('managed/app-lock/otp/')){
   fail(400,'Email OTP App Lock recovery has been retired. Update the Windows app.');
  }

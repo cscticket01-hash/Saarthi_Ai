@@ -1524,14 +1524,17 @@ class SchoolSession {
     SchoolLink newLink, {
     required String dob,
     required bool send,
+    Map<String, dynamic>? location,
   }) async {
     if (!newLink.managed) return {'required': false};
     link = newLink;
     await _ensureLoginDeviceId();
     return schoolCall(
-      send ? 'mobile_login_otp_email' : 'mobile_login_otp_options',
+      location != null ? 'mobile_login_otp_school' :
+          send ? 'mobile_login_otp_email' : 'mobile_login_otp_options',
       {'role': newLink.role, 'personId': newLink.personId,
-       'linkToken': newLink.linkToken, 'dob': dob},
+       'linkToken': newLink.linkToken, 'dob': dob,
+       if (location != null) 'location': location},
     );
   }
 

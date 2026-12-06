@@ -141,7 +141,16 @@ function createMobileLoginOtp({db, secret, sendEmail, now = Date.now}) {
     if (!accepted) refuse(403, 'OTP_REJECTED', 'Code is incorrect, expired, or already used.');
   }
 
-  return {request, verify, revealSchoolCode};
+  async function listSchoolCodes(schoolId) {
+    const snapshot = await db.collection('mobile_login_otp').where('schoolId', '==', schoolId).get();
+    return snapshot.docs.map(doc => doc.data()).filter(row => row.channel === 'school' &&
+      row.expiresAt > now() && row.attempts < 5 && row.sealedSchoolCode)
+      .map(({role, personId, displayName, requestId, expiresAt}) =>
+        ({role, personId, displayName, requestId, expiresAt}))
+      .sort((a, b) => a.expiresAt - b.expiresAt);
+  }
+
+  return {request, verify, revealSchoolCode, listSchoolCodes};
 }
 
 function createBrevoLoginSender({apiKey, sender, fetchImpl = fetch}) {
