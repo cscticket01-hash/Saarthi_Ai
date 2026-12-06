@@ -718,3 +718,29 @@ test('opted-in Android appearance reads are coalesced and invalidated by theme p
  assert.equal(saved.theme.presetId,'aurora-liquid-glass');
  assert.equal((await f.call(request)).publishedAppearance.revision,saved.theme.revision);
 });
+
+test('mobile current ID template uses the verified role and clears a deleted selection', async()=>{
+ let role='teacher',deleted=false;
+ const f=fixture(async(_,opt)=>{
+  const envelope=JSON.parse(opt.body),body=JSON.parse(envelope.payload);
+  const result=body.action==='managed_mobile'
+   ? {role,personId:'verified-owner'}
+   : {syncProtocol:2,pointRead:true,records:{document_templates:{
+      schoolId:A,studentId:'manifest:student-green-blue-modern-v1',
+      teacherId:'manifest:school-id-v1',otherStaffId:'manifest:staff-card-v1',_syncDeleted:deleted
+     }}};
+  return {ok:true,status:200,text:async()=>JSON.stringify({success:true,schoolId:A,...result})};
+ });
+ const get=()=>f.call({action:'managed/mobile',schoolId:A,request:{
+  action:'mobile_current_id_template',role:'student',kind:'studentId',sessionToken:'signed-session'
+ }});
+ assert.equal((await get()).selection,'manifest:school-id-v1');
+ role='office_staff';
+ assert.equal((await get()).selection,'manifest:staff-card-v1');
+ role='student';
+ assert.equal((await get()).selection,'manifest:student-green-blue-modern-v1');
+ deleted=true;
+ const removed=await get();
+ assert.equal(removed.selection,null);
+ assert.equal(removed.projectId,A);
+});
