@@ -17,7 +17,7 @@ class WindowsAdminSidebar extends StatelessWidget {
   final Widget header;
   final ValueChanged<WindowsAdminPage> onSelected;
   final VoidCallback onLogout;
-  static const entries = <(WindowsAdminPage?, String, String, IconData, Color)>[
+  static const entries = <(WindowsAdminPage, String, String, IconData, Color)>[
     (WindowsAdminPage.dashboard, 'Dashboard', 'School overview & notices', Icons.dashboard_rounded, Color(0xFF00D9A5)),
     (WindowsAdminPage.students, 'Student Records', 'Students, profiles & ID cards', Icons.people_alt_rounded, Color(0xFF00A884)),
     (WindowsAdminPage.fees, 'Fees Collection', 'Collect fees, receipts & dues', Icons.payments_rounded, Colors.greenAccent),
@@ -28,7 +28,6 @@ class WindowsAdminSidebar extends StatelessWidget {
     (WindowsAdminPage.expenses, 'School Expenses', 'Expense entry, ledger & reports', Icons.account_balance_wallet_rounded, Colors.amberAccent),
     (WindowsAdminPage.attendance, 'Attendance', 'Student / teacher records & calendar', Icons.fact_check_rounded, Color(0xFF69C2FF)),
     (WindowsAdminPage.templates, 'Templates', 'ID cards, report cards & receipts', Icons.dashboard_customize_rounded, Color(0xFFCE93D8)),
-    (null, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
   ];
   @override
   Widget build(BuildContext context) { WindowsAppearance.watch(context); return  SizedBox(
@@ -39,7 +38,10 @@ class WindowsAdminSidebar extends StatelessWidget {
       child: ColoredBox(color: WindowsAppearance.background(const Color(0xFF06131A)), child: SafeArea(
       child: Column(children: [
         Expanded(child: ListView(padding: EdgeInsets.zero, children: [header,
-          for (final entry in entries) Padding(
+          for (final entry in const <(WindowsAdminPage?, String, String, IconData, Color)>[
+            ...entries,
+            (null, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
+          ]) Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             child: Material(color: WindowsAppearance.primary.withValues(alpha: .07),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
