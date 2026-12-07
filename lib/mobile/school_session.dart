@@ -1511,27 +1511,55 @@ class SchoolSession {
     throw ArgumentError('Unknown mobile action');
   }
 
-  Future<void> login(
-    SchoolLink newLink, {
-    String studentClass = '',
-    String roll = '',
-    String dob = '',
-    String fcmToken = '',
-  }) async {
-    await clear();
-    link = newLink;
+  Future<void> _ensureLoginDeviceId() async {
     if (deviceId.isEmpty) {
       deviceId = base64UrlEncode(
         List.generate(32, (_) => Random.secure().nextInt(256)),
       );
       await _secure.write(key: 'vs_mobile_device', value: deviceId);
     }
+  }
+
+  Future<Map<String, dynamic>> emailLoginChallenge(
+    SchoolLink newLink, {
+    required String dob,
+    required bool send,
+    Map<String, dynamic>? location,
+  }) async {
+    if (!newLink.managed) return {'required': false};
+    link = newLink;
+    await _ensureLoginDeviceId();
+    return schoolCall(
+      location != null ? 'mobile_login_otp_school' :
+          send ? 'mobile_login_otp_email' : 'mobile_login_otp_options',
+      {'role': newLink.role, 'personId': newLink.personId,
+       'linkToken': newLink.linkToken, 'dob': dob,
+       if (location != null) 'location': location},
+    );
+  }
+
+  Future<void> login(
+    SchoolLink newLink, {
+    String studentClass = '',
+    String roll = '',
+    String dob = '',
+    String fcmToken = '',
+    String? otpRequestId,
+    String? otpCode,
+  }) async {
+    await clear();
+    link = newLink;
+    await _ensureLoginDeviceId();
     final generation = _generation;
     late final Map<String, dynamic> login;
     try {
       login = await QrAuthenticationEngine.authenticate(
         newLink,
-        (body) => schoolCall('mobile_login', body),
+        (body) => schoolCall('mobile_login', {
+          ...body,
+          if (otpRequestId != null) 'otpRequestId': otpRequestId,
+          if (otpCode != null) 'otpCode': otpCode,
+        }),
         studentClass: studentClass,
         roll: roll,
         dob: dob,

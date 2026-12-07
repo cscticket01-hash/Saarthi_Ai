@@ -1,3 +1,4 @@
+import 'windows_mobile_login_codes.dart';
 import 'windows_appearance.dart';
 import 'liquid_glass_theme.dart';
 import 'package:flutter/material.dart';
@@ -37,17 +38,28 @@ class WindowsAdminSidebar extends StatelessWidget {
       child: ColoredBox(color: WindowsAppearance.background(const Color(0xFF06131A)), child: SafeArea(
       child: Column(children: [
         Expanded(child: ListView(padding: EdgeInsets.zero, children: [header,
-          for (final entry in entries) Padding(
+          for (final entry in const <(WindowsAdminPage?, String, String, IconData, Color)>[
+            ...entries,
+            (null, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
+          ]) Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             child: Material(color: WindowsAppearance.primary.withValues(alpha: .07),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
                 side: BorderSide(color: WindowsAppearance.primary.withValues(alpha: .18))),
-              child: ListTile(key: ValueKey('admin-nav-${entry.$1.name}'),
+              child: ListTile(key: ValueKey('admin-nav-${entry.$1?.name ?? 'mobileLoginCodes'}'),
                 leading: Icon(entry.$4, color: WindowsAppearance.primary),
                 title: ui.Text(entry.$2, style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 12.5, fontWeight: FontWeight.w800)),
                 subtitle: ui.Text(entry.$3, maxLines: 2, style:  TextStyle(fontFamily: 'Segoe UI', fontSize: 10, color: WindowsAppearance.foreground(Colors.white54))),
                 trailing: Icon(Icons.chevron_right_rounded, color: WindowsAppearance.primary),
-                onTap: () => onSelected(entry.$1)),
+                onTap: () {
+                  if (entry.$1 == null) {
+                    Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const WindowsMobileLoginCodes(),
+                    ));
+                  } else {
+                    onSelected(entry.$1!);
+                  }
+                }),
             ),
           ),
         ])),
