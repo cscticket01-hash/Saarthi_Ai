@@ -312,6 +312,8 @@ class _SchoolLogin extends StatefulWidget {
 
 class _SchoolLoginState extends State<_SchoolLogin> {
   SchoolLink? _link;
+  String? _studentClass;
+  final _roll = TextEditingController();
   final _dob = TextEditingController();
   final _otp = TextEditingController();
   String? _maskedEmail, _otpRequestId;
@@ -320,6 +322,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
   String? _error;
   @override
   void dispose() {
+    _roll.dispose();
     _dob.dispose();
     _otp.dispose();
     super.dispose();
@@ -334,6 +337,8 @@ class _SchoolLoginState extends State<_SchoolLogin> {
     setState(() {
       _link = link;
       _error = null;
+      _studentClass = null;
+      _roll.clear();
       _dob.clear();
       _otp.clear();
       _maskedEmail = _otpRequestId = null;
@@ -351,6 +356,11 @@ class _SchoolLoginState extends State<_SchoolLogin> {
     try {
       final session = SchoolSession.instance;
       final dob = _dob.text.trim();
+      final studentClass = _studentClass ?? '';
+      final roll = _roll.text.trim();
+      if (_link!.role == 'student' && (studentClass.isEmpty || roll.isEmpty)) {
+        throw StateError('Select your class and enter your roll number.');
+      }
       if (_link!.managed && (_otpRequestId == null || resend || schoolCode)) {
         Map<String, dynamic>? location;
         if (schoolCode) {
@@ -376,6 +386,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
         }
         final challenge = await session.emailLoginChallenge(
           _link!, dob: dob, send: _maskedEmail != null, location: location,
+          studentClass: studentClass, roll: roll,
         );
         if (!mounted) return;
         if (_maskedEmail != null) {
@@ -392,7 +403,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
         }
       }
       await session.login(
-        _link!, dob: dob,
+        _link!, dob: dob, studentClass: studentClass, roll: roll,
         otpRequestId: _otpRequestId, otpCode: _otp.text.trim(),
       );
       if (!mounted) return;
@@ -494,6 +505,28 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     style: const TextStyle(color: Colors.white38, fontSize: 12),
                   ),
                   const SizedBox(height: 20),
+                  if (_link!.role == 'student') ...[
+                    DropdownButtonFormField<String>(
+                      key: ObjectKey(_link),
+                      initialValue: _studentClass,
+                      decoration: const InputDecoration(labelText: 'Class'),
+                      items: [
+                        for (int grade = 1; grade <= 12; grade++)
+                          DropdownMenuItem(value: 'Class $grade', child: Text('Class $grade')),
+                      ],
+                      onChanged: _busy || _maskedEmail != null
+                          ? null
+                          : (value) => setState(() => _studentClass = value),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _roll,
+                      enabled: !_busy && _maskedEmail == null,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Roll No'),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   if (_link!.managed || _link!.role == 'student') ...[
                     TextField(
                       controller: _dob,
