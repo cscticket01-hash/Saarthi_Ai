@@ -9,13 +9,21 @@ on:
       - main
       - windows/easy-connect-draft
   workflow_dispatch:
+  workflow_run:
+    workflows: [Build Vidya Saarthi Android APK, Build Vidya Saarthi Windows Admin]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: vidya-saarthi-firebase-hosting
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   verify-rules:
-    if: github.event_name == 'workflow_dispatch' || ((contains(github.event.head_commit.message, '[developer-release]') || contains(github.event.head_commit.message, '[hosting-only]')) && !contains(github.event.head_commit.message, '[windows-only]'))
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || github.event_name == 'workflow_dispatch' || ((contains(github.event.head_commit.message, '[developer-release]') || contains(github.event.head_commit.message, '[hosting-only]')) && !contains(github.event.head_commit.message, '[windows-only]'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +39,7 @@ jobs:
       - run: npm test
         working-directory: security-tests
   build-and-deploy:
-    if: github.event_name == 'workflow_dispatch' || ((contains(github.event.head_commit.message, '[developer-release]') || contains(github.event.head_commit.message, '[hosting-only]')) && !contains(github.event.head_commit.message, '[windows-only]'))
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository) || github.event_name == 'workflow_dispatch' || ((contains(github.event.head_commit.message, '[developer-release]') || contains(github.event.head_commit.message, '[hosting-only]')) && !contains(github.event.head_commit.message, '[windows-only]'))
     needs: verify-rules
     runs-on: ubuntu-latest
 
@@ -99,7 +107,7 @@ jobs:
       - name: Verify latest installer selection
         run: flutter test test/release_download_test.dart
       - name: Verify requested published installers and update download redirects
-        if: contains(github.event.head_commit.message, '[refresh-app-downloads]')
+        if: github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[refresh-app-downloads]')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -317,7 +325,7 @@ jobs:
       # DEPLOY ONLY VIDYASAARTHI HOSTING SITE
       # =========================================================
       - name: Verify and deploy free central Firebase rules
-        if: "!contains(github.event.head_commit.message, '[hosting-only]')"
+        if: github.event_name != 'workflow_run' && !contains(github.event.head_commit.message, '[hosting-only]')
         run: |
           npm --prefix functions install
           npm --prefix functions test
