@@ -1524,6 +1524,8 @@ class SchoolSession {
     SchoolLink newLink, {
     required String dob,
     required bool send,
+    String studentClass = '',
+    String roll = '',
     Map<String, dynamic>? location,
   }) async {
     if (!newLink.managed) return {'required': false};
@@ -1534,6 +1536,7 @@ class SchoolSession {
           send ? 'mobile_login_otp_email' : 'mobile_login_otp_options',
       {'role': newLink.role, 'personId': newLink.personId,
        'linkToken': newLink.linkToken, 'dob': dob,
+       'studentClass': studentClass, 'rollNo': roll,
        if (location != null) 'location': location},
     );
   }
