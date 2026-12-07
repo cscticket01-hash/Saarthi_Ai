@@ -269,7 +269,7 @@ function VS_commitClassAttendance(b){
 
 function VS_mobileAction(b){
  const action=b.action;
- if(action==='mobile_project_info')return {projectId:VS_project(),windowsAdminProtection:!!PropertiesService.getScriptProperties().getProperty('VS_FIREBASE_API_KEY'),mobileProtocol:3};
+ if(action==='mobile_project_info')return {projectId:VS_project(),windowsAdminProtection:!!PropertiesService.getScriptProperties().getProperty('VS_FIREBASE_API_KEY'),mobileProtocol:3,mobileLoginOtpVersion:1};
  if(action==='mobile_verify_login_identity'){
   if(request.projectId!==school)throw new Error('School identity mismatch');
   const verified=VS_person(b),person=verified.person;

@@ -198,8 +198,8 @@ function fromEnvironment(env) {
     });
   }
   const managed=require('../functions/managed-schools').createManagedSchools({
-   mobileLoginOtpConfig:{schools:(env.SAARTHI_MOBILE_OTP_SCHOOLS||'').split(',').map(s=>s.trim()).filter(Boolean),
-    secret:env.SAARTHI_MOBILE_OTP_SECRET,apiKey:env.SAARTHI_BREVO_API_KEY,sender:env.SAARTHI_BREVO_LOGIN_SENDER},
+   mobileLoginOtpConfig:env.SAARTHI_MOBILE_OTP_SECRET&&env.SAARTHI_BREVO_API_KEY&&env.SAARTHI_BREVO_LOGIN_SENDER?{
+    secret:env.SAARTHI_MOBILE_OTP_SECRET,apiKey:env.SAARTHI_BREVO_API_KEY,sender:env.SAARTHI_BREVO_LOGIN_SENDER}:null,
    globalIdCardBucket,...managedFeatures,firebaseCredentialFingerprint:adminCredentialFingerprint,liveSyncSchools:require('../functions/live-sync-rollout').liveSyncSchools(env),atomicBundleTestSchools:testSchoolId&&env.SAARTHI_ATOMIC_BUNDLE_TEST_ENABLED==='true'?[testSchoolId]:[],edgeRecordParallelism:school=>edgeRecordParallelismForSchool(env,school),repairKnowledgeOptions:{enabled:env.SAARTHI_REPAIR_KNOWLEDGE_ENABLED==='true',privateKey:env.SAARTHI_REPAIR_KNOWLEDGE_PRIVATE_KEY,keyId:env.SAARTHI_REPAIR_KNOWLEDGE_KEY_ID||'repair-v1',reportSalt:env.SAARTHI_REPAIR_KNOWLEDGE_REPORT_SALT},cloudflareAllDataEnabled:env.SAARTHI_CF_ALL_DATA_ENABLED==='true',cloudflareAtomicSmallFiles:env.SAARTHI_CF_ATOMIC_SMALL_FILES==='true'&&env.SAARTHI_CF_ALL_DATA_ENABLED==='true',providerPressureJournal,googleQuotaScopes:JSON.parse(env.SAARTHI_GOOGLE_QUOTA_SCOPES||'{}'),cloudflareSync,changeFeedIdleGraceMillis:30000,auth,db,messaging:getMessaging(app),projectId,encryptionKey:env.SAARTHI_MANAGED_STORAGE_KEY,
     ...(testSchoolId?{attendanceCollection:'attendance_test_outbox',attendanceStore:require('../functions/attendance-queue').firestoreAttendanceStore(db,{schoolId:testSchoolId,collectionName:'attendance_test_outbox'})}:{}),
     monitor:require('../functions/managed-monitor').createMonitor({credential:app.options.credential,projectId}),
