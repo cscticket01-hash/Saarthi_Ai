@@ -28,8 +28,7 @@ function unprotect(v,key){if(!/^[a-f0-9]{64}$/i.test(key||''))fail(503,'Managed 
 function scriptUrl(value){try{const u=new URL(value);if(u.protocol==='https:'&&u.hostname==='script.google.com'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&/^\/macros\/s\/[A-Za-z0-9_-]{10,300}\/exec$/.test(u.pathname))return u.href;}catch{}fail(400,'Use the exact school Apps Script /exec URL');}
 function clean(value,depth=0){if(depth>12)fail(400,'Record is too deeply nested');if(Array.isArray(value))return value.map(v=>clean(v,depth+1));if(value&&typeof value==='object'){const out={};for(const [k,v]of Object.entries(value)){if(['__proto__','prototype','constructor'].includes(k)||(/password|token|secret|private_key|base64|localpath/i.test(k)&&k!=='mobileLinkToken'))fail(400,'Secrets and media cannot be stored in school records');out[k]=clean(v,depth+1);}return out;}if(typeof value==='string'&&value.startsWith('data:'))fail(400,'Media belongs in Drive files');return value;}
 function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null,liveSyncSchools=[],atomicBundleTestSchools=[],edgeRecordParallelism=1,cloudflareAtomicSmallFiles=false,repairKnowledgeOptions={},firebaseCredentialFingerprint=null,cloudflareAllDataEnabled=false,providerPressureJournal=null,googleQuotaScopes={},changeFeedIdleGraceMillis=0,deviceAccessEnforced=false,deviceManagementEnabled=false,deviceEnrollmentEnabled=false,deviceOfflinePrivateKey,deviceOfflineWindowMs,deviceStore,studentImportEnabled=false,cardIssueEnabled=false,cardReaderEnforced=false,cardReaderPrivateKey,auth,db,projectId,encryptionKey,fetchImpl=fetch,now=Date.now,cloudflareSync=null,attendanceStore,attendanceCollection='attendance_outbox',messaging,scheduleHint=callback=>setTimeout(callback,250),pushDiagnostics=entry=>console.info(JSON.stringify(entry)),monitor=async()=>({available:false,reason:'Monitoring access has not been configured'}),cloudflareMonitor=async()=>({available:false,reason:'Cloudflare analytics not configured'})}){
- const otpSchools=new Set(mobileLoginOtpConfig?.schools||[]);
- const otpModule=otpSchools.size?require('./mobile-login-otp'):null;
+ const otpModule=mobileLoginOtpConfig?require('./mobile-login-otp'):null;
  const mobileLoginOtp=otpModule?.createMobileLoginOtp({db,now,secret:mobileLoginOtpConfig.secret,
   sendEmail:otpModule.createBrevoLoginSender({...mobileLoginOtpConfig,fetchImpl})});
 
@@ -68,7 +67,19 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
  const mobileStates=new Map(),storageStates=new Map(),developerViews=new Map(),readViews=new Map(),uploadCapabilities=new Map();
  let readBytes=0,viewHits=0,viewMisses=0;
  function evictRead(key){const entry=readViews.get(key);if(entry){readBytes-=entry.bytes;readViews.delete(key);}}
- function invalidate(id){mobileStates.delete(id);storageStates.delete(id);developerViews.delete(id);for(const [key,entry]of readViews)if(entry.schoolId===id)evictRead(key);}
+ const otpCapabilities=new Map();
+ async function schoolOtpReady(m){
+  if(!mobileLoginOtp)return false;
+  const capability=await cachedRead(otpCapabilities,m.schoolId,()=>signedRequest(m,{
+   action:'managed_mobile',request:{action:'mobile_project_info'},
+   lease:{schoolId:m.schoolId,expiresAt:lease(m).expiresAt},
+  }));
+  if(capability.success!==true||capability.schoolId!==m.schoolId||
+     capability.projectId!==m.schoolId||capability.mobileProtocol!==3)
+   fail(502,'Mobile server readiness could not be verified','MOBILE_HEALTH_UNVERIFIED');
+  return capability.mobileLoginOtpVersion===1;
+ }
+ function invalidate(id){otpCapabilities.delete(id);mobileStates.delete(id);storageStates.delete(id);developerViews.delete(id);for(const [key,entry]of readViews)if(entry.schoolId===id)evictRead(key);}
  async function readView(schoolId,body,read,mobile=false){
   const key=schoolId+':'+hash(JSON.stringify(body)),old=readViews.get(key);
   if(old&&old.until>now()){viewHits++;return structuredClone(await old.promise);}
@@ -1004,7 +1015,7 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
    const old=await db.doc('school_storage_private/'+id).get();const staged={url,secret,ready:true};
    const timestamp=now(),nonce=randomBytes(24).toString('hex'),payload=JSON.stringify({action:'managed_health'}),signature=createHmac('sha256',b.secret).update(id+'\n'+timestamp+'\n'+nonce+'\n'+payload).digest('hex');
    let r=await fetchImpl(url,{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json'},body:JSON.stringify({schoolId:id,timestamp,nonce,payload,signature}),signal:AbortSignal.timeout(30000)});if([301,302,303].includes(r.status)){const u=new URL(r.headers.get('location'));if(u.protocol!=='https:'||u.hostname!=='script.googleusercontent.com'||u.username||u.password)fail(502,'Unexpected script redirect');r=await fetchImpl(u.href,{redirect:'error',signal:AbortSignal.timeout(30000)});}if(!r.ok)fail(502,'School script is unavailable');const result=await r.json();if(result.schoolId!==id||result.success!==true||result.storageReady!==true)fail(409,'Script is not prepared for this school');if(old.exists&&old.data().url!==url&&b.replace!==true)fail(409,'Existing storage retained. Explicit replacement required');
-   await db.doc('school_storage_private/'+id).set(staged);await db.doc('platform_schools/'+id).set({storageReady:true,storageCheckedAt:now()},{merge:true});uploadCapabilities.delete(id);
+   await db.doc('school_storage_private/'+id).set(staged);await db.doc('platform_schools/'+id).set({storageReady:true,storageCheckedAt:now()},{merge:true});uploadCapabilities.delete(id);otpCapabilities.delete(id);
   }else fail(400,'Unknown developer operation');
   await db.collection('platform_audit').add({action,schoolId:id,actor:admin.uid,at:now()});invalidate(id);return {success:true};
  }
@@ -1024,9 +1035,10 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
   const otpRequest=schoolCode||b.request.action==='mobile_login_otp_email';
   const otpOptions=b.request.action==='mobile_login_otp_options';
   const otpResponse={success:true,schoolId:m.schoolId,projectId:m.schoolId};
-  if(otpOptions&&!otpSchools.has(m.schoolId))return {...otpResponse,required:false};
-  if(otpRequest&&!otpSchools.has(m.schoolId))fail(403,'Email login codes are unavailable');
-  if(otpSchools.has(m.schoolId)&&(otpOptions||otpRequest||b.request.action==='mobile_login')){
+  const otpReady=(otpOptions||otpRequest||b.request.action==='mobile_login')&&await schoolOtpReady(m);
+  if(otpOptions&&!otpReady)return {...otpResponse,required:false};
+  if(otpRequest&&!otpReady)fail(403,'Email login codes are unavailable');
+  if(otpReady){
    const {role,personId,linkToken,dob,deviceId,otpRequestId,otpCode}=b.request;
    const identity=await signed(m,{action:'managed_mobile',
     request:{action:'mobile_verify_login_identity',projectId:m.schoolId,role,personId,linkToken,dob},
@@ -1411,7 +1423,7 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
  m.edgeDeliveryVersion=b.edgeDeliveryVersion===1?1:0;
  const deviceDecision=await deviceAccess.authorize({req,body:b,identity:m,entitlement:lease(m)});if(deviceDecision.handled)return deviceDecision.result;
  if(action==='managed/mobile-login-codes/list'||action==='managed/mobile-login-codes/reveal'){
-  if(!lease(m).allowed||!otpSchools.has(m.schoolId))fail(403,'Mobile login codes are unavailable');
+  if(!lease(m).allowed||!await schoolOtpReady(m))fail(403,'Mobile login codes are unavailable');
   if(action.endsWith('/list'))return {success:true,schoolId:m.schoolId,requests:await mobileLoginOtp.listSchoolCodes(m.schoolId)};
   return {success:true,schoolId:m.schoolId,...await mobileLoginOtp.revealSchoolCode({
    schoolId:m.schoolId,principal:{schoolId:m.schoolId,role:b.role,personId:b.personId},requestId:b.requestId})};
