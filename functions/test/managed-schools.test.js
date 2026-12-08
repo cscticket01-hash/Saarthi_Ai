@@ -744,3 +744,20 @@ test('mobile current ID template uses the verified role and clears a deleted sel
  assert.equal(removed.selection,null);
  assert.equal(removed.projectId,A);
 });
+
+
+test('Windows ID-template verification uses the same compatible point read as mobile', async()=>{
+ const templates={schoolId:A,studentId:'manifest:student-green-blue-modern-v1'};
+ const f=fixture(async(_,opt)=>{
+  const body=JSON.parse(JSON.parse(opt.body).payload);
+  assert.equal(body.id,'document_templates');
+  return {ok:true,status:200,text:async()=>JSON.stringify({
+   success:true,schoolId:A,syncProtocol:2,collectionRevision:'legacy',
+   records:{document_templates:templates,calendar:{schoolId:A}},
+  })};
+ });
+ const reply=await f.call({action:'managed/records',schoolId:A,operation:'read',
+  collection:'school_settings',id:'document_templates',syncProtocol:2,liveProtocol:1});
+ assert.equal(reply.pointRead,true);
+ assert.deepEqual(reply.records,{document_templates:templates});
+});
