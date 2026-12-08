@@ -938,6 +938,12 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
    const row=reply.records.document_templates;
    if(row?.schoolId&&row.schoolId!==m.schoolId)fail(502,'School template identity mismatch');
    const selection=row&&!row._syncDeleted&&!row.deleted?row[kind]??null:null;
+   const selectionType=selection==null?'missing':typeof selection==='number'?'numeric':
+    typeof selection==='string'&&selection.startsWith('imported:')?'imported':
+    typeof selection==='string'&&selection.startsWith('reviewed:')?'reviewed':
+    typeof selection==='string'&&selection.startsWith('manifest:')?'manifest':
+    selection==='plain'?'plain':'unsupported';
+   console.info(JSON.stringify({event:'mobile_id_template_selection',kind,selectionType}));
    const id=typeof selection==='string'&&selection.startsWith('manifest:')?selection.slice(9):null;
    const response={success:true,schoolId:m.schoolId,projectId:m.schoolId,selection,kind,
     ...cardContext,verifiedStudentUid:session.verifiedStudentUid||''};
