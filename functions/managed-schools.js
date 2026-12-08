@@ -2032,6 +2032,9 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
   if(b.deletedTeacherGeneration!==undefined&&(b.collection!=='teachers_directory'||b.operation!=='delete'||typeof b.deletedTeacherGeneration!=='string'||!b.deletedTeacherGeneration||b.deletedTeacherGeneration.length>200))fail(400,'Invalid teacher deletion generation');
   if(b.deletedStudentGeneration!==undefined&&(b.collection!=='students_directory'||b.operation!=='delete'||typeof b.deletedStudentGeneration!=='string'||!b.deletedStudentGeneration||b.deletedStudentGeneration.length>200))fail(400,'Invalid student deletion generation');
   if(b.deleteEverywhereVersion!==undefined&&(b.deleteEverywhereVersion!==1||b.operation!=='delete'||b.syncProtocol!==2))fail(400,'Invalid delete-everywhere operation');
+  if(b.operation==='read'&&b.collection==='school_settings'&&b.id==='document_templates'&&
+     b.syncProtocol===2&&b.liveProtocol===1&&b.knownRevision===undefined)
+   return readDocumentTemplateSelection(m.schoolId);
   await guardTemplateManifest(m,{...b,data});
   const acknowledged=await signed(m,{action:'managed_records',operation:b.operation,collection:b.collection,
     ...(b.liveProtocol===1?{liveProtocol:1,createIntent:b.createIntent===true,...(b.cachedBaseline?{cachedBaseline:clean(b.cachedBaseline)}:{})}:{}),
