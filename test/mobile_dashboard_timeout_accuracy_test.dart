@@ -23,7 +23,7 @@ void main() {
   });
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  for (final readAction in ['mobile_dashboard', 'mobile_refresh']) {
+  for (final readAction in ['mobile_dashboard', 'mobile_refresh', 'mobile_current_id_template']) {
   test('$readAction arriving after 25 seconds is accepted instead of timing out early', () async {
     late Completer<http.Response> reply;
     var slow = false;
@@ -58,6 +58,7 @@ void main() {
   }
 
   test('attendance submission and status deadlines stay short while permit refresh allows its Script read', () {
+    expect(managedSchoolRequestTimeout('mobile_current_id_template'), const Duration(seconds: 210));
     expect(managedSchoolRequestTimeout('mobile_refresh'), const Duration(seconds: 105));
     expect(managedSchoolRequestTimeout('mobile_mark_attendance'), const Duration(seconds: 25));
     expect(managedSchoolRequestTimeout('mobile_attendance_status'), const Duration(seconds: 25));
