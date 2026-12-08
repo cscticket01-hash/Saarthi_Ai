@@ -1434,6 +1434,62 @@ class _SchoolDocumentTemplatesScreenState
     _activeKind=value;
   }
   Map<String, dynamic> _selected = {};
+  bool _checkingMobileSelection = false;
+  String? _mobileSelectionStatus;
+
+  Future<void> _checkMobileSelection() async {
+    if (_checkingMobileSelection || !WindowsDocumentTemplates.personKind(_kind)) return;
+    final db = FirebaseFirestore.instance;
+    final school = db.activeProfileIdentity['schoolSyncId'];
+    final profile = db.activeProfileId;
+    if (school is! String || school.isEmpty) return;
+    setState(() => _checkingMobileSelection = true);
+    Map? verified;
+    try {
+      final reply = await ManagedSchoolSession.callForSchool(
+        school,
+        'managed/records',
+        {
+          'operation': 'read',
+          'collection': 'school_settings',
+          'id': 'document_templates',
+          'syncProtocol': 2,
+          'liveProtocol': 1,
+        },
+      ).timeout(const Duration(seconds: 12));
+      final records = reply['records'];
+      if (reply['success'] == true && reply['schoolId'] == school &&
+          reply['syncProtocol'] == 2 && reply['pointRead'] == true &&
+          reply['partial'] != true && reply['partialRecords'] != true &&
+          reply['missingRecords'] == null && records is Map) {
+        final row = records['document_templates'];
+        if (row == null) {
+          verified = const {};
+        } else if (row is Map && (row['schoolId'] == null || row['schoolId'] == school)) {
+          verified = row['_syncDeleted'] == true || row['deleted'] == true
+              ? const {}
+              : row;
+        }
+      }
+    } catch (_) {
+      // A failed read cannot confirm a locally saved template.
+    }
+    if (!mounted) return;
+    setState(() {
+      _checkingMobileSelection = false;
+      if (db.activeProfileId != profile ||
+          db.activeProfileIdentity['schoolSyncId'] != school) {
+        _mobileSelectionStatus = null;
+      } else if (verified == null) {
+        _mobileSelectionStatus = 'Could not verify mobile template sync.';
+      } else if (_selected[_kind] != null && verified[_kind] == _selected[_kind]) {
+        _mobileSelectionStatus = 'Selected template synced for mobile.';
+      } else {
+        _mobileSelectionStatus = 'This selection has not synced for mobile yet.';
+      }
+    });
+  }
+
   bool _loading = true;
   final _thumbnails=WindowsTemplateThumbnailQueue();
   // The catalog reuses entries with the same verified package hash. A new
@@ -1957,7 +2013,17 @@ class _SchoolDocumentTemplatesScreenState
       db.activeProfileIdentity['schoolSyncId']!=boundSchool){
       throw StateError('School changed while template selection was saving.');
     }
-    if (mounted) setState(() => _selected[kind] = value);
+    if (mounted) {
+      setState(() {
+        _selected[kind] = value;
+        if (WindowsDocumentTemplates.personKind(kind)) {
+          _mobileSelectionStatus = 'Saved on this PC. Checking mobile sync.';
+        }
+      });
+      if (WindowsDocumentTemplates.personKind(kind)) {
+        unawaited(_checkMobileSelection());
+      }
+    }
   }
 
   @override
@@ -1993,7 +2059,10 @@ class _SchoolDocumentTemplatesScreenState
                     ),
                     selected: _kind == k,
                     onSelected: (_) {
-                      setState(()=>_kind=k);
+                      setState(() {
+                        _kind = k;
+                        _mobileSelectionStatus = null;
+                      });
                       if(WindowsDocumentTemplates.financialKind(k))unawaited(_refreshFeature());
                     },
                   ),
@@ -2005,6 +2074,17 @@ class _SchoolDocumentTemplatesScreenState
             'Preview first, then select one layout for the whole school. Student and teacher ID layouts are stored separately.',
             style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
           ),
+          if (WindowsDocumentTemplates.personKind(_kind) && _chosen() != -2)
+            Row(
+              children: [
+                if (_mobileSelectionStatus != null)
+                  Flexible(child: Text(_mobileSelectionStatus!)),
+                TextButton(
+                  onPressed: _checkingMobileSelection ? null : _checkMobileSelection,
+                  child: Text(_checkingMobileSelection ? 'Checking mobile sync…' : 'Check mobile sync'),
+                ),
+              ],
+            ),
           const SizedBox(height: 20),
           if (_kind == 'studentId') ...[
             if (WindowsIdCardDesignerEntry.enabled)

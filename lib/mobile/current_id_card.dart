@@ -46,6 +46,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
   _Card? _card;
   bool _loading = true;
   bool _refreshing = false;
+  bool _refreshQueued = false;
   String? _loadFailure;
   bool _artworkLoading = false;
   Object? _dashboardRevision;
@@ -183,7 +184,11 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
   }
 
   Future<void> _refresh({bool showSkeleton = false}) async {
-    if (!_current || _refreshing) return;
+    if (!_current) return;
+    if (_refreshing) {
+      _refreshQueued = true;
+      return;
+    }
     _refreshing = true;
     if (showSkeleton) setState(() => _loading = true);
     var failure = 'Could not verify the school ID template.';
@@ -195,7 +200,9 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
       if (selected == null) {
         setState(() {
           _card = null;
-          _loadFailure = null;
+          _loadFailure = current['selection'] == null
+              ? 'No ID card template is synced for your role yet.'
+              : 'The school’s selected ID template cannot be displayed.';
         });
         return;
       }
@@ -327,6 +334,10 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
           _artworkLoading = false;
         });
       }
+      if (_refreshQueued) {
+        _refreshQueued = false;
+        unawaited(_refresh());
+      }
     }
   }
 
@@ -387,10 +398,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            _loadFailure ??
-                'Your school has not selected a supported ID card template.',
-          ),
+          Text(_loadFailure ?? 'The school ID card is unavailable.'),
           TextButton.icon(
             onPressed: () => _refresh(showSkeleton: true),
             icon: const Icon(Icons.refresh),
