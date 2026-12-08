@@ -37,5 +37,8 @@ test('hosting and Firestore rules do not publish from unmarked source merges',()
  assert.match(deploy,/\[windows-only\]/);
  assert.match(deploy,/workflow_dispatch/);
  assert.doesNotMatch(deploy,/github\.event_name\s*!=\s*'push'/);
- assert.match(src,/if: "!contains\(github\.event\.head_commit\.message, '\[hosting-only\]'\)"/);
+ const firestoreStep=src.match(/^\s*- name: Verify and deploy free central Firebase rules\n\s+if: ([^\n]+)\n/m);
+ assert.ok(firestoreStep,'Firestore deploy step must have a guard');
+ assert.equal(firestoreStep[1], "github.event_name != 'workflow_run' && !contains(github.event.head_commit.message, '[hosting-only]')");
+ assert.match(deploy,/github\.event\.workflow_run\.conclusion == 'success'/);
 });
