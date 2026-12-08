@@ -1190,7 +1190,9 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
  m.edgeDeliveryVersion=b.edgeDeliveryVersion===1?1:0;
  const deviceDecision=await deviceAccess.authorize({req,body:b,identity:m,entitlement:lease(m)});if(deviceDecision.handled)return deviceDecision.result;
  if(action==='managed/mobile-login-codes/list'||action==='managed/mobile-login-codes/reveal'){
-  if(!lease(m).allowed||!await schoolOtpReady(m))fail(403,'Mobile login codes are unavailable');
+  if(!lease(m).allowed)fail(403,'School licence is inactive','MOBILE_CODES_LICENCE_INACTIVE');
+  if(!mobileLoginOtp)fail(503,'Mobile login codes are not configured','MOBILE_CODES_NOT_CONFIGURED');
+  if(!await schoolOtpReady(m))fail(409,'School Apps Script does not support mobile login codes','MOBILE_CODES_SCRIPT_UPGRADE_REQUIRED');
   if(action.endsWith('/list'))return {success:true,schoolId:m.schoolId,requests:await mobileLoginOtp.listSchoolCodes(m.schoolId)};
   return {success:true,schoolId:m.schoolId,...await mobileLoginOtp.revealSchoolCode({
    schoolId:m.schoolId,principal:{schoolId:m.schoolId,role:b.role,personId:b.personId},requestId:b.requestId})};
