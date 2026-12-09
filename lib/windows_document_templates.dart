@@ -1,4 +1,5 @@
 import 'windows_sync_dependencies.dart';
+import 'windows_sync_engine.dart';
 import 'windows_id_card_inputs.dart';
 import 'windows_firebase_sync.dart';
 import 'windows_payslip_template.dart';
@@ -1437,15 +1438,27 @@ class _SchoolDocumentTemplatesScreenState
   bool _checkingMobileSelection = false;
   String? _mobileSelectionStatus;
 
-  Future<void> _checkMobileSelection() async {
+  Future<void> _checkMobileSelection({bool sync = false}) async {
     if (_checkingMobileSelection || !WindowsDocumentTemplates.personKind(_kind)) return;
     final db = FirebaseFirestore.instance;
     final school = db.activeProfileIdentity['schoolSyncId'];
     final profile = db.activeProfileId;
     if (school is! String || school.isEmpty) return;
+    final kind = _kind;
+    final selection = _selected[kind];
+    final engine = WindowsSyncEngine.instance;
+    if (sync && engine.isPaused) {
+      setState(() => _mobileSelectionStatus = 'Resume sync before sending this template.');
+      return;
+    }
     setState(() => _checkingMobileSelection = true);
     Map? verified;
     try {
+      if (sync) await engine.syncNow();
+      if (!mounted || db.activeProfileId != profile ||
+          db.activeProfileIdentity['schoolSyncId'] != school) {
+        throw StateError('School changed during template sync.');
+      }
       final reply = await ManagedSchoolSession.callForSchool(
         school,
         'managed/records',
@@ -1456,12 +1469,14 @@ class _SchoolDocumentTemplatesScreenState
           'syncProtocol': 2,
           'liveProtocol': 1,
         },
-      ).timeout(const Duration(seconds: 12));
+      );
       final records = reply['records'];
       if (reply['success'] == true && reply['schoolId'] == school &&
           reply['syncProtocol'] == 2 && reply['pointRead'] == true &&
           reply['partial'] != true && reply['partialRecords'] != true &&
-          reply['missingRecords'] == null && records is Map) {
+          (reply['missingRecords'] == null ||
+              reply['missingRecords'] is List && (reply['missingRecords'] as List).isEmpty) &&
+          records is Map) {
         final row = records['document_templates'];
         if (row == null) {
           verified = const {};
@@ -1478,11 +1493,12 @@ class _SchoolDocumentTemplatesScreenState
     setState(() {
       _checkingMobileSelection = false;
       if (db.activeProfileId != profile ||
-          db.activeProfileIdentity['schoolSyncId'] != school) {
+          db.activeProfileIdentity['schoolSyncId'] != school ||
+          _kind != kind || _selected[kind] != selection) {
         _mobileSelectionStatus = null;
       } else if (verified == null) {
         _mobileSelectionStatus = 'Could not verify mobile template sync.';
-      } else if (_selected[_kind] != null && verified[_kind] == _selected[_kind]) {
+      } else if (selection != null && verified[kind] == selection) {
         _mobileSelectionStatus = 'Selected template synced for mobile.';
       } else {
         _mobileSelectionStatus = 'This selection has not synced for mobile yet.';
@@ -2080,8 +2096,10 @@ class _SchoolDocumentTemplatesScreenState
                 if (_mobileSelectionStatus != null)
                   Flexible(child: Text(_mobileSelectionStatus!)),
                 TextButton(
-                  onPressed: _checkingMobileSelection ? null : _checkMobileSelection,
-                  child: Text(_checkingMobileSelection ? 'Checking mobile sync…' : 'Check mobile sync'),
+                  onPressed: _checkingMobileSelection
+                      ? null
+                      : () => _checkMobileSelection(sync: true),
+                  child: Text(_checkingMobileSelection ? 'Checking mobile sync…' : 'Sync to mobile'),
                 ),
               ],
             ),
