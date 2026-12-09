@@ -37,7 +37,6 @@ class MobileCurrentIdCard extends StatefulWidget {
 
 class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
     with WidgetsBindingObserver {
-  static const _selectionDeadline = Duration(seconds: 15);
   static const _artworkDeadline = Duration(seconds: 5);
   static const _downloads = MethodChannel('vidyasaarthi/id_card_download');
   late final SchoolLink _link;
@@ -104,10 +103,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
     unawaited(_refresh());
   }
 
-  Future<Map<String, dynamic>> _selection({bool package = false}) =>
-      _readSelection(package: package).timeout(_selectionDeadline);
-
-  Future<Map<String, dynamic>> _readSelection({required bool package}) async {
+  Future<Map<String, dynamic>> _selection({bool package = false}) async {
     if (!_link.managed) {
       final dashboard = await _session.refreshDashboard(afterSignal: true);
       final templates = dashboard['templates'];
@@ -192,9 +188,10 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
     _refreshing = true;
     if (showSkeleton) setState(() => _loading = true);
     var failure = 'Could not verify the school ID template.';
+    var loadingDesign = false;
     try {
       final previous = _card;
-      final current = await _selection(package: previous == null);
+      final current = await _selection();
       if (!_current) return;
       final selected = _supportedSelection(current['selection']);
       if (selected == null) {
@@ -215,15 +212,15 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
         setState(() => _card = null);
       }
       failure = 'Could not load the verified ID card design.';
+      loadingDesign = true;
       final IdCardManifest manifest;
       final Map<String, Uint8List> backgrounds;
       if (previous != null && matches) {
         manifest = previous.template;
         backgrounds = previous.backgrounds;
       } else if (IdCardCatalog.isGlobalId(id)) {
-        final response = current['packageBase64'] is String
-            ? current
-            : await _selection(package: true);
+        final response = await _selection(package: true);
+        if (!_current) return;
         if (response['selection'] != selected ||
             response['packageSha256'] != packageHash) {
           throw StateError('School changed its ID template.');
@@ -320,12 +317,22 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
           );
         }),
       );
-    } catch (_) {
-      if (mounted)
+    } catch (error) {
+      if (mounted) {
         setState(() {
           _card = null;
-          _loadFailure = failure;
+          _loadFailure = switch (error) {
+            TimeoutException() =>
+              loadingDesign
+                  ? 'The ID card design download timed out. Try again.'
+                  : 'The school took too long to verify the ID template. Try again.',
+            SchoolAccessDenied() =>
+              'School access expired. Sign in again to view the ID card.',
+            SchoolIdTemplateUnavailable() => 'The selected ID card design is unavailable. Ask your school to check the template.',
+            _ => failure,
+          };
         });
+      }
     } finally {
       _refreshing = false;
       if (mounted && (_loading || _artworkLoading)) {

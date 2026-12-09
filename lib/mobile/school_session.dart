@@ -59,6 +59,10 @@ class SchoolAccessDenied extends StateError {
   SchoolAccessDenied(super.message);
 }
 
+class SchoolIdTemplateUnavailable implements Exception {
+  const SchoolIdTemplateUnavailable();
+}
+
 /// Attendance policy refusals retain the exact original capture for school review.
 /// Messages are local constants, never arbitrary server exception text.
 class AttendanceRejected extends StateError {
@@ -1384,6 +1388,11 @@ class SchoolSession {
         throw SchoolAccessDenied(
           d['message']?.toString() ?? 'School access is inactive.',
         );
+      }
+      if (action == 'mobile_current_id_template' &&
+          r.statusCode == 409 &&
+          d['message'] == 'Selected school ID template is unavailable') {
+        throw const SchoolIdTemplateUnavailable();
       }
       if (r.statusCode != 200 || d['success'] != true)
         throw StateError(
