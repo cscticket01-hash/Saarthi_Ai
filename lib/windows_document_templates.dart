@@ -1,4 +1,5 @@
 import 'windows_sync_dependencies.dart';
+import 'windows_sync_engine.dart';
 import 'windows_id_card_inputs.dart';
 import 'windows_firebase_sync.dart';
 import 'windows_payslip_template.dart';
@@ -1443,9 +1444,16 @@ class _SchoolDocumentTemplatesScreenState
     final school = db.activeProfileIdentity['schoolSyncId'];
     final profile = db.activeProfileId;
     if (school is! String || school.isEmpty) return;
+    final kind = _kind;
+    final selection = _selected[kind];
+    if (selection == null) return;
     setState(() => _checkingMobileSelection = true);
     Map? verified;
     try {
+      if (!mounted || db.activeProfileId != profile ||
+          db.activeProfileIdentity['schoolSyncId'] != school) {
+        throw StateError('School changed during template sync.');
+      }
       final reply = await ManagedSchoolSession.callForSchool(
         school,
         'managed/records',
@@ -1456,12 +1464,14 @@ class _SchoolDocumentTemplatesScreenState
           'syncProtocol': 2,
           'liveProtocol': 1,
         },
-      ).timeout(const Duration(seconds: 12));
+      );
       final records = reply['records'];
       if (reply['success'] == true && reply['schoolId'] == school &&
           reply['syncProtocol'] == 2 && reply['pointRead'] == true &&
           reply['partial'] != true && reply['partialRecords'] != true &&
-          reply['missingRecords'] == null && records is Map) {
+          (reply['missingRecords'] == null ||
+              reply['missingRecords'] is List && (reply['missingRecords'] as List).isEmpty) &&
+          records is Map) {
         final row = records['document_templates'];
         if (row == null) {
           verified = const {};
@@ -1478,11 +1488,12 @@ class _SchoolDocumentTemplatesScreenState
     setState(() {
       _checkingMobileSelection = false;
       if (db.activeProfileId != profile ||
-          db.activeProfileIdentity['schoolSyncId'] != school) {
+          db.activeProfileIdentity['schoolSyncId'] != school ||
+          _kind != kind || _selected[kind] != selection) {
         _mobileSelectionStatus = null;
       } else if (verified == null) {
         _mobileSelectionStatus = 'Could not verify mobile template sync.';
-      } else if (_selected[_kind] != null && verified[_kind] == _selected[_kind]) {
+      } else if (verified[kind] == selection) {
         _mobileSelectionStatus = 'Selected template synced for mobile.';
       } else {
         _mobileSelectionStatus = 'This selection has not synced for mobile yet.';
@@ -1606,12 +1617,18 @@ class _SchoolDocumentTemplatesScreenState
   void initState() {
     super.initState();
     unawaited(_initializeCatalog(preferCached:true).then((_) {
-      if(mounted)unawaited(_initializeCatalog());
+      if (!mounted) return;
+      WindowsSyncEngine.instance.scheduleSoon(delay: Duration.zero);
+      unawaited(_initializeCatalog());
+      unawaited(_checkMobileSelection());
     }));
     unawaited(_refreshFeature());
     _featureTimer=Timer.periodic(const Duration(seconds:60),(_){
       if(WindowsDocumentTemplates.financialKind(_kind))unawaited(_refreshFeature());
-      else if(mounted&&!_loading&&!_openingDesigner)unawaited(_initializeCatalog());
+      else if (mounted && !_loading && !_openingDesigner) {
+        unawaited(_initializeCatalog());
+        unawaited(_checkMobileSelection());
+      }
     });
     final db=FirebaseFirestore.instance,origin=db.activeProfileId;
     _templateChanges=db.collection('school_settings').doc('document_templates')
@@ -2063,7 +2080,11 @@ class _SchoolDocumentTemplatesScreenState
                         _kind = k;
                         _mobileSelectionStatus = null;
                       });
-                      if(WindowsDocumentTemplates.financialKind(k))unawaited(_refreshFeature());
+                      if (WindowsDocumentTemplates.financialKind(k)) {
+                        unawaited(_refreshFeature());
+                      } else {
+                        unawaited(_checkMobileSelection());
+                      }
                     },
                   ),
                 )
@@ -2075,16 +2096,10 @@ class _SchoolDocumentTemplatesScreenState
             style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
           ),
           if (WindowsDocumentTemplates.personKind(_kind) && _chosen() != -2)
-            Row(
-              children: [
-                if (_mobileSelectionStatus != null)
-                  Flexible(child: Text(_mobileSelectionStatus!)),
-                TextButton(
-                  onPressed: _checkingMobileSelection ? null : _checkMobileSelection,
-                  child: Text(_checkingMobileSelection ? 'Checking mobile sync…' : 'Check mobile sync'),
-                ),
-              ],
-            ),
+            if (_checkingMobileSelection || _mobileSelectionStatus != null)
+              Text(_checkingMobileSelection
+                  ? 'Checking mobile sync…'
+                  : _mobileSelectionStatus!),
           const SizedBox(height: 20),
           if (_kind == 'studentId') ...[
             if (WindowsIdCardDesignerEntry.enabled)
