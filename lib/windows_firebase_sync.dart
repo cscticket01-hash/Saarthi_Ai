@@ -1,3 +1,5 @@
+import 'windows_id_template_write.dart';
+import 'windows_sync_comparison.dart' show sameSavedRecord;
 import 'cloudflare_record_handoff.dart';
 import 'windows_drive_delivery_queue.dart';
 import 'windows_record_change_policy.dart';
@@ -793,6 +795,23 @@ class WindowsFirebaseRemote {
     }
     Map<String,dynamic>? delta=item['fieldPatch'] is Map?Map<String,dynamic>.from(item['fieldPatch']):null;
     final requiresPatch=registeredRecordRequiresPatch(item);
+    if (requiresPatch && recordPointReadSupported && isLayoutEdit(item, school) &&
+        (delta == null || (delta['set'] as Map).keys.any(
+          (k) => const ['studentId','teacherId','otherStaffId'].contains(k)))) {
+      final proof = await (readRecord != null
+          ? readRecord('school_settings','document_templates')
+          : ManagedSchoolSession.callForSchool(school,'managed/records',{
+              'operation':'read','collection':'school_settings',
+              'id':'document_templates','syncProtocol':2,'liveProtocol':1,
+            }));
+      final layout = layoutWrite(item,school,proof,
+          (a,b) => sameSavedRecord('school_settings',a,b));
+      if (layout != null) {
+        final safe = centralSchoolData(layout,school);
+        if (!sameSavedRecord('school_settings',safe,layout)) throw FieldDeltaUnavailable();
+        return FirebaseFirestore.instance.bindOutboxWireData(ref,item,safe,'snapshot2');
+      }
+    }
     if(requiresPatch && !recordFieldPatchSupported)throw FieldDeltaUnavailable();
     if(requiresPatch && delta==null) {
       if(!recordPointReadSupported||item['baseCloudRevision'] is! String||(item['baseCloudRevision'] as String).isEmpty)throw FieldDeltaUnavailable();
