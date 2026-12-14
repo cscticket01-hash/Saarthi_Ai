@@ -1,3 +1,4 @@
+import '../lib/windows_template_reconciliation.dart';
 import '../lib/windows_pending_school_sync.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -40,6 +41,44 @@ void main(){
     WindowsFirebaseRemote.recordPointReadSupported=true;
   });
   tearDown(()async{WindowsFirebaseRemote.recordFieldPatchSupported=false;WindowsFirebaseRemote.recordPointReadSupported=false;await db.resetVolatileSession();});
+  const settingsId='document_templates';
+  final selectedLayout='manifest:gid-${'c'*32}';
+  Future<bool> repairLayout(Map<String,dynamic> records,{bool partial=false}) =>
+    reconcileMissingLayouts(school:school,profile:db.activeProfileId,allowed:()=>true,
+      read:() async => {'success':true,'schoolId':school,'syncProtocol':2,
+        'pointRead':true,'partial':partial,'records':records});
+  test('orphaned local layout is queued once without a fake ACK',() async {
+    final ref=db.collection('school_settings').doc(settingsId);
+    await db.applySyncedDocument(ref,{'studentId':selectedLayout});
+    expect(await repairLayout({}),isTrue);
+    final row=(await queued()).data();
+    expect(row['createIntent'],true);
+    expect(row['wireData'],{'schoolId':school,'studentId':selectedLayout});
+    expect(row['syncState'],'pending');
+    expect(await repairLayout({}),isFalse);
+    expect((await queued()).data()['operationId'],row['operationId']);
+  });
+  test('missing role preserves remote receipt and other role under exact revision',() async {
+    final ref=db.collection('school_settings').doc(settingsId);
+    await db.applySyncedDocument(ref,{'otherStaffId':selectedLayout});
+    final remote={'schoolId':school,'receipt':2,'teacherId':'plain','_syncRevision':'r2'};
+    expect(await repairLayout({settingsId:remote}),isTrue);
+    final row=(await queued()).data();
+    expect(row['baseCloudRevision'],'r2');
+    expect(row['wireData'],{'schoolId':school,'receipt':2,'teacherId':'plain','otherStaffId':selectedLayout});
+  });
+  test('never replace another PC choice, restore removed role or trust partial reads',() async {
+    final ref=db.collection('school_settings').doc(settingsId);
+    await db.applySyncedDocument(ref,{'teacherId':selectedLayout});
+    expect(await repairLayout({},partial:true),isFalse);
+    for(final extra in [{'teacherId':'plain'},{'_syncDeleted':true},
+        {'_syncFieldRevisions':{'teacherId':'deleted'}},{'schoolId':'other'}]){
+      expect(await repairLayout({settingsId:{'schoolId':school,'_syncRevision':'r2',...extra}}),isFalse);
+    }
+    await db.applySyncedDocument(ref,{'schoolId':school,'teacherId':selectedLayout,'_syncRevision':'r1'});
+    expect(await repairLayout({}),isFalse);
+    expect((await db.collection('_windows_firebase_outbox').get()).docs,isEmpty);
+  });
   for (final kind in ['studentId','teacherId','otherStaffId']) {
     test('template $kind repairs rejected edit and preserves receipt and original revision',() async {
       final ref=db.collection('school_settings').doc('document_templates');
