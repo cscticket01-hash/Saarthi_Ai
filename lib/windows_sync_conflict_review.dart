@@ -110,6 +110,34 @@ class _ConflictReviewState extends State<_ConflictReview> {
   List<String> differences = [];
   final db = FirebaseFirestore.instance;
   late final origin = db.activeProfileId;
+  bool get cleanup => widget.item['_queueCollection']=='_windows_document_outbox' &&
+      (expected?['deleted'] ?? widget.item['deleted'])==true;
+
+  Future<void> resolveCleanup(bool keep) async {
+    final queued=expected!, reviewed=remote!, id=widget.item['id'] as String;
+    setState(() { busy=true; error=''; });
+    try {
+      final resolved=await WindowsBackendBridge.reconcileDocumentCleanup(id,queued,
+        keepReviewedCloud:keep ? reviewed : null,
+        canAdmit:()=>mounted && db.activeProfileId==origin,
+        readCloud:() async {
+          final reply=await (widget.cloudReader?.call(queued) ??
+              WindowsBackendBridge.readManagedDocument(queued['schoolId'] as String,id));
+          final row=(reply['records'] as Map?)?[id];
+          if(row is! Map || row['_syncRevision']!=reviewed['_syncRevision'])
+            throw StateError('Cloud version changed. Verify again.');
+          return reply;
+        });
+      if(!resolved)throw StateError('Cannot confirm the same school, owner and version. Cleanup remains on hold.');
+      if(!keep)WindowsBackendBridge.onLocalDocumentCommitted?.call();
+      if(mounted)Navigator.pop(context);
+    } catch(e) {
+      if(mounted)setState(()=>error=e.toString());
+    } finally {
+      if(mounted)setState(()=>busy=false);
+    }
+  }
+
   bool get document =>
       widget.item['collection'] == 'documents' ||
       widget.item['collection'] == null;
@@ -178,6 +206,11 @@ class _ConflictReviewState extends State<_ConflictReview> {
         stage('Reading authenticated cloud version');
         final cloud = await readCloud(current);
         guard();
+        if(queue=='_windows_document_outbox' && current['deleted']==true){
+          return {'current':current,'cloud':cloud,'proof':null,
+            'comparison':WindowsBackendBridge.cleanupMatches(current,cloud)
+                ? 'matching cleanup target' : 'cleanup on hold'};
+        }
         stage('Reading local file and comparing content');
         final proof = document && queue == '_windows_document_outbox'
           ? await WindowsBackendBridge.documentReviewPayload(id, current) : null;
@@ -194,7 +227,7 @@ class _ConflictReviewState extends State<_ConflictReview> {
         remote = Map<String,dynamic>.from(result['cloud'] as Map);
         reviewedLocalHash = proof?['contentHash'] as String?;
         comparison = result['comparison'] as String;
-        differences = proof == null ? recordDifferenceFields(expected!, remote!) : documentDifferenceFields(proof, remote!);
+        differences = cleanup ? <String>[] : proof == null ? recordDifferenceFields(expected!, remote!) : documentDifferenceFields(proof, remote!);
       });
     } on TimeoutException {
       if (mounted && generation == verificationGeneration)
@@ -413,7 +446,9 @@ class _ConflictReviewState extends State<_ConflictReview> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  if(cleanup)
+                    const Text('A document removal is pending. Retry only a matching version. Keeping the cloud document cancels the removal on this PC and retains the original in history.')
+                  else const Text(
                     'Choose the copy you want to keep, then enter a reason. Originals remain retained.',
                   ),
                   const SizedBox(height: 12),
@@ -448,11 +483,11 @@ class _ConflictReviewState extends State<_ConflictReview> {
                   ],
                     ],
                   ),
-                  if (document)
+                  if (document && !cleanup)
                     const Text(
                       'Local choice queues a new revision-checked upload. Cloud choice verifies and retains cloud bytes locally. Both originals and the review history are retained.',
                     ),
-                  if (document && remote != null)
+                  if (document && !cleanup && remote != null)
                     Wrap(
                       spacing: 8,
                       children: [
@@ -505,7 +540,7 @@ class _ConflictReviewState extends State<_ConflictReview> {
               ),
             ),
           ),
-          if (remote != null && !busy && comparison != 'identical')
+          if (!cleanup && remote != null && !busy && comparison != 'identical')
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
@@ -530,6 +565,17 @@ class _ConflictReviewState extends State<_ConflictReview> {
         onPressed: busy ? null : verify,
         child: Text(busy ? 'Verifying…' : 'Verify cloud version'),
       ),
+      if(cleanup && remote!=null && expected!=null) ...[
+        if(expected!['cleanupRetryRevision']==null &&
+            WindowsBackendBridge.cleanupMatches(expected!,remote!))
+          FilledButton(onPressed:busy ? null : ()=>resolveCleanup(false),
+            child:const Text('Retry verified cleanup')),
+        if(remote!['_syncDeleted']!=true && expected!['parentDeletionOperationId']==null &&
+            remote!['studentId']==expected!['studentId'] && remote!['personId']==expected!['personId'] &&
+            remote!['ownerRole']==expected!['ownerRole'] && remote!['documentKind']==expected!['documentKind'])
+          OutlinedButton(onPressed:busy ? null : ()=>resolveCleanup(true),
+            child:const Text('Keep cloud document and cancel cleanup')),
+      ],
       if (comparison == 'identical' &&
           (!document ||
               widget.item['_queueCollection'] == '_windows_document_outbox'))

@@ -758,8 +758,130 @@ class WindowsBackendBridge {
     onLocalDocumentCommitted?.call();
   }
 
-  /// Retry lost ACKs through authenticated readback only. Different bytes,
-  /// inputs, owners or schools remain conflicts; never guess revision order.
+  // Deletion has no local PDF to compare. A point read can authorize one
+  // version-pinned retry, never a receipt or deletion of a replacement.
+  static bool cleanupMatches(Map item, Map cloud) {
+    final revision=cloud['documentRevision'];
+    final base=item['baseCloudRevision'];
+    if(item['deleted']!=true || item['schoolId']!=cloud['schoolId'] ||
+       item['documentId']!=cloud['id'] || cloud['_syncRevision'] is! String ||
+       cloud['_syncRevision']=='' || base is! String ||
+       cloud['documentId']!=null && cloud['documentId']!=item['documentId'] ||
+       cloud['_syncDeletedOwner']!=null && cloud['_syncDeletedOwner']!=item['personId'])return false;
+    if(cloud['_syncDeleted']==true) {
+      return revision==base || base.isEmpty && revision==null;
+    }
+    if(cloud['deleted']==true || cloud['_syncRecreatesDeletedRevision']!=null ||
+       cloud['_syncRecreatesDeletedOperationId']!=null ||
+       revision is! String || revision.isEmpty ||
+       (item['parentDeletionOperationId']==null
+          ? revision!=item['documentRevision']
+          : item['ownerDeleteBaselineVerified']!=true || revision!=base ||
+            item['personId'] is! String || item['personId']=='') ||
+       base.isNotEmpty && base!=revision ||
+       item['studentId'] is! String || item['studentId']=='' ||
+       item['studentId']!=cloud['studentId'] || item['personId']!=cloud['personId'] ||
+       item['ownerRole']!=cloud['ownerRole'] || item['documentKind']!=cloud['documentKind'] ||
+       item['contentHash']!=cloud['contentHash'] ||
+       !RegExp(r'^[0-9a-f]{64}$').hasMatch(item['contentHash']?.toString()??''))return false;
+    return true;
+  }
+
+  static Future<bool> reconcileDocumentCleanup(String id, Map<String,dynamic> item,{
+    required Future<Map<String,dynamic>> Function() readCloud,
+    Map<String,dynamic>? keepReviewedCloud,
+    bool Function()? canAdmit,
+  }) async {
+    final db=FirebaseFirestore.instance,origin=db.activeProfileId,school=item['schoolId'];
+    bool current()=>db.activeProfileId==origin && db.activeProfileIdentity['schoolSyncId']==school &&
+        db.activeProfileIdentity['blocked']!=true && canAdmit?.call()!=false;
+    if(!current() || school is! String || school.isEmpty || item['documentId']!=id ||
+        item['syncState']!='conflict'||item['deleted']!=true||
+        item['studentId'] is! String || item['studentId']=='' ||
+        item['atomicBundleId']!=null||item['cloudTicketId']!=null||
+        item['documentRevision'] is! String||item['documentRevision']==''||
+        (keepReviewedCloud==null && item['cleanupRetryRevision']!=null))return false;
+    if(item['parentDeletionOperationId']!=null && item['ownerDeleteBaselineVerified']!=true)return false;
+    final reply=await readCloud();
+    final rows=reply['records'];
+    if(!current() || reply['success']!=true || reply['schoolId']!=school ||
+        reply['pointRead']!=true || reply['syncProtocol']!=2 ||
+        reply['partial']==true || reply['partialRecords']==true || reply['unchanged']==true ||
+        reply['missingRecords']!=null && (reply['missingRecords'] is! List ||
+        (reply['missingRecords'] as List).isNotEmpty) || rows is! Map ||
+        rows.length!=1 || rows[id] is! Map)return false;
+    final cloud=<String,dynamic>{'id':id,...Map<String,dynamic>.from(rows[id] as Map)};
+    if(cloud['schoolId']!=school || cloud['id']!=id ||
+        cloud['documentId']!=null && cloud['documentId']!=id ||
+        cloud['_syncRevision'] is! String || cloud['_syncRevision']=='')return false;
+    final keep=keepReviewedCloud!=null;
+    if(keepReviewedCloud!=null){
+      if(item['parentDeletionOperationId']!=null || cloud['_syncDeleted']==true ||
+          cloud['deleted']==true || cloud['studentId']!=item['studentId'] ||
+          cloud['documentKind']!=item['documentKind'] ||
+          cloud['fileUrl'] is! String || Uri.tryParse(cloud['fileUrl'])?.scheme!='https' ||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(cloud['contentHash']?.toString()??'') ||
+          cloud['personId']!=item['personId'] || cloud['ownerRole']!=item['ownerRole'] ||
+          cloud['documentRevision'] is! String || cloud['documentRevision']=='' ||
+          keepReviewedCloud['_syncRevision']!=cloud['_syncRevision'] ||
+          !sameSavedRecord('documents',keepReviewedCloud,cloud))return false;
+    }else if(!cleanupMatches(item,cloud))return false;
+    return _documentWrite<bool>(() async {
+      if(!current())return false;
+      final queue=db.collection('_windows_document_outbox').doc(id);
+      final local=db.collection('_local_student_documents').doc(id);
+      final saved=(await local.get()).data();
+      if(!current() || saved==null || saved['deleted']!=true || saved['schoolId']!=school ||
+         saved['documentRevision']!=item['documentRevision'] ||
+         saved['parentDeletionOperationId']!=item['parentDeletionOperationId'] ||
+         saved['personId']!=item['personId'] || saved['ownerRole']!=item['ownerRole'] ||
+         saved['documentKind']!=item['documentKind'] || saved['contentHash']!=item['contentHash'] ||
+         saved['studentId']!=item['studentId'] || saved['localPath']!=item['localPath'])return false;
+      final audit=db.collection('_windows_sync_conflict_history')
+          .doc('cleanup-${keep?'keep':'retry'}-${documentDeleteOperationId(id,item)}');
+      final batch=db.batch();
+      batch.requireUnchanged(queue,item);
+      batch.requireUnchanged(local,saved);
+      batch.requireUnchanged(audit,null);
+      batch.set(audit,{'schoolId':school,'original':item,'verifiedCloud':cloud,
+        'resolution':keep?'cancel cleanup and keep reviewed cloud document':'retry exact cleanup, awaiting ACK',
+        'at':Timestamp.now()});
+      if(keep){
+        batch.delete(queue);
+        // Restore the remote listing only. Never trust a remote local file path.
+        batch.set(local,<String,dynamic>{
+          for(final key in const ['schoolId','studentId','personId','ownerRole','documentKind',
+              'documentName','fileName','mimeType','uploadedAt','contentHash','documentRevision',
+              'inputRevision','fileId','fileUrl','sizeBytes','studentName','studentClass','rollNo'])
+            if(cloud[key]!=null)key:cloud[key],
+          'documentId':id,'deleted':false,'syncState':'Synced',
+          'cloudFileUrl':cloud['fileUrl'],'cloudRevision':cloud['documentRevision'],
+          'cloudUploadedAt':cloud['uploadedAt'],'reviewHistoryId':audit.id,
+        });
+      }else{
+        final change={'reviewedRecordRevision':cloud['_syncRevision'],
+          'cleanupRetryRevision':cloud['_syncRevision'],'syncState':'Pending',
+          'baseCloudRevision':cloud['documentRevision']??'','retryCount':0};
+        // Ordinary Save intentionally retains conflict state. Update just
+        // the reviewed fields under the queue + local + audit CAS above.
+        batch.update(queue,{...change,'lastError':FieldValue.delete(),
+          'retryAtMillis':FieldValue.delete(),'failureCategory':FieldValue.delete(),
+          'failureCode':FieldValue.delete()});
+        batch.set(local,change,SetOptions(merge:true));
+      }
+      await batch.commit();
+      return true;
+    });
+  }
+
+  static bool cleanupDue(String profile,String id,Map row) {
+    if(row['deleted']!=true || row['syncState']!='conflict' ||
+        row['cleanupRetryRevision']!=null || row['cloudTicketId']!=null ||
+        row['atomicBundleId']!=null)return false;
+    final last=_documentRepairChecks['$profile:$id:${row['documentRevision']}'];
+    return last==null || DateTime.now().difference(last)>=const Duration(minutes:5);
+  }
+
   static Future<int> repairIdenticalDocumentConflicts(String school,{
     Future<Map<String,dynamic>> Function(String)? readCloud,
     bool Function()? canAdmit,
@@ -771,13 +893,19 @@ class WindowsBackendBridge {
     for(final row in rows.docs){
       if(checked>=3 || canAdmit?.call()==false || db.activeProfileId!=origin)break;
       final value=row.data();
-      if(value['schoolId']!=school || value['syncState']!='conflict' || value['deleted']==true)continue;
+      if(value['schoolId']!=school || value['syncState']!='conflict')continue;
+      if(value['deleted']==true && !cleanupDue(origin,row.id,value))continue;
       final key='$origin:${row.id}:${value['documentRevision']}';
       final prior=_documentRepairChecks[key],now=DateTime.now();
       if(prior!=null && now.difference(prior)<const Duration(minutes:5))continue;
       if(_documentRepairChecks.length>=128)_documentRepairChecks.remove(_documentRepairChecks.keys.first);
       _documentRepairChecks[key]=now;checked++;
       try{
+        if(value['deleted']==true){
+          if(await reconcileDocumentCleanup(row.id,value,canAdmit:canAdmit,
+              readCloud:()=>readCloud?.call(row.id) ?? readManagedDocument(school,row.id)))repaired++;
+          continue;
+        }
         await recordVerifiedDocumentReview(row.id,value,
           readCloud:()=>readCloud?.call(row.id) ?? readManagedDocument(school,row.id));
         repaired++;
@@ -1246,6 +1374,8 @@ class WindowsBackendBridge {
             'targetMet': record['targetMet'],
             'baseCloudRevision': record['baseCloudRevision'] ?? '',
             'baseCloudUploadedAt': record['baseCloudUploadedAt'],
+            if (record['deleted']==true && record['cleanupRetryRevision']!=null)
+              'cleanupRetryRevision':record['cleanupRetryRevision'],
             if (record['reviewedRecordRevision'] is String)
               'reviewedRecordRevision': record['reviewedRecordRevision'],
             'fileBase64': base64Encode(bytes),
@@ -2430,7 +2560,7 @@ class WindowsBackendBridge {
       final requestedId = (body['documentId'] ?? body['replaceDocumentId'])?.toString() ?? '';
       final checks = await Future.wait<Map<String, dynamic>>([
         cloud.api({'action': 'managed/storage/check', 'schoolId': school}, token: token),
-        if (action == 'upload_student_document' && requestedId.isNotEmpty &&
+        if (requestedId.isNotEmpty &&
             requestedId.length <= 200 && !requestedId.contains('/'))
           readManagedDocument(school, requestedId),
       ]);
@@ -2634,10 +2764,20 @@ class WindowsBackendBridge {
       }
       if (action == 'delete_student_document') {
         final id = data['documentId']?.toString() ?? '';
-        final old = (await read('documents'))[id];
+        final old = initialDocumentRead==null ? (await read('documents'))[id]
+            : (initialDocumentRead['records'] as Map)[id];
+        if (old!=null && (old is! Map || old['schoolId']!=school ||
+            old['id']!=null && old['id']!=id || old['documentId']!=null && old['documentId']!=id))
+          throw const MissingSyncAcknowledgement();
+        if (data['cleanupRetryRevision']!=null &&
+            (initialDocumentRead?['pointRead']!=true || old==null ||
+             old['_syncRevision']!=data['cleanupRetryRevision'] ||
+             data['reviewedRecordRevision']!=data['cleanupRetryRevision'])) {
+          throw StateError('Record revision conflict');
+        }
         // Retry the remote delete even if standard reads already hide its tombstone.
         // A prior attempt may have committed metadata before file cleanup failed.
-        if (old != null && old['studentId'] != data['studentId'])
+        if (old != null && old['_syncDeleted']!=true && old['studentId'] != data['studentId'])
           throw StateError('Document belongs to another student.');
         // The adapter writes a durable tombstone and removes only a verified,
         // exclusively owned immutable document upload. Shared/legacy files remain safe.
