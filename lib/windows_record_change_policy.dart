@@ -65,6 +65,9 @@ bool firstCommittedCreateWins(Map queued, Map remote) =>
   queued['schoolId']==remote['schoolId'] && queued['documentId']==remote['id'] &&
   remote['_syncDeleted']!=true && remote['_syncRevision'] is String &&
   (remote['_syncRevision'] as String).isNotEmpty &&
+  // Different roles and receipt layouts share this one record. A remote
+  // receipt alone cannot satisfy a local first selection of an ID layout.
+  !(queued['collection']=='school_settings' && queued['documentId']=='document_templates') &&
   queued['collection']!='documents' && queued['collection']!='backups' &&
   !{'fee_payments','fee_ledger'}.contains(queued['collection']) &&
   !isPayrollFinancialRecord(queued) &&

@@ -107,6 +107,27 @@ void main() {
       }
     }
   });
+  test('minimal live delete requires matching committed receipt plus a fresh point read',(){
+    final op='a'*64;
+    final payload={'action':'delete_student_document','documentId':'d','schoolId':'s',
+      'baseCloudRevision':'original','deleteOperationId':op,'reviewedRecordRevision':'live-r1'};
+    final row={'schoolId':'s','_syncDeleted':true,'_syncRevision':'live-r1','_syncOperationId':'earlier'};
+    final common={'success':true,'schoolId':'s','syncProtocol':2,'liveProtocol':1,
+      'recordAuthority':'cloudflare-live'};
+    final ack={...common,'record':row,'recordRevision':'live-r1','operationId':op,'unchanged':true,
+      'cloudState':'committed','backupState':'pending','collection':'documents','documentId':'d'};
+    bool accepts(Map changes,Map ackChanges)=>verifiedDocumentAcknowledgement(payload,
+      documentAcknowledgementFromReadback(payload,{...common,'pointRead':true,'records':{'d':row},
+        ...changes},deleteAcknowledgement:{...ack,...ackChanges}));
+    expect(accepts({},{}),true);
+    for(final change in [{'pointRead':false},{'partial':true},{'schoolId':'other'},{'recordAuthority':'other'}]){
+      expect(accepts(change,{}),false);
+    }
+    for(final change in [{'unchanged':false},{'recordRevision':'other'},{'operationId':'b'*64},
+        {'record':{...row,'_syncOperationId':'different'}},{'cloudState':'pending'}]){
+      expect(accepts({},change),false);
+    }
+  });
   test('document differences report content and identity fields, never local file paths', () {
     final local = {'schoolId':'s','documentRevision':'a','contentHash':'hash','localPath':'private'};
     final cloud = {'schoolId':'s','documentRevision':'b','contentHash':'hash'};

@@ -228,6 +228,22 @@ void main() {
     await db.collection('_windows_document_outbox').doc(id).update(local);
   }
   Future<Map<String,dynamic>> point() async => {...await read(),'success':true,'pointRead':true};
+  test('v1 cleanup conflict gets a distinct stable operation for a live tombstone',()async{
+    await stageCleanup();
+    local={...local,'cleanupRetryRevision':'r0','reviewedRecordRevision':'r0'};
+    await db.collection('_windows_document_outbox').doc(id).update(local);
+    cloud={'schoolId':school,'_syncDeleted':true,'_syncOperationId':'original-delete',
+        '_syncRevision':'live-deleted'};
+    expect(await WindowsBackendBridge.reconcileDocumentCleanup(id,local,readCloud:point),false);
+    expect(await WindowsBackendBridge.reconcileDocumentCleanup(id,local,readCloud:()async=>{
+      ...await point(),'recordAuthority':'cloudflare-live','liveProtocol':1}),true);
+    final next=(await db.collection('_windows_document_outbox').doc(id).get()).data()!;
+    final op=WindowsBackendBridge.documentDeleteOperationId(id,next);
+    expect(op,isNot(WindowsBackendBridge.documentDeleteOperationId(id,local)));
+    expect(next['baseCloudRevision'],local['baseCloudRevision']);
+    expect(WindowsBackendBridge.documentDeleteOperationId(id,{...next,'retryCount':2}),op);
+    expect(WindowsBackendBridge.cleanupDue(db.activeProfileId,id,{...next,'syncState':'conflict'}),false);
+  });
   test('cleanup without a PDF retries the matching tombstone once and waits for a real delete ACK',()async{
     await stageCleanup();
     await File(local['localPath']).delete();

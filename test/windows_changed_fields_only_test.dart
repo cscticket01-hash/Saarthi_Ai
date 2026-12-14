@@ -47,6 +47,48 @@ void main(){
     reconcileMissingLayouts(school:school,profile:db.activeProfileId,allowed:()=>true,
       read:() async => {'success':true,'schoolId':school,'syncProtocol':2,
         'pointRead':true,'partial':partial,'records':records});
+  for (final role in ['studentId','teacherId','otherStaffId']) {
+    test('first $role selection survives a receipt created on another PC',() async {
+      final ref=db.collection('school_settings').doc(settingsId);
+      await ref.set({role:selectedLayout,'updatedAt':FieldValue.serverTimestamp()},const SetOptions(merge:true));
+      final q=await queued();
+      final intent=q.data();
+      expect(intent['createIntent'],true);
+      final remote={'schoolId':school,'id':settingsId,'_syncRevision':'r2',
+        '_syncOperationId':'another-pc-operation','receipt':2};
+      await db.recordOutboxConflict(q.reference,intent,remote);
+      expect((await ref.get()).data()![role],selectedLayout);
+      expect((await queued()).data()['syncState'],'conflict');
+      expect(await repairLayout({settingsId:remote}),true);
+      final next=(await queued()).data();
+      expect(next['wireData'][role],selectedLayout);
+      expect(next['wireData']['receipt'],2);
+      expect(next['baseCloudRevision'],'r2');
+      expect(next['operationId'],isNot(intent['operationId']));
+      expect(await repairLayout({settingsId:remote}),false);
+    });
+  }
+  test('restored exact row adds missing role when another already matches',() async {
+    final ref=db.collection('school_settings').doc(settingsId);
+    final remote={'schoolId':school,'teacherId':selectedLayout,'_syncRevision':'r1'};
+    await db.applySyncedDocument(ref,{...remote,'studentId':selectedLayout});
+    expect(await repairLayout({settingsId:{...remote,'_syncRevision':'new'}}),false);
+    expect(await repairLayout({settingsId:remote}),true);
+    final wire=(await queued()).data()['wireData'];
+    expect(wire['teacherId'],selectedLayout);
+    expect(wire['studentId'],selectedLayout);
+  });
+  test('a rejected frozen first choice is replaced only against a verified missing role',() async {
+    final ref=db.collection('school_settings').doc(settingsId);
+    await ref.set({'studentId':selectedLayout});
+    final row=await queued();
+    await row.reference.update({'wireData':{'schoolId':school,'studentId':selectedLayout},
+      'wireMode':'snapshot2','syncState':'conflict'});
+    final remote={'schoolId':school,'_syncRevision':'r1','receipt':1};
+    expect(await repairLayout({settingsId:{...remote,'studentId':'plain'}}),false);
+    expect(await repairLayout({settingsId:remote}),true);
+    expect((await queued()).data()['wireData']['receipt'],1);
+  });
   test('orphaned local layout is queued once without a fake ACK',() async {
     final ref=db.collection('school_settings').doc(settingsId);
     await db.applySyncedDocument(ref,{'studentId':selectedLayout});

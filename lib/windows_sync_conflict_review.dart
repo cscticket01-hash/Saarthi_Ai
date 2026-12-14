@@ -566,7 +566,7 @@ class _ConflictReviewState extends State<_ConflictReview> {
         child: Text(busy ? 'Verifying…' : 'Verify cloud version'),
       ),
       if(cleanup && remote!=null && expected!=null) ...[
-        if(expected!['cleanupRetryRevision']==null &&
+        if(expected!['cleanupAttemptVersion']!=2 &&
             WindowsBackendBridge.cleanupMatches(expected!,remote!))
           FilledButton(onPressed:busy ? null : ()=>resolveCleanup(false),
             child:const Text('Retry verified cleanup')),
