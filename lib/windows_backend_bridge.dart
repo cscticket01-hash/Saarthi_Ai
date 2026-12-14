@@ -773,8 +773,11 @@ class WindowsBackendBridge {
     }
     if(cloud['deleted']==true || cloud['_syncRecreatesDeletedRevision']!=null ||
        cloud['_syncRecreatesDeletedOperationId']!=null ||
-       item['parentDeletionOperationId']!=null ||
-       revision is! String || revision.isEmpty || revision!=item['documentRevision'] ||
+       revision is! String || revision.isEmpty ||
+       (item['parentDeletionOperationId']==null
+          ? revision!=item['documentRevision']
+          : item['ownerDeleteBaselineVerified']!=true || revision!=base ||
+            item['personId'] is! String || item['personId']=='') ||
        base.isNotEmpty && base!=revision ||
        item['studentId'] is! String || item['studentId']=='' ||
        item['studentId']!=cloud['studentId'] || item['personId']!=cloud['personId'] ||
@@ -798,6 +801,7 @@ class WindowsBackendBridge {
         item['atomicBundleId']!=null||item['cloudTicketId']!=null||
         item['documentRevision'] is! String||item['documentRevision']==''||
         (keepReviewedCloud==null && item['cleanupRetryRevision']!=null))return false;
+    if(item['parentDeletionOperationId']!=null && item['ownerDeleteBaselineVerified']!=true)return false;
     final reply=await readCloud();
     final rows=reply['records'];
     if(!current() || reply['success']!=true || reply['schoolId']!=school ||
@@ -858,7 +862,11 @@ class WindowsBackendBridge {
         final change={'reviewedRecordRevision':cloud['_syncRevision'],
           'cleanupRetryRevision':cloud['_syncRevision'],'syncState':'Pending',
           'baseCloudRevision':cloud['documentRevision']??'','retryCount':0};
-        batch.set(queue,{...item,...change}..remove('lastError')..remove('retryAtMillis')..remove('failureCategory'));
+        // Ordinary Save intentionally retains conflict state. Update just
+        // the reviewed fields under the queue + local + audit CAS above.
+        batch.update(queue,{...change,'lastError':FieldValue.delete(),
+          'retryAtMillis':FieldValue.delete(),'failureCategory':FieldValue.delete(),
+          'failureCode':FieldValue.delete()});
         batch.set(local,change,SetOptions(merge:true));
       }
       await batch.commit();

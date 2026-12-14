@@ -225,7 +225,7 @@ void main() {
     local={...local,'deleted':true,'baseCloudRevision':local['documentRevision'],
       'contentHash':sha256.convert([1,2,3]).toString()};
     await db.collection('_local_student_documents').doc(id).set(local);
-    await db.collection('_windows_document_outbox').doc(id).set(local);
+    await db.collection('_windows_document_outbox').doc(id).update(local);
   }
   Future<Map<String,dynamic>> point() async => {...await read(),'success':true,'pointRead':true};
   test('cleanup without a PDF retries the matching tombstone once and waits for a real delete ACK',()async{
@@ -260,6 +260,9 @@ void main() {
       expect(WindowsBackendBridge.cleanupMatches(local,{...cloud,field:'different'}),false);
     }
     expect(WindowsBackendBridge.cleanupMatches(local,cloud),true);
+    final cascade={...local,'documentRevision':'parent-delete','parentDeletionOperationId':'parent'};
+    expect(WindowsBackendBridge.cleanupMatches(cascade,cloud),false);
+    expect(WindowsBackendBridge.cleanupMatches({...cascade,'ownerDeleteBaselineVerified':true},cloud),true);
     await db.collection('_local_student_documents').doc(id).set({...local,'deleted':false});
     expect(await retry(),false);
     expect((await db.collection('_windows_document_outbox').doc(id).get()).data()!['syncState'],'conflict');
