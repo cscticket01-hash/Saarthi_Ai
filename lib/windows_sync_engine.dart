@@ -1,3 +1,4 @@
+import 'windows_template_reconciliation.dart';
 import 'windows_drive_delivery_queue.dart';
 import 'windows_runtime_diagnostics.dart';
 import 'cloudflare_record_handoff.dart';
@@ -223,6 +224,37 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     if (_automaticDue) await syncNow();
   }
 
+  final _layoutChecks = <String,DateTime>{};
+  bool _checkingLayouts = false;
+
+  Future<void> _recoverMissingLayouts() async {
+    final school = _activeSchoolSyncId, profile = _activeProfileId;
+    bool allowed() => automaticScheduleExpected && _activating == 0 &&
+        profile.startsWith('central_') && _activeProfileId == profile &&
+        _activeSchoolSyncId == school && !WindowsDailyAccessGuard.blockedFor(school) &&
+        !(_quotaRetryAt?.isAfter(DateTime.now()) ?? false) &&
+        !(_nextRetry?.isAfter(DateTime.now()) ?? false);
+    if (_checkingLayouts || !allowed() ||
+        (_layoutChecks[school]?.isAfter(DateTime.now()) ?? false)) return;
+    _checkingLayouts = true;
+    _layoutChecks[school] = DateTime.now().add(const Duration(minutes: 5));
+    try {
+      final queued = await reconcileMissingLayouts(
+        school: school, profile: profile, allowed: allowed,
+        read: () => ManagedSchoolSession.callForSchool(school,'managed/records',{
+          'operation':'read','collection':'school_settings','id':'document_templates',
+          'syncProtocol':2,'liveProtocol':1,
+        }),
+      );
+      if (queued && allowed()) scheduleSoon(localMutation:true);
+    } catch (_) {
+      // No ACK from a failed probe. Preserve local state and retry on the watchdog.
+      _layoutChecks[school] = DateTime.now().add(const Duration(minutes: 1));
+    } finally {
+      _checkingLayouts = false;
+    }
+  }
+
   bool _recoveringPendingDispatch = false;
   // A dispatch can be consumed while profile activation owns the serial lane.
   // Re-observe durable local work on the existing watchdog; never reset retries,
@@ -237,6 +269,7 @@ class WindowsSyncEngine with WidgetsBindingObserver {
       if (!automaticScheduleExpected || _syncing || _activating > 0 ||
           _activeProfileId != profile || _activeSchoolSyncId != school ||
           FirebaseFirestore.instance.activeProfileId != profile) return;
+      unawaited(_recoverMissingLayouts());
       if (_hasAutomaticWork) scheduleSoon();
       else if(await WindowsPayrollRecoveryPilot.hasDue(school))scheduleSoon(localMutation:true);
     } catch (_) {
@@ -1702,6 +1735,7 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     } finally {
       _activating--;
       if (_activating == 0 && automaticScheduleExpected) {
+        unawaited(_recoverMissingLayouts());
         scheduleSoon(delay: Duration.zero);
       }
     }
