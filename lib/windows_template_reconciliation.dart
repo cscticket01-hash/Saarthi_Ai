@@ -38,7 +38,11 @@ Future<bool> reconcileMissingLayouts({
   if (!current() || before?['deleted'] == true || before?['recreatedFrom'] != null ||
       local.keys.any((k) => k.startsWith('_syncRecreates'))) return false;
   final prior = before?['record'];
-  if (before != null && (prior is! Map || prior['schoolId'] != school ||
+  // Some verified historical ACKs store just the revision. Such a cache
+  // can be hydrated only from the same revision, never from a newer row.
+  final revisionOnly = before != null && prior == null && before['deleted']==false &&
+      before['revision'] is String && before['revision']!='';
+  if (before != null && !revisionOnly && (prior is! Map || prior['schoolId'] != school ||
       prior['_syncRevision'] != before['revision'] || prior['_syncDeleted'] == true ||
       prior['deleted'] == true)) return false;
   if (pending != null && (pending['schoolId'] != school ||
@@ -54,7 +58,7 @@ Future<bool> reconcileMissingLayouts({
           sameSavedRecord(collection,pending['wireData'] as Map,{...local,'schoolId':school})) ||
       !{'conflict','needsAttention','pending','retry'}.contains(pending['syncState']) ||
       pending['data'] is! Map || !sameSavedRecord(collection,local,pending['data'] as Map) ||
-      pending['baseCloudRevision'] != (before?['revision'] ?? ''))) return false;
+      pending['baseCloudRevision'] != (before?['revision'] ?? local['_syncRevision'] ?? ''))) return false;
   if (before != null && local['_syncRevision'] != null &&
       local['_syncRevision'] != before['revision']) return false;
   if (pending != null && (pending['retryAtMillis'] as num? ?? 0) > DateTime.now().millisecondsSinceEpoch) return false;
@@ -82,6 +86,7 @@ Future<bool> reconcileMissingLayouts({
       remote['_syncRecreatesDeletedRevision'] != null) return false;
   // On a restored PC the row can carry the original revision even when
   // the separate baseline cache is missing. Require that exact cloud row.
+  if (revisionOnly && (remote is! Map || remote['_syncRevision']!=before['revision'])) return false;
   if (before == null && local['_syncRevision'] != null &&
       (remote is! Map || local['_syncRevision'] != remote['_syncRevision'])) return false;
   final next = <String,dynamic>{if (remote is Map) ...Map<String,dynamic>.from(remote),'schoolId':school};

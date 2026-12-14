@@ -71,12 +71,32 @@ void main(){
   test('restored exact row adds missing role when another already matches',() async {
     final ref=db.collection('school_settings').doc(settingsId);
     final remote={'schoolId':school,'teacherId':selectedLayout,'_syncRevision':'r1'};
-    await db.applySyncedDocument(ref,{...remote,'studentId':selectedLayout});
+    await WindowsLocalFirestoreSyncControl.runWithoutSyncTracking(() =>
+        ref.set({...remote,'studentId':selectedLayout}));
     expect(await repairLayout({settingsId:{...remote,'_syncRevision':'new'}}),false);
     expect(await repairLayout({settingsId:remote}),true);
     final wire=(await queued()).data()['wireData'];
     expect(wire['teacherId'],selectedLayout);
     expect(wire['studentId'],selectedLayout);
+  });
+  test('revision-only historical ACK requires the exact remote revision for missing roles',() async {
+    final ref=db.collection('school_settings').doc(settingsId);
+    await ref.set({'receipt':1});
+    final row=await queued();
+    await db.acknowledgeOutbox(row.reference,row.data(),revision:'receipt-r1');
+    await WindowsLocalFirestoreSyncControl.runWithoutSyncTracking(() =>
+        ref.set({'studentId':selectedLayout},const SetOptions(merge:true)));
+    final remote={'schoolId':school,'receipt':1,'_syncRevision':'receipt-r1'};
+    expect(await repairLayout({settingsId:{...remote,'_syncRevision':'changed'}}),false);
+    expect(await repairLayout({settingsId:remote}),true);
+    expect((await queued()).data()['baseCloudRevision'],'receipt-r1');
+  });
+  test('a previously acknowledged selection must not revive after server removal',() async {
+    final ref=db.collection('school_settings').doc(settingsId);
+    final old={'schoolId':school,'studentId':selectedLayout,'_syncRevision':'r1'};
+    await db.applySyncedDocument(ref,old);
+    expect(await repairLayout({settingsId:{'schoolId':school,'_syncRevision':'r2'}}),false);
+    expect((await db.collection('_windows_firebase_outbox').get()).docs,isEmpty);
   });
   test('a rejected frozen first choice is replaced only against a verified missing role',() async {
     final ref=db.collection('school_settings').doc(settingsId);
