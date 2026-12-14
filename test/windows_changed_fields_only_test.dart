@@ -1,3 +1,4 @@
+import '../lib/windows_pending_school_sync.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
@@ -39,6 +40,34 @@ void main(){
     WindowsFirebaseRemote.recordPointReadSupported=true;
   });
   tearDown(()async{WindowsFirebaseRemote.recordFieldPatchSupported=false;WindowsFirebaseRemote.recordPointReadSupported=false;await db.resetVolatileSession();});
+  for (final kind in ['studentId','teacherId','otherStaffId']) {
+    test('template $kind repairs rejected edit and preserves receipt and original revision',() async {
+      final ref=db.collection('school_settings').doc('document_templates');
+      final original={'id':ref.id,'schoolId':school,'_syncRevision':'r1','receipt':1,
+        if(kind=='teacherId') 'teacherId':'manifest:gid-${'b'*32}'};
+      final selected='manifest:gid-${'a'*32}';
+      await db.applySyncedDocument(ref,original);
+      await ref.set({kind:selected},const SetOptions(merge:true));
+      final row=await queued();
+      final old=row.data()['operationId'];
+      await row.reference.update({'syncState':'conflict'});
+      Future<Map<String,dynamic>> read(String c,String id) async => {
+        'success':true,'schoolId':school,'syncProtocol':2,'pointRead':true,
+        'records':{id:original},
+      };
+      expect(await WindowsPendingSchoolSync.repair(
+        profileId:db.activeProfileId,school:school,read:read),1);
+      final next=await queued();
+      expect(next.data()['operationId'],isNot(old));
+      expect(next.data()['layoutRepairOf'],old);
+      final bound=await WindowsFirebaseRemote.prepareQueuedRecord(
+        next.reference,next.data(),school,readRecord:read);
+      expect(bound!['baseCloudRevision'],'r1');
+      expect(bound['wireMode'],'snapshot2');
+      expect(bound['wireData'],{'schoolId':school,'receipt':1,kind:selected});
+      expect(bound['syncState'],'pending');
+    });
+  }
   for(final collection in ['students_directory','teachers_directory']) {
     test('$collection sends only photo through media preparation and frozen wire',()async{
       final ref=db.collection(collection).doc('S1');await db.applySyncedDocument(ref,person('r1'));

@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math' show Random;
+import 'windows_id_template_write.dart';
 import 'cloudflare_record_handoff.dart';
 import 'windows_platform_client.dart';
 import 'windows_shared_repair_knowledge.dart';
@@ -338,6 +341,10 @@ class WindowsPendingSchoolSync {
       if(item['atomicBundleId']!=null || item['priorCloudWrite']!=null)continue;
       // Existing unknown notices must not be stuck forever. Probe only the
       // original same-school DELETE; no automatic replay without readback.
+      final layoutProbe = isLayoutEdit(item,school) &&
+          item['layoutRepairOf'] == null && item['reviewedFromOperationId'] == null &&
+          (item['wireData'] == null || item['wireMode'] == 'fieldPatch1') &&
+          (state == 'conflict' || const {'validation','unknown','configuration','conflict','server'}.contains(category));
       final unknownNoticeDelete = state == 'needsAttention' &&
           category == 'unknown' &&
           item['collection'] == 'school_notices' &&
@@ -348,7 +355,7 @@ class WindowsPendingSchoolSync {
           !{'conflict', 'needsAttention'}.contains(state) ||
           state != 'conflict' &&
               !{'networkPath', 'timeout', 'server'}.contains(category) &&
-              !unknownNoticeDelete ||
+              !unknownNoticeDelete && !layoutProbe ||
           !{'set', 'update', 'delete'}.contains(item['operation']) ||
           item['collection'] == 'documents' ||
           item['operationId'] is! String ||
@@ -511,6 +518,35 @@ class WindowsPendingSchoolSync {
           (response['records'] as Map).keys.any((k) => k != item['documentId']))
         throw StateError('Repair readback unverified; original retained.');
       final remote = response['records'][item['documentId']];
+      if (layoutProbe && layoutWrite(item,school,response,
+          (a,b) => sameSavedRecord('school_settings',a,b)) != null) {
+        final ref = db.collection('school_settings').doc('document_templates');
+        final local = (await ref.get()).data();
+        scope();
+        if (local == null || !sameSavedRecord('school_settings',local,item['data'] as Map)) continue;
+        // Never change a frozen request under its original id or mark it ACKed.
+        final random = Random.secure();
+        final nextId = base64Url.encode(List.generate(24, (_) => random.nextInt(256)));
+        final archive = db.collection('_windows_sync_conflict_history').doc(item['operationId'] as String);
+        if ((await archive.get()).exists) continue;
+        scope();
+        final batch = db.batch();
+        batch.requireUnchanged(archive,null);
+        batch.requireUnchanged(ref,local);
+        batch.requireUnchanged(row.reference,item);
+        batch.set(archive,{...item,'replacementOperationId':nextId});
+        batch.set(row.reference,{
+          'operationId':nextId,'schoolId':school,'collection':'school_settings',
+          'documentId':'document_templates','operation':'set','updateIntent':true,
+          'baseCloudRevision':item['baseCloudRevision'],'data':local,
+          'layoutRepairOf':item['operationId'],'syncState':'pending','retryCount':0,
+          'queuedAt':Timestamp.now(),
+        });
+        await batch.commit();
+        scope();
+        repaired++;
+        continue;
+      }
       if (unknownNoticeDelete) {
         var outcome = 'review_required';
         final current = (await row.reference.get()).data();
