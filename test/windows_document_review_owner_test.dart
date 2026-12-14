@@ -221,6 +221,63 @@ void main() {
       }finally{PrintingPlatform.instance=printing;}
     });
   }
+  Future<void> stageCleanup() async {
+    local={...local,'deleted':true,'baseCloudRevision':local['documentRevision'],
+      'contentHash':sha256.convert([1,2,3]).toString()};
+    await db.collection('_local_student_documents').doc(id).set(local);
+    await db.collection('_windows_document_outbox').doc(id).set(local);
+  }
+  Future<Map<String,dynamic>> point() async => {...await read(),'success':true,'pointRead':true};
+  test('cleanup without a PDF retries the matching tombstone once and waits for a real delete ACK',()async{
+    await stageCleanup();
+    await File(local['localPath']).delete();
+    cloud={'schoolId':school,'_syncDeleted':true,'_syncDeletedOwner':'S1',
+      '_syncRevision':'record-deleted','documentRevision':local['documentRevision']};
+    expect(await WindowsBackendBridge.repairIdenticalDocumentConflicts(school,readCloud:(_)=>point()),1);
+    final ref=db.collection('_windows_document_outbox').doc(id);
+    final pending=(await ref.get()).data()!;
+    expect(pending['syncState'],'Pending');
+    expect(pending['reviewedRecordRevision'],'record-deleted');
+    expect((await db.collection('_windows_sync_receipts').get()).docs,isEmpty);
+    expect(await WindowsBackendBridge.reconcileDocumentCleanup(id,{...pending,'syncState':'conflict'},readCloud:point),false);
+    await WindowsBackendBridge.flushDocumentPending(send:(body)async{
+      expect(body['action'],'delete_student_document');
+      expect(body['reviewedRecordRevision'],'record-deleted');
+      return {'success':true,'schoolId':school,'cloudVerified':true,'document':{...cloud,'id':id},
+        'deleteAcknowledgement':{'success':true,'syncProtocol':2,'schoolId':school,'collection':'documents',
+          'documentId':id,'operationId':body['deleteOperationId'],'recordRevision':'record-deleted'}};
+    });
+    expect((await ref.get()).exists,false);
+  });
+  test('cleanup rejects partial evidence, changed owners, replacements and local races',()async{
+    await stageCleanup();
+    Future<bool> retry()=>WindowsBackendBridge.reconcileDocumentCleanup(id,local,readCloud:point);
+    expect(await retry(),false);
+    cloud={...cloud,'documentRevision':local['documentRevision'],'contentHash':local['contentHash']};
+    expect(await WindowsBackendBridge.reconcileDocumentCleanup(id,local,
+      readCloud:()async=>{...await point(),'partial':true}),false);
+    for(final field in ['studentId','ownerRole','personId','contentHash','schoolId','documentRevision']){
+      expect(WindowsBackendBridge.cleanupMatches(local,{...cloud,field:'different'}),false);
+    }
+    expect(WindowsBackendBridge.cleanupMatches(local,cloud),true);
+    await db.collection('_local_student_documents').doc(id).set({...local,'deleted':false});
+    expect(await retry(),false);
+    expect((await db.collection('_windows_document_outbox').doc(id).get()).data()!['syncState'],'conflict');
+  });
+  test('cancel cleanup retains the reviewed cloud listing and original file without a delete receipt',()async{
+    await stageCleanup();
+    final stale={...cloud};
+    cloud={...cloud,'_syncRevision':'newer','localPath':'untrusted'};
+    expect(await WindowsBackendBridge.reconcileDocumentCleanup(id,local,readCloud:point,keepReviewedCloud:stale),false);
+    expect(await WindowsBackendBridge.reconcileDocumentCleanup(id,local,readCloud:point,keepReviewedCloud:cloud),true);
+    expect((await db.collection('_windows_document_outbox').doc(id).get()).exists,false);
+    final restored=(await db.collection('_local_student_documents').doc(id).get()).data()!;
+    expect(restored['localPath'],isNull);
+    expect(restored['cloudRevision'],cloud['documentRevision']);
+    expect(await File(local['localPath']).exists(),true);
+    expect((await db.collection('_windows_sync_conflict_history').get()).docs,hasLength(1));
+    expect((await db.collection('_windows_sync_receipts').get()).docs,isEmpty);
+  });
   test('self repair clears only an identical authenticated document ACK; differing inputs remain retained',()async{
     cloud={...local,'id':id,'_syncRevision':'verified-record',
       'contentHash':sha256.convert([1,2,3]).toString(),

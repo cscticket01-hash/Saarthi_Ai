@@ -202,6 +202,8 @@ class WindowsSyncEngine with WidgetsBindingObserver {
           return false;
         if (raw['_queueCollection'] == '_windows_recycle_requests')
           return raw['state'] == 'pending' || raw['state'] == 'retry';
+        if (raw['_queueCollection'] == '_windows_document_outbox' &&
+            raw['syncState']=='Pending') return true;
         return {'pending', 'retry'}.contains(raw['syncState'] ?? 'pending');
       });
   bool get _automaticDue => automaticWindowsSyncDue(
@@ -270,7 +272,14 @@ class WindowsSyncEngine with WidgetsBindingObserver {
           _activeProfileId != profile || _activeSchoolSyncId != school ||
           FirebaseFirestore.instance.activeProfileId != profile) return;
       unawaited(_recoverMissingLayouts());
-      if (_hasAutomaticWork) scheduleSoon();
+      if (profile.startsWith('central_') &&
+          (details.value['liveQueue'] as List? ?? const []).any((row) =>
+            row is Map && row['_queueCollection']=='_windows_document_outbox' &&
+            row['schoolId']==school && row['id'] is String &&
+            WindowsBackendBridge.cleanupDue(profile,row['id'],row))) {
+        _remoteCollections.add('documents');
+        scheduleSoon();
+      } else if (_hasAutomaticWork) scheduleSoon();
       else if(await WindowsPayrollRecoveryPilot.hasDue(school))scheduleSoon(localMutation:true);
     } catch (_) {
       // A local storage transition is retried on the next existing tick.
