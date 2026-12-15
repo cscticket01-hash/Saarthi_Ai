@@ -769,7 +769,9 @@ class WindowsBackendBridge {
        cloud['documentId']!=null && cloud['documentId']!=item['documentId'] ||
        cloud['_syncDeletedOwner']!=null && cloud['_syncDeletedOwner']!=item['personId'])return false;
     if(cloud['_syncDeleted']==true) {
-      return revision==base || base.isEmpty && revision==null;
+      return revision==base || revision==null && (base.isEmpty ||
+          (cloud['_syncRevision'] as String).startsWith('live-') &&
+          cloud['_syncOperationId'] is String && cloud['_syncOperationId']!='');
     }
     if(cloud['deleted']==true || cloud['_syncRecreatesDeletedRevision']!=null ||
        cloud['_syncRecreatesDeletedOperationId']!=null ||
@@ -800,7 +802,7 @@ class WindowsBackendBridge {
         item['studentId'] is! String || item['studentId']=='' ||
         item['atomicBundleId']!=null||item['cloudTicketId']!=null||
         item['documentRevision'] is! String||item['documentRevision']==''||
-        (keepReviewedCloud==null && item['cleanupRetryRevision']!=null))return false;
+        (keepReviewedCloud==null && item['cleanupAttemptVersion']==2))return false;
     if(item['parentDeletionOperationId']!=null && item['ownerDeleteBaselineVerified']!=true)return false;
     final reply=await readCloud();
     final rows=reply['records'];
@@ -825,7 +827,10 @@ class WindowsBackendBridge {
           cloud['documentRevision'] is! String || cloud['documentRevision']=='' ||
           keepReviewedCloud['_syncRevision']!=cloud['_syncRevision'] ||
           !sameSavedRecord('documents',keepReviewedCloud,cloud))return false;
-    }else if(!cleanupMatches(item,cloud))return false;
+    }else if(!cleanupMatches(item,cloud) ||
+        cloud['_syncDeleted']==true && cloud['documentRevision']==null &&
+        item['baseCloudRevision']!='' &&
+        (reply['liveProtocol']!=1 || reply['recordAuthority']!='cloudflare-live'))return false;
     return _documentWrite<bool>(() async {
       if(!current())return false;
       final queue=db.collection('_windows_document_outbox').doc(id);
@@ -838,7 +843,7 @@ class WindowsBackendBridge {
          saved['documentKind']!=item['documentKind'] || saved['contentHash']!=item['contentHash'] ||
          saved['studentId']!=item['studentId'] || saved['localPath']!=item['localPath'])return false;
       final audit=db.collection('_windows_sync_conflict_history')
-          .doc('cleanup-${keep?'keep':'retry'}-${documentDeleteOperationId(id,item)}');
+          .doc('cleanup-v2-${keep?'keep':'retry'}-${documentDeleteOperationId(id,item)}');
       final batch=db.batch();
       batch.requireUnchanged(queue,item);
       batch.requireUnchanged(local,saved);
@@ -860,8 +865,8 @@ class WindowsBackendBridge {
         });
       }else{
         final change={'reviewedRecordRevision':cloud['_syncRevision'],
-          'cleanupRetryRevision':cloud['_syncRevision'],'syncState':'Pending',
-          'baseCloudRevision':cloud['documentRevision']??'','retryCount':0};
+          'cleanupRetryRevision':cloud['_syncRevision'],'cleanupAttemptVersion':2,'syncState':'Pending',
+          'baseCloudRevision':cloud['documentRevision']??item['baseCloudRevision'],'retryCount':0};
         // Ordinary Save intentionally retains conflict state. Update just
         // the reviewed fields under the queue + local + audit CAS above.
         batch.update(queue,{...change,'lastError':FieldValue.delete(),
@@ -876,7 +881,7 @@ class WindowsBackendBridge {
 
   static bool cleanupDue(String profile,String id,Map row) {
     if(row['deleted']!=true || row['syncState']!='conflict' ||
-        row['cleanupRetryRevision']!=null || row['cloudTicketId']!=null ||
+        row['cleanupAttemptVersion']==2 || row['cloudTicketId']!=null ||
         row['atomicBundleId']!=null)return false;
     final last=_documentRepairChecks['$profile:$id:${row['documentRevision']}'];
     return last==null || DateTime.now().difference(last)>=const Duration(minutes:5);
@@ -1099,9 +1104,13 @@ class WindowsBackendBridge {
     onLocalDocumentCommitted?.call();
   }
 
-  // Retries reuse one durable deletion identity; later deletes after restore do not.
+  // A changed CAS target cannot reuse the rejected Cloudflare request's
+  // immutable fingerprint. Network retries of the same review stay identical.
   static String documentDeleteOperationId(String id, Map data) => crypto.sha256
-      .convert(utf8.encode('$id:${data['documentRevision'] ?? data['baseCloudRevision'] ?? ''}:delete'))
+      .convert(utf8.encode(data['cleanupAttemptVersion']==2
+          ? jsonEncode(['cleanup-v2',data['schoolId'],id,data['documentRevision'],
+              data['baseCloudRevision'],data['cleanupRetryRevision']])
+          : '$id:${data['documentRevision'] ?? data['baseCloudRevision'] ?? ''}:delete'))
       .toString();
 
   static Future<bool> _prepareOwnerDocumentDeletion(String id, Map<String,dynamic> record, {Future<Map<String,dynamic>> Function(String)? readCloud}) async {
@@ -1376,6 +1385,8 @@ class WindowsBackendBridge {
             'baseCloudUploadedAt': record['baseCloudUploadedAt'],
             if (record['deleted']==true && record['cleanupRetryRevision']!=null)
               'cleanupRetryRevision':record['cleanupRetryRevision'],
+            if (record['deleted']==true && record['cleanupAttemptVersion']==2)
+              'cleanupAttemptVersion':2,
             if (record['reviewedRecordRevision'] is String)
               'reviewedRecordRevision': record['reviewedRecordRevision'],
             'fileBase64': base64Encode(bytes),
@@ -2774,6 +2785,16 @@ class WindowsBackendBridge {
              old['_syncRevision']!=data['cleanupRetryRevision'] ||
              data['reviewedRecordRevision']!=data['cleanupRetryRevision'])) {
           throw StateError('Record revision conflict');
+        }
+        // Live CAS protects the record revision. Also verify the file
+        // generation before using a new point read as the delete baseline.
+        if (initialDocumentRead?['recordAuthority']=='cloudflare-live' &&
+            old?['_syncDeleted']!=true &&
+            ((old?['documentRevision']??'')!=(data['baseCloudRevision']??'') ||
+             old!=null && (old['personId']!=data['personId'] ||
+                old['ownerRole']!=data['ownerRole'] ||
+                old['documentKind']!=data['documentKind']))) {
+          throw StateError('Newer cloud document retained; resolve version conflict.');
         }
         // Retry the remote delete even if standard reads already hide its tombstone.
         // A prior attempt may have committed metadata before file cleanup failed.

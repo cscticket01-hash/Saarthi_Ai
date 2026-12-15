@@ -333,6 +333,12 @@ Map<String, dynamic> documentAcknowledgementFromReadback(Map payload, Map reply,
     'document': identityMatches ? {...row, 'id': id} : row,
     'fileUrl': row is Map ? row['fileUrl'] : null,
     if (deleteAcknowledgement != null) 'deleteAcknowledgement':deleteAcknowledgement,
+    if (reply['success']==true && reply['liveProtocol']==1 &&
+        reply['recordAuthority']=='cloudflare-live' && reply['pointRead']==true &&
+        reply['partial']!=true && reply['partialRecords']!=true &&
+        reply['unchanged']!=true && records is Map && records.length==1 &&
+        (reply['missingRecords']==null || reply['missingRecords'] is List &&
+            (reply['missingRecords'] as List).isEmpty)) 'liveDocumentReadback':true,
   };
 }
 
@@ -353,9 +359,24 @@ bool verifiedDocumentAcknowledgement(Map payload, Map result, {String? action}) 
     final base = payload['baseCloudRevision'];
     // Absent-record tombstones deliberately omit documentRevision. Accept this
     // shape only with the exact authenticated delete response AND readback.
+    // Live deletes store a minimal tombstone. Match its committed receipt
+    // to the independent point read instead of assuming a Drive revision.
+    final live = result['liveDocumentReadback']==true && ack is Map &&
+        ack['recordAuthority']=='cloudflare-live' && ack['liveProtocol']==1 &&
+        ack['cloudState']=='committed' && {'pending','verified'}.contains(ack['backupState']) &&
+        (cloud['_syncRevision'] as String).startsWith('live-') &&
+        cloud['_syncOperationId'] is String && cloud['_syncOperationId']!='' &&
+        (cloud['_syncOperationId']==payload['deleteOperationId'] ||
+          ack['unchanged']==true && payload['reviewedRecordRevision']==cloud['_syncRevision']) &&
+        ack['record'] is Map && ack['record']['_syncDeleted']==true &&
+        ack['record']['schoolId']==payload['schoolId'] &&
+        ack['record']['_syncOperationId']==cloud['_syncOperationId'] &&
+        ack['record']['_syncRevision']==cloud['_syncRevision'] &&
+        (ack['record']['id']==null || ack['record']['id']==payload['documentId']);
+    if ((result['liveDocumentReadback']==true || ack is Map && ack['liveProtocol']==1) && !live) return false;
     return base is String && cloud['_syncDeleted'] == true &&
         (cloud['documentRevision'] == base ||
-          (base.isEmpty && cloud['documentRevision'] == null)) &&
+          ((base.isEmpty || live) && cloud['documentRevision'] == null)) &&
         ack is Map && ack['success'] == true && ack['syncProtocol'] == 2 &&
         ack['schoolId'] == payload['schoolId'] && ack['collection'] == 'documents' &&
         ack['documentId'] == payload['documentId'] &&

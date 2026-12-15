@@ -229,7 +229,16 @@ class WindowsSyncEngine with WidgetsBindingObserver {
   final _layoutChecks = <String,DateTime>{};
   bool _checkingLayouts = false;
 
-  Future<void> _recoverMissingLayouts() async {
+  // Reuse the authenticated point read already made by the Templates page.
+  // Never claim delivery until a later read sees the selected layout.
+  Future<bool> recoverObservedLayouts(String schoolId, String profileId,
+      Map<String,dynamic> proof) async {
+    if (schoolId!=_activeSchoolSyncId || profileId!=_activeProfileId ||
+        _syncing || _checkingLayouts) return false;
+    return _recoverMissingLayouts(observed:proof);
+  }
+
+  Future<bool> _recoverMissingLayouts({Map<String,dynamic>? observed}) async {
     final school = _activeSchoolSyncId, profile = _activeProfileId;
     bool allowed() => automaticScheduleExpected && _activating == 0 &&
         profile.startsWith('central_') && _activeProfileId == profile &&
@@ -237,21 +246,23 @@ class WindowsSyncEngine with WidgetsBindingObserver {
         !(_quotaRetryAt?.isAfter(DateTime.now()) ?? false) &&
         !(_nextRetry?.isAfter(DateTime.now()) ?? false);
     if (_checkingLayouts || !allowed() ||
-        (_layoutChecks[school]?.isAfter(DateTime.now()) ?? false)) return;
+        observed==null && (_layoutChecks[school]?.isAfter(DateTime.now()) ?? false)) return false;
     _checkingLayouts = true;
     _layoutChecks[school] = DateTime.now().add(const Duration(minutes: 5));
     try {
       final queued = await reconcileMissingLayouts(
         school: school, profile: profile, allowed: allowed,
-        read: () => ManagedSchoolSession.callForSchool(school,'managed/records',{
+        read: () async => observed ?? await ManagedSchoolSession.callForSchool(school,'managed/records',{
           'operation':'read','collection':'school_settings','id':'document_templates',
           'syncProtocol':2,'liveProtocol':1,
         }),
       );
       if (queued && allowed()) scheduleSoon(localMutation:true);
+      return queued;
     } catch (_) {
       // No ACK from a failed probe. Preserve local state and retry on the watchdog.
       _layoutChecks[school] = DateTime.now().add(const Duration(minutes: 1));
+      return false;
     } finally {
       _checkingLayouts = false;
     }

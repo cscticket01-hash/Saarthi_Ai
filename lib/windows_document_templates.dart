@@ -1449,6 +1449,7 @@ class _SchoolDocumentTemplatesScreenState
     if (selection == null) return;
     setState(() => _checkingMobileSelection = true);
     Map? verified;
+    var queuedForMobile = false;
     try {
       if (!mounted || db.activeProfileId != profile ||
           db.activeProfileIdentity['schoolSyncId'] != school) {
@@ -1480,6 +1481,11 @@ class _SchoolDocumentTemplatesScreenState
               ? const {}
               : row;
         }
+        if (verified!=null && verified[kind]!=selection && mounted &&
+            db.activeProfileId==profile && _selected[kind]==selection) {
+          queuedForMobile=await WindowsSyncEngine.instance.recoverObservedLayouts(
+              school,profile,reply);
+        }
       }
     } catch (_) {
       // A failed read cannot confirm a locally saved template.
@@ -1496,7 +1502,11 @@ class _SchoolDocumentTemplatesScreenState
       } else if (verified[kind] == selection) {
         _mobileSelectionStatus = 'Selected template synced for mobile.';
       } else {
-        _mobileSelectionStatus = 'This selection has not synced for mobile yet.';
+        _mobileSelectionStatus = queuedForMobile
+            ? 'Template queued for mobile. Waiting for school server confirmation.'
+            : verified[kind]!=null
+            ? 'The school server has a different layout for this role. Both choices are retained.'
+            : 'This layout is saved on this PC. The school server has no confirmed layout for this role.';
       }
     });
   }

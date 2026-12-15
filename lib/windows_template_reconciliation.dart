@@ -38,7 +38,11 @@ Future<bool> reconcileMissingLayouts({
   if (!current() || before?['deleted'] == true || before?['recreatedFrom'] != null ||
       local.keys.any((k) => k.startsWith('_syncRecreates'))) return false;
   final prior = before?['record'];
-  if (before != null && (prior is! Map || prior['schoolId'] != school ||
+  // Some verified historical ACKs store just the revision. Such a cache
+  // can be hydrated only from the same revision, never from a newer row.
+  final revisionOnly = before != null && prior == null && before['deleted']==false &&
+      before['revision'] is String && before['revision']!='';
+  if (before != null && !revisionOnly && (prior is! Map || prior['schoolId'] != school ||
       prior['_syncRevision'] != before['revision'] || prior['_syncDeleted'] == true ||
       prior['deleted'] == true)) return false;
   if (pending != null && (pending['schoolId'] != school ||
@@ -48,11 +52,15 @@ Future<bool> reconcileMissingLayouts({
       pending['layoutRepairOf'] != null || pending['reviewedFromOperationId'] != null ||
       pending['priorCloudWrite'] != null || pending['priorDeletion'] != null ||
       pending['atomicBundleId'] != null || pending['cloudTicketId'] != null ||
-      pending['wireData'] != null && pending['wireMode'] != 'fieldPatch1' ||
+      pending['wireData'] != null && pending['wireMode'] != 'fieldPatch1' &&
+        !(pending['wireMode']=='snapshot2' && pending['syncState']=='conflict' &&
+          pending['wireData'] is Map &&
+          sameSavedRecord(collection,pending['wireData'] as Map,{...local,'schoolId':school})) ||
       !{'conflict','needsAttention','pending','retry'}.contains(pending['syncState']) ||
       pending['data'] is! Map || !sameSavedRecord(collection,local,pending['data'] as Map) ||
-      pending['baseCloudRevision'] != (before?['revision'] ?? ''))) return false;
-  if (local['_syncRevision'] != null && local['_syncRevision'] != before?['revision']) return false;
+      pending['baseCloudRevision'] != (before?['revision'] ?? local['_syncRevision'] ?? ''))) return false;
+  if (before != null && local['_syncRevision'] != null &&
+      local['_syncRevision'] != before['revision']) return false;
   if (pending != null && (pending['retryAtMillis'] as num? ?? 0) > DateTime.now().millisecondsSinceEpoch) return false;
   if (pending != null && {'pending','retry'}.contains(pending['syncState']) &&
       (pending['createIntent'] == true || before != null || pending['wireData'] != null)) return false;
@@ -76,13 +84,22 @@ Future<bool> reconcileMissingLayouts({
       remote['_syncRevision'] is! String || remote['_syncRevision'] == '' ||
       remote['_syncDeleted'] == true || remote['deleted'] == true ||
       remote['_syncRecreatesDeletedRevision'] != null) return false;
+  // On a restored PC the row can carry the original revision even when
+  // the separate baseline cache is missing. Require that exact cloud row.
+  if (revisionOnly && (remote is! Map || remote['_syncRevision']!=before['revision'])) return false;
+  if (before == null && local['_syncRevision'] != null &&
+      (remote is! Map || local['_syncRevision'] != remote['_syncRevision'])) return false;
   final next = <String,dynamic>{if (remote is Map) ...Map<String,dynamic>.from(remote),'schoolId':school};
   final stamps = next['_syncFieldRevisions'];
   if (stamps != null && stamps is! Map) return false;
+  var added = false;
   for (final k in missing) {
+    if (next[k] == local[k]) continue;
     if (next.containsKey(k) || stamps is Map && stamps.containsKey(k)) return false;
     next[k] = local[k];
+    added = true;
   }
+  if (!added) return false;
   if (local.containsKey('updatedAt')) next['updatedAt'] = local['updatedAt'];
   // Require every unrelated local business value to match. Allow additional
   // server fields (e.g. a receipt selected on another PC) only for an orphan.
