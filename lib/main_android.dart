@@ -211,7 +211,7 @@ class _QrScannerState extends State<_QrScanner> {
         const Padding(
           padding: EdgeInsets.all(20),
           child: Text(
-            'Use the QR printed on your own student or teacher ID card.',
+            'Use the QR printed on your own student, teacher, or staff ID card.',
           ),
         ),
         Expanded(
@@ -544,24 +544,34 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                       'Your school ID QR securely identifies your school account.',
                       style: TextStyle(color: Colors.white54),
                     ),
-                  if (_maskedEmail?.isNotEmpty == true)
+                  if (_maskedEmail?.isNotEmpty == true) ...[
                     Text('Email code to $_maskedEmail'),
-                  if (_maskedEmail == '')
+                    const SizedBox(height: 10),
+                  ],
+                  if (_maskedEmail == '') ...[
                     const Text('Ask your school to add a registered email.'),
-                  if (_schoolCode && _otpRequestId != null)
+                    const SizedBox(height: 10),
+                  ],
+                  if (_schoolCode && _otpRequestId != null) ...[
                     Text('School request reference: ${_otpRequestId!.substring(0, 8)}'),
-                  if (_otpRequestId != null)
+                    const SizedBox(height: 10),
+                  ],
+                  if (_otpRequestId != null) ...[
                     TextField(
                       controller: _otp,
                       keyboardType: TextInputType.number,
                       maxLength: 6,
                       decoration: InputDecoration(labelText: _schoolCode ? 'School code' : 'Email code'),
                     ),
-                  if (_maskedEmail != null)
+                    const SizedBox(height: 8),
+                  ],
+                  if (_maskedEmail != null) ...[
                     OutlinedButton(
                       onPressed: _busy ? null : () => _login(schoolCode: true),
                       child: const Text('Get Code from School'),
                     ),
+                    const SizedBox(height: 8),
+                  ],
                   if (_otpRequestId != null && !_schoolCode)
                     TextButton(
                       onPressed: _busy ? null : () => _login(resend: true),
@@ -1224,12 +1234,16 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           ],
         ),
       ),
-      if (_teacher || _staff)
-        _card(ListTile(
-          leading: const Icon(Icons.badge_outlined),
-          title: const Text('My ID Card'),
-          onTap: () => _openMobileSection('My ID Card', MobileCurrentIdCard(session: _s)),
-        )),
+      _card(ListTile(
+        leading: const Icon(Icons.badge_outlined),
+        title: const Text('My ID Card'),
+        onTap: () => _openMobileSection('My ID Card', MobileCurrentIdCard(session: _s)),
+      )),
+      _card(ListTile(
+        leading: const Icon(Icons.calendar_month),
+        title: Text(_s.link?.role == 'student' ? 'School Calendar & Leave' : 'School Calendar'),
+        onTap: () => _openMobileSection('School Calendar', _calendar()),
+      )),
       const SizedBox(height: 8),
       const Text(
         'School notices',

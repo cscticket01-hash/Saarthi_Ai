@@ -268,6 +268,9 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
       if (!_current) return;
       final person = Map<String, dynamic>.of(_session.person);
       final school = _session.dashboard['school'];
+      final schoolMap = school is Map
+          ? Map<String, dynamic>.from(school)
+          : const <String, dynamic>{};
       final keys = manifest.regions
           .where((region) => region.kind == 'image')
           .map((region) => region.key)
@@ -283,9 +286,18 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
           packageHash: packageHash,
           template: manifest,
           data: {
-            if (school is Map) ...Map<String, dynamic>.from(school),
+            ...schoolMap,
             'schoolName': _session.schoolName,
+            'schoolAddress': schoolMap['schoolAddress'] ?? schoolMap['address'] ?? '',
+            'schoolLocation': schoolMap['schoolLocation'] ?? schoolMap['address'] ?? '',
+            'schoolEmail': schoolMap['schoolEmail'] ?? schoolMap['email'] ?? '',
             ...person,
+            'streetAddress': person['streetAddress'] ?? person['address'] ?? '',
+            'pinCode': person['pinCode'] ?? person['pin'] ?? person['pincode'] ?? '',
+            'parentName': person['parentName'] ?? person['fatherName'] ?? '',
+            'contact': person['contact'] ?? person['mobile'] ?? person['mobileNumber'] ?? person['parentContact'] ?? '',
+            'rollNo': person['rollNo'] ?? person['roll'] ?? person['employeeId'] ?? person['teacherId'] ?? '',
+            'designation': person['designation'] ?? person['role'] ?? (_link.role == 'student' ? 'Student' : 'Teacher'),
             '_greenBlueVerifiedUid': current['verifiedStudentUid'] ?? '',
             'role': _link.role,
           },

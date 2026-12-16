@@ -9258,7 +9258,7 @@ function VS_managedMobileUnlocked(request,lease,delivery) {
  function VS_firestore(method,path){if(method!=='DELETE'||path.indexOf('mobile_sessions/')!==0)throw new Error('Unsupported mobile operation');VS_managedRecordUnlocked({operation:'delete',collection:'mobile_sessions',id:path.slice(16)});}
  function VS_touchPresence(){} // Windows presence is central and cannot be renewed by mobile.
  function VS_messagingOptions(){return null;} // No per-school Firebase project is required.
- function VS_mobileSchoolProfile(){const p=VS_get('school_config','school_profile_cache')||{};const out={};['schoolName','principalName','schoolContactNo'].forEach(k=>{if(p[k]!==undefined)out[k]=p[k];});return out;}
+ function VS_mobileSchoolProfile(){const p=VS_get('school_config','school_profile_cache')||{};const out={};['schoolName','principalName','schoolContactNo','address','schoolAddress','schoolEmail','email'].forEach(k=>{if(p[k]!==undefined)out[k]=p[k];});return out;}
  function VS_queueComplaint(b,role,app,personId){const text=String(b.message||b.description||'').slice(0,3000);if(!text)throw new Error('Describe the problem');VS_set('mobile_complaints',VS_secret(),{message:text,role:role,personId:personId,createdAt:Date.now()});return {message:'Problem reported to school'};}
  function VS_mobileAsset(b,session){const profile=VS_get('school_config','school_profile_cache')||{};let url;if(b.kind==='photo')url=session.person.photoUrl;else if(b.kind==='logo')url=profile.logoUrl;else if(b.kind==='signature')url=profile.principalSignatureUrl;else if(b.kind==='seal')url=profile.sealUrl;else throw new Error('Invalid asset');const match=String(url||'').match(/\/file\/d\/([A-Za-z0-9_-]+)/);if(!match)return {available:false};const blob=VS_managedFile(match[1]).getBlob();if(blob.getBytes().length>5*1024*1024)throw new Error('Asset too large');return {available:true,base64:Utilities.base64Encode(blob.getBytes()),mime:blob.getContentType()};}
 function VS_hash(s) {return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(s)).map(v=>('0'+((v+256)%256).toString(16)).slice(-2)).join('');}
@@ -9322,8 +9322,8 @@ function VS_own(col,session){
  });
 }
 function VS_safePerson(p){
- const allowed=['id','name','class','rollNo','dob','dateOfBirth','parentName','fatherName','parentContact','photoUrl',
-  'studentUid','teacherId','designation','role','subject','idCardUrl','streetAddress','address','district','state','pinCode','pincode','bloodGroup','mobileNumber','employeeId','staffId','mobileStableId'];
+ const allowed=['id','name','class','rollNo','dob','dateOfBirth','parentName','fatherName','parentContact','contact','mobile','phone','photoUrl',
+  'studentUid','teacherId','designation','role','subject','idCardUrl','streetAddress','address','district','state','country','pinCode','pincode','bloodGroup','mobileNumber','employeeId','staffId','mobileStableId'];
  const out={};allowed.forEach(k=>{if(p[k]!==undefined)out[k]=p[k];});return out;
 }
 function VS_distance(a,b,c,d){const rad=x=>x*Math.PI/180;const h=Math.sin(rad(c-a)/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(rad(d-b)/2)**2;return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));}

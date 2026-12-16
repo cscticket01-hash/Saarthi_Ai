@@ -2102,7 +2102,7 @@ class _SchoolDocumentTemplatesScreenState
           ),
           const SizedBox(height: 14),
            Text(
-            'Preview first, then select one layout for the whole school. Student and teacher ID layouts are stored separately.',
+            'Preview first, then select one layout for the whole school. Student, teacher, and other staff ID layouts are stored separately.',
             style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
           ),
           if (WindowsDocumentTemplates.personKind(_kind) && _chosen() != -2)
@@ -2287,13 +2287,14 @@ class _SchoolDocumentTemplatesScreenState
                           ),
                         ),
 
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
                           children: [
                             OutlinedButton(
                               onPressed: () => _preview(i),
                               child: const Text('Preview'),
                             ),
-                            const SizedBox(width: 10),
                             FilledButton(
                               onPressed: active || _loading || _selectingTemplate || _catalogError != null ||
                                   (_uploadedTemplate(i)!=null&&!_feature.canUse)
