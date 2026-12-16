@@ -1053,12 +1053,8 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
     return {...otpResponse,required:true,maskedEmail:parts?parts[1]+'***@'+parts[2]:''};
    }
    if(otpRequest){
-    const location=b.request.location;
-    if(schoolCode&&(!Number.isSafeInteger(location?.capturedAt)||
-      location.capturedAt>now()+5000||location.capturedAt<now()-30000))
-     fail(403,'A recent school location reading is required');
     return {...otpResponse,...await mobileLoginOtp.request({principal,installationId,
-     channel:schoolCode?'school':'email',location,schoolLocation:identity.schoolLocation})};
+     channel:schoolCode?'school':'email'})};
    }
    await mobileLoginOtp.verify({principal,installationId,requestId:otpRequestId,code:otpCode});
    b.request={...b.request};

@@ -492,34 +492,12 @@ class _SchoolLoginState extends State<_SchoolLogin> {
         throw StateError('Select your class and enter your roll number.');
       }
       if (_link!.managed && (_otpRequestId == null || resend || schoolCode)) {
-        Map<String, dynamic>? location;
-        if (schoolCode) {
-          var permission = await Geolocator.checkPermission();
-          if (permission == LocationPermission.denied) {
-            permission = await Geolocator.requestPermission();
-          }
-          if (permission == LocationPermission.denied ||
-              permission == LocationPermission.deniedForever ||
-              !await Geolocator.isLocationServiceEnabled()) {
-            throw StateError('Enable location to request a school code.');
-          }
-          final position = await Geolocator.getCurrentPosition(
-            desiredAccuracy: LocationAccuracy.high,
-            timeLimit: const Duration(seconds: 15),
-          );
-          if (position.isMocked || position.timestamp == null) {
-            throw StateError('A current GPS reading is required.');
-          }
-          location = {'latitude': position.latitude, 'longitude': position.longitude,
-            'accuracy': position.accuracy,
-            'capturedAt': position.timestamp!.millisecondsSinceEpoch};
-        }
         if (schoolCode || resend || _maskedEmail != null) {
           final challenge = await session.emailLoginChallenge(
             _link!,
             dob: dob,
             send: !schoolCode,
-            location: location,
+            schoolCode: schoolCode,
             studentClass: studentClass,
             roll: roll,
           );
@@ -720,12 +698,14 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                   ],
                   if (_maskedEmail == '') ...[
                     const Text(
-                      'Ask your school to add a registered email. You can use Get Code from School inside the school radius.',
+                      'Tap Get Code from School and call or ask your school to share the 6-digit login code using your reference.',
                     ),
                     const SizedBox(height: 10),
                   ],
                   if (_schoolCode && _otpRequestId != null) ...[
-                    Text('School request reference: ${_otpRequestId!.substring(0, 8)}'),
+                    Text(
+                      'School request reference: ${_otpRequestId!.substring(0, 8)} — Call or ask your school to read the 6-digit code for this reference.',
+                    ),
                     const SizedBox(height: 10),
                   ],
                   if (_otpRequestId != null) ...[

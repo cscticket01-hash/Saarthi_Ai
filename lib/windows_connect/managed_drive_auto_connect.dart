@@ -167,6 +167,17 @@ class ManagedDriveAutoConnector {
             'const VS_SETUP_CREATE_NEW_STORAGE = true;',
           );
         }
+        const connectNeedle = 'function VS_managedConnect(b) {';
+        if (source.contains(connectNeedle)) {
+          source = source.replaceFirst(
+            connectNeedle,
+            'function VS_managedConnect(b) {\n'
+            '  const _autoProps = PropertiesService.getScriptProperties();\n'
+            '  if (!_autoProps.getProperty(\'VS_MANAGED_SCHOOL_ID\') && VS_SETUP_SCHOOL_ID === b.schoolId && VS_SETUP_CREATE_NEW_STORAGE === true) {\n'
+            '    VS_prepareSchoolStorage();\n'
+            '  }',
+          );
+        }
         file['source'] = source;
       }
     }
@@ -391,5 +402,59 @@ class ManagedDriveAutoConnector {
       email: account.email,
       editUri: editUri,
     );
+  }
+
+  /// Scans all Web App deployments on [scriptId] (newest first) so if the
+  /// user clicked Deploy -> New deployment in Apps Script UI, the new working
+  /// `/exec` URL is discovered and updated automatically without copy-paste.
+  Future<String?> findReadyDeploymentUrl(
+    String scriptId, {
+    String? fallbackUrl,
+    http.Client? probeClient,
+  }) async {
+    final candidates = <String>[];
+    final seen = <String>{};
+    try {
+      final encodedId = Uri.encodeComponent(scriptId);
+      final deployments = await _pages(
+        'https://script.googleapis.com/v1/projects/$encodedId/deployments',
+        'deployments',
+      );
+      for (final d in deployments.reversed) {
+        for (final entry in d['entryPoints'] as List? ?? const []) {
+          if (entry is Map &&
+              entry['entryPointType'] == 'WEB_APP' &&
+              entry['webApp']?['entryPointConfig']?['executeAs'] ==
+                  'USER_DEPLOYING' &&
+              entry['webApp']?['entryPointConfig']?['access'] ==
+                  'ANYONE_ANONYMOUS') {
+            final url = entry['webApp']?['url']?.toString() ?? '';
+            if (url.endsWith('/exec') && seen.add(url)) {
+              try {
+                requireSchoolBackendUri(Uri.parse(url));
+                candidates.add(url);
+              } catch (_) {}
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    if (fallbackUrl != null &&
+        fallbackUrl.isNotEmpty &&
+        seen.add(fallbackUrl)) {
+      candidates.add(fallbackUrl);
+    }
+    for (final url in candidates) {
+      final probe = await probeWebAppReady(url, client: probeClient);
+      if (probe == ScriptWebAppProbeState.ready) {
+        final data = await checkpoint.read();
+        if (data.isNotEmpty) {
+          data['scriptUrl'] = url;
+          await checkpoint.write(data);
+        }
+        return url;
+      }
+    }
+    return null;
   }
 }

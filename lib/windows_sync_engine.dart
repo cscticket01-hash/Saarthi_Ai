@@ -287,7 +287,7 @@ class WindowsSyncEngine with WidgetsBindingObserver {
           (details.value['liveQueue'] as List? ?? const []).any((row) =>
             row is Map && row['_queueCollection']=='_windows_document_outbox' &&
             row['schoolId']==school && row['id'] is String &&
-            WindowsBackendBridge.cleanupDue(profile,row['id'],row))) {
+            WindowsBackendBridge.documentSelfRepairDue(profile,row['id'],row))) {
         _remoteCollections.add('documents');
         scheduleSoon();
       } else if (_hasAutomaticWork) scheduleSoon();
@@ -763,6 +763,9 @@ class WindowsSyncEngine with WidgetsBindingObserver {
       }
       metrics['changeHeadRequests'] = (metrics['changeHeadRequests'] ?? 0) + 1;
       _sample('changeDiscoveryMicros', watch.elapsedMicroseconds);
+      if (_networkUnavailableSchool == school && !isPaused) {
+        unawaited(_resumeNetworkPending());
+      }
       _remoteCollections.addAll(changedWindowsCollections(revisions, heads));
       if (_remoteCollections.isNotEmpty) scheduleSoon();
     } catch (error) {
@@ -1519,6 +1522,9 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     };
     WindowsBackendBridge.onRemoteAvailable = () async {
       _schedule.reconnected();
+      if (_networkUnavailableSchool == _activeSchoolSyncId && !isPaused) {
+        unawaited(_resumeNetworkPending());
+      }
     };
 
     await activateCurrentConnections(allowPairing: false);
@@ -2874,6 +2880,12 @@ class WindowsSyncEngine with WidgetsBindingObserver {
                 .set({'verifiedAt': DateTime.now().millisecondsSinceEpoch}),
           );
           _lastPull = DateTime.now();
+          // If fresh cloud revisions landed while local outbox items remain in
+          // conflict/needsAttention, run a fast bounded self-repair follow-up.
+          if (_lastManagedApplyVerified &&
+              (details.value['needsAttention'] as num? ?? 0) > 0) {
+            _rerunRequested = true;
+          }
           // Only admitted work reaches this pull; idle polling is hourly.
           completedReconciliation = scheduledCheck;
         }
@@ -3414,8 +3426,9 @@ class WindowsSyncEngine with WidgetsBindingObserver {
         expectedSchoolId == _activeSchoolSyncId &&
         db.activeProfileId == origin &&
         _activeProfileId == origin &&
-        (reviewedSignature(row) || row['syncState'] == 'retry' &&
-        {'networkPath', 'timeout', 'server'}.contains(row['failureCategory']));
+        (reviewedSignature(row) ||
+            {'retry', 'needsAttention'}.contains(row['syncState']) &&
+            {'networkPath', 'timeout', 'server'}.contains(row['failureCategory']));
     try {
       final ref = db.collection(queueCollection).doc(queueId);
       final row = (await ref.get()).data();
@@ -3447,11 +3460,35 @@ class WindowsSyncEngine with WidgetsBindingObserver {
       }
       if (!valid((await ref.get()).data()))
         throw StateError('Operation changed during retry preparation.');
-      if(reviewedSignature(row)) {
-        final reopened=await db.resumeDocumentOutboxAfterReconnect(ref,row!,
-          schoolId:expectedSchoolId,retryAtMillis:DateTime.now().millisecondsSinceEpoch,
-          reviewedSignedResponse:true);
-        if(!reopened)throw StateError('Document changed; original work retained.');
+      if (reviewedSignature(row)) {
+        final reopened = await db.resumeDocumentOutboxAfterReconnect(
+          ref,
+          row!,
+          schoolId: expectedSchoolId,
+          retryAtMillis: DateTime.now().millisecondsSinceEpoch,
+          reviewedSignedResponse: true,
+        );
+        if (!reopened) throw StateError('Document changed; original work retained.');
+      } else if (row!['syncState'] == 'needsAttention') {
+        final nowMillis = DateTime.now().millisecondsSinceEpoch;
+        final reopened = documentRetry
+            ? await db.resumeDocumentOutboxAfterReconnect(
+                ref,
+                row,
+                schoolId: expectedSchoolId,
+                retryAtMillis: nowMillis,
+                reviewedServerRetry: row['failureCategory'] == 'server',
+              )
+            : await db.recordOutboxFailure(
+                ref,
+                row,
+                state: 'retry',
+                failureCategory: row['failureCategory'] as String,
+                retryCount: 0,
+                retryAtMillis: nowMillis,
+                error: 'Explicit administrator retry admitted; original operation retained.',
+              );
+        if (!reopened) throw StateError('Pending operation changed; original work retained.');
       }
       _admitBatch();
       bool admit() =>

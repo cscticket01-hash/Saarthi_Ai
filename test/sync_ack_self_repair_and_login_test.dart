@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,9 +9,11 @@ import 'package:saarthi_ai/platform/platform_config.dart';
 import 'package:saarthi_ai/windows_backend_bridge.dart';
 import 'package:saarthi_ai/windows_connect/central_school_cloud.dart';
 import 'package:saarthi_ai/windows_local_firestore.dart';
+import 'package:saarthi_ai/windows_pending_school_sync.dart';
 import 'package:saarthi_ai/windows_runtime_flags.dart';
 import 'package:saarthi_ai/windows_school_map.dart';
 import 'package:saarthi_ai/windows_school_map_dialog.dart';
+import 'package:saarthi_ai/windows_sync_recovery.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -214,5 +217,172 @@ void main() {
 
     expect(find.text('App Update'), findsOneWidget);
     expect(find.text('Check for Updates'), findsOneWidget);
+  });
+
+  test('document outbox stops infinite retry at automaticRecordRetryLimit and self-repair heals transient upload & unverified delete', () async {
+    final db = FirebaseFirestore.instance;
+    final dir = await Directory.systemTemp.createTemp('doc-retry-cap-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}${Platform.pathSeparator}doc.pdf')
+      ..writeAsBytesSync([1, 2, 3, 4]);
+
+    await db.collection('_local_student_documents').doc('DOC-CAP-1').set({
+      'documentId': 'DOC-CAP-1',
+      'schoolId': school,
+      'studentId': 'S1',
+      'documentRevision': 'rev-doc-cap-1',
+      'localPath': file.path,
+      'deleted': false,
+      'syncState': 'Pending',
+    });
+    await db.collection('_windows_document_outbox').doc('DOC-CAP-1').set({
+      'documentId': 'DOC-CAP-1',
+      'schoolId': school,
+      'studentId': 'S1',
+      'documentRevision': 'rev-doc-cap-1',
+      'baseCloudRevision': '',
+      'localPath': file.path,
+      'deleted': false,
+      'syncState': 'Pending',
+      'retryCount': 0,
+    });
+
+    for (var i = 0; i < automaticRecordRetryLimit; i++) {
+      await expectLater(
+        WindowsBackendBridge.flushDocumentPending(
+          respectBackoff: false,
+          send: (_) async => throw CentralCloudException(503, 'school_cloud', 'DOWN'),
+        ),
+        throwsA(isA<CentralCloudException>()),
+      );
+    }
+
+    final capped = (await db.collection('_windows_document_outbox').doc('DOC-CAP-1').get()).data()!;
+    expect(capped['retryCount'], automaticRecordRetryLimit);
+    expect(capped['syncState'], 'needsAttention');
+    expect(WindowsBackendBridge.documentSelfRepairDue(db.activeProfileId, 'DOC-CAP-1', capped), isTrue);
+
+    await db.collection('_windows_document_outbox').doc('DOC-DEL-UNV').set({
+      'documentId': 'DOC-DEL-UNV',
+      'schoolId': school,
+      'studentId': 'S2',
+      'deleted': true,
+      'syncState': 'needsAttention',
+      'failureCategory': 'server',
+      'failureCode': 'DELETE_ACK_UNVERIFIED',
+      'documentRevision': 'rev-del-unv',
+      'baseCloudRevision': '',
+    });
+
+    final healed = await WindowsBackendBridge.repairIdenticalDocumentConflicts(
+      school,
+      readCloud: (_) async => {
+        'success': true,
+        'schoolId': school,
+        'pointRead': true,
+        'syncProtocol': 2,
+        'records': <String, dynamic>{},
+      },
+    );
+    expect(healed, 2);
+    expect((await db.collection('_windows_document_outbox').doc('DOC-DEL-UNV').get()).exists, isFalse);
+    final reopened = (await db.collection('_windows_document_outbox').doc('DOC-CAP-1').get()).data()!;
+    expect(reopened['syncState'], 'retry');
+    expect(reopened['autoReopenCount'], 1);
+  });
+
+  test('WindowsPendingSchoolSync.repair detects encoded managed manifest revision changes', () async {
+    final db = FirebaseFirestore.instance;
+    const opId = 'repair-op-manifest-000001';
+    final encodedId = base64Url.encode(utf8.encode('managed\nschool_notices')).replaceAll('=', '');
+
+    await db.collection('_windows_sync_manifest').doc(encodedId).set({
+      'collection': 'school_notices',
+      'revision': 'cloud-head-v1',
+    });
+    await db.collection('_windows_firebase_outbox').doc('row-1').set({
+      'schoolId': school,
+      'collection': 'school_notices',
+      'documentId': 'notice-1',
+      'operation': 'set',
+      'operationId': opId,
+      'baseCloudRevision': 'rev-base-1',
+      'data': {'schoolId': school, 'title': 'A'},
+      'syncState': 'needsAttention',
+      'failureCategory': 'timeout',
+      'retryCount': 5,
+    });
+
+    await WindowsPendingSchoolSync.repair(
+      profileId: db.activeProfileId,
+      school: school,
+      read: (_, __) async => {
+        'success': true,
+        'schoolId': school,
+        'syncProtocol': 2,
+        'pointRead': true,
+        'records': <String, dynamic>{},
+      },
+    );
+
+    final journalAfterFirst = (await db.collection('_windows_sync_status').doc('repair-$opId').get()).data()!;
+    expect(journalAfterFirst['cloudManifestRevision'], 'cloud-head-v1');
+
+    // Update encoded manifest revision: repair must detect the new head even within cooldown!
+    await db.collection('_windows_sync_manifest').doc(encodedId).set({
+      'collection': 'school_notices',
+      'revision': 'cloud-head-v2',
+    });
+    var reads = 0;
+    await WindowsPendingSchoolSync.repair(
+      profileId: db.activeProfileId,
+      school: school,
+      read: (_, __) async {
+        reads++;
+        return {
+          'success': true,
+          'schoolId': school,
+          'syncProtocol': 2,
+          'pointRead': true,
+          'records': <String, dynamic>{},
+        };
+      },
+    );
+    expect(reads, 1);
+    final journalAfterSecond = (await db.collection('_windows_sync_status').doc('repair-$opId').get()).data()!;
+    expect(journalAfterSecond['cloudManifestRevision'], 'cloud-head-v2');
+  });
+
+  test('resumeDocumentOutboxAfterReconnect supports explicit reviewedServerRetry safely', () async {
+    final db = FirebaseFirestore.instance;
+    final ref = db.collection('_windows_document_outbox').doc('DOC-SRV-1');
+    final row = {
+      'documentId': 'DOC-SRV-1',
+      'schoolId': school,
+      'documentRevision': 'rev-srv-1',
+      'deleted': false,
+      'syncState': 'needsAttention',
+      'failureCategory': 'server',
+      'retryCount': 5,
+    };
+    await ref.set(row);
+
+    expect(
+      await db.resumeDocumentOutboxAfterReconnect(ref, row, schoolId: school, retryAtMillis: 1000),
+      isFalse,
+    );
+    expect(
+      await db.resumeDocumentOutboxAfterReconnect(
+        ref,
+        row,
+        schoolId: school,
+        retryAtMillis: 1000,
+        reviewedServerRetry: true,
+      ),
+      isTrue,
+    );
+    final updated = (await ref.get()).data()!;
+    expect(updated['syncState'], 'retry');
+    expect(updated['retryCount'], 0);
   });
 }

@@ -83,6 +83,7 @@ import 'windows_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
+import 'package:geolocator/geolocator.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
@@ -268,6 +269,26 @@ Write-Output ($pos.Latitude.ToString([System.Globalization.CultureInfo]::Invaria
     throw StateError('Windows GPS coordinates/accuracy invalid hain.');
   }
   return (latitude: lat, longitude: lng, accuracy: accuracy);
+}
+
+Future<SchoolMapPin> _detectSchoolLocationFromDevice() async {
+  if (kIsWeb) {
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      throw StateError('Browser Location permission allow karein.');
+    }
+    final pos = await Geolocator.getCurrentPosition(
+      desiredAccuracy: LocationAccuracy.high,
+      timeLimit: const Duration(seconds: 15),
+    );
+    return SchoolMapPin(pos.latitude, pos.longitude);
+  }
+  final pos = await _windowsCurrentPosition();
+  return SchoolMapPin(pos.latitude, pos.longitude);
 }
 
 // ============================================================
@@ -9042,6 +9063,7 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
   late final String _profileOrigin;
   bool _loading = false;
   bool _saving = false;
+  bool _detectingLocation = false;
   String? _error;
 
   String _logoUrl = '';
@@ -9130,9 +9152,13 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
     final latitude = double.tryParse(_schoolLatitudeController.text);
     final longitude = double.tryParse(_schoolLongitudeController.text);
     final current = latitude == null || longitude == null ? null : SchoolMapPin(latitude, longitude);
-    final pin = await selectWindowsSchoolMapPin(context,
-        schoolName: _schoolNameController.text, current: current,
-        radiusMeters: parseSchoolAttendanceRadius(_attendanceRadiusController.text) ?? schoolAttendanceRadiusMeters);
+    final pin = await selectWindowsSchoolMapPin(
+      context,
+      schoolName: _schoolNameController.text,
+      current: current,
+      radiusMeters: parseSchoolAttendanceRadius(_attendanceRadiusController.text) ?? schoolAttendanceRadiusMeters,
+      detectCurrentLocation: _detectSchoolLocationFromDevice,
+    );
     if (pin == null || !mounted) return;
     setState(() {
       _schoolLatitudeController.text = pin.latitude.toStringAsFixed(7);
@@ -9140,6 +9166,32 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
     });
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
       content: Text('School exact location selected. Save School Settings to apply your chosen attendance range.')));
+  }
+
+  Future<void> _detectCurrentPcLocation() async {
+    if (_detectingLocation || _saving) return;
+    setState(() => _detectingLocation = true);
+    try {
+      final pin = await _detectSchoolLocationFromDevice();
+      if (!mounted) return;
+      if (!pin.valid) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('PC se valid coordinates nahi mile. Map se pin select karein.')));
+        return;
+      }
+      setState(() {
+        _schoolLatitudeController.text = pin.latitude.toStringAsFixed(7);
+        _schoolLongitudeController.text = pin.longitude.toStringAsFixed(7);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('PC location detect ho gayi! Map par circle verify karein ya SAVE SCHOOL SETTINGS dabayein.')));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('PC Location off hai — Windows Settings -> Location ON karein ya Map par select karein.')));
+    } finally {
+      if (mounted) setState(() => _detectingLocation = false);
+    }
   }
 
   Future<void> _load() async {
@@ -9648,6 +9700,18 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
                               spacing: 8,
                               runSpacing: 8,
                               children: [
+                                FilledButton.tonalIcon(
+                                  key: const ValueKey('detect-pc-location-button'),
+                                  onPressed: _saving || _detectingLocation ? null : _detectCurrentPcLocation,
+                                  icon: _detectingLocation
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.my_location_rounded),
+                                  label: Text(_detectingLocation ? 'Detecting location...' : '1-Click PC Location'),
+                                ),
                                 OutlinedButton.icon(
                                   key: const ValueKey('select-school-map-pin'),
                                   onPressed: _saving ? null : _selectSchoolMapPin,
@@ -18816,6 +18880,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
   bool _saving = false;
   bool _managedConnection=false;
   bool _editingDrive=false;
+  bool _showManualUrl = false;
   Uri? _autoEditUri;
 
   bool get _linked =>
@@ -19233,131 +19298,86 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                 ),
                               ),
                             ] else ...[
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: WindowsAppearance.background(const Color(0xFF0F191F)),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: WindowsAppearance.primary.withOpacity(0.45),
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Easy Auto Connect (3–4 Clicks)',
-                                      style: TextStyle(
-                                        fontFamily: 'Segoe UI',
-                                        color: WindowsAppearance.foreground(Colors.white),
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'School ke Gmail se sign-in karein—app khud Google Apps Script deploy karke Drive URL bhar degi. Code copy-paste karne ki zaroorat nahi.',
-                                      style: TextStyle(
-                                        fontFamily: 'Segoe UI',
-                                        color: WindowsAppearance.foreground(Colors.white70),
-                                        fontSize: 12,
-                                        height: 1.35,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: [
-                                        ElevatedButton.icon(
-                                          key: const ValueKey('win-auto-connect-drive'),
-                                          onPressed: _saving
-                                              ? null
-                                              : () => _openAutoConnectPopup(),
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: WindowsAppearance.primary,
-                                          ),
-                                          icon: const Icon(Icons.auto_fix_high_rounded),
-                                          label: const Text('Auto Connect with Google'),
-                                        ),
-                                        if (_autoEditUri != null)
-                                          TextButton(
-                                            onPressed: () => _openAutoConnectPopup(reset: true),
-                                            child: const Text('Reset Setup'),
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              Row(
-                                children: [
-                                  const Expanded(child: Divider(color: Colors.white12)),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                                    child: Text(
-                                      'ya manual /exec URL daalein',
-                                      style: TextStyle(
-                                        fontFamily: 'Segoe UI',
-                                        color: WindowsAppearance.foreground(Colors.white54),
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ),
-                                  const Expanded(child: Divider(color: Colors.white12)),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              TextField(
-                                controller: _gmail,
-                                style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                                decoration:
-                                    _input('School Gmail ID', Icons.mail_outline),
-                              ),
-                              const SizedBox(height: 10),
-                              TextField(
-                                controller: _script,
-                                style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                                decoration: _input(
-                                    'Google Apps Script /exec URL',
-                                    Icons.link_rounded),
-                              ),
-                              const SizedBox(height: 14),
                               SizedBox(
                                 width: double.infinity,
                                 child: ElevatedButton.icon(
-                                  onPressed: _saving ? null : _save,
+                                  key: const ValueKey('win-auto-connect-drive'),
+                                  onPressed: _saving
+                                      ? null
+                                      : () => _openAutoConnectPopup(),
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor:
-                                        WindowsAppearance.primary,
+                                    backgroundColor: WindowsAppearance.primary,
+                                    padding: const EdgeInsets.symmetric(vertical: 14),
                                   ),
                                   icon: _saving
-                                      ?  SizedBox(
+                                      ? SizedBox(
                                           width: 17,
                                           height: 17,
                                           child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: WindowsAppearance.foreground(Colors.white)),
+                                            strokeWidth: 2,
+                                            color: WindowsAppearance.foreground(Colors.white),
+                                          ),
                                         )
-                                      :  Icon(Icons.cloud_done_rounded,
-                                          color: null),
+                                      : const Icon(Icons.add_to_drive_rounded),
                                   label: Text(
-                                    _saving ? 'Saving...' : 'Connect Google Drive',
-                                    style:
-                                         TextStyle(fontFamily: 'Segoe UI', color: null),
+                                    _saving ? 'Connecting...' : 'Connect Google Drive',
+                                    style: const TextStyle(fontFamily: 'Segoe UI'),
                                   ),
                                 ),
                               ),
+                              if (_autoEditUri != null)
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton(
+                                    onPressed: () => _openAutoConnectPopup(reset: true),
+                                    child: const Text('Reset Setup'),
+                                  ),
+                                ),
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton.icon(
+                                  onPressed: () => setState(() => _showManualUrl = !_showManualUrl),
+                                  icon: Icon(
+                                    _showManualUrl ? Icons.expand_less : Icons.expand_more,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    'Manual URL (Optional)',
+                                    style: TextStyle(
+                                      fontFamily: 'Segoe UI',
+                                      color: WindowsAppearance.foreground(Colors.white54),
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (_showManualUrl) ...[
+                                const SizedBox(height: 6),
+                                TextField(
+                                  controller: _gmail,
+                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                  decoration: _input('School Gmail ID', Icons.mail_outline),
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: _script,
+                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                  decoration: _input('Google Apps Script /exec URL', Icons.link_rounded),
+                                ),
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
+                                    onPressed: _saving ? null : _save,
+                                    icon: const Icon(Icons.link_rounded),
+                                    label: const Text('Connect with Manual URL'),
+                                  ),
+                                ),
+                              ],
                             ],
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 14),
-                      const WindowsSettingsPanel(
-                        showLocalLock: false,
-                        showFirebase: true,
                       ),
                       const SizedBox(height: 14),
                       const WindowsLicenseSettingsPanel(),
@@ -19414,6 +19434,7 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
   ManagedDriveProvisionResult? _result;
   GoogleAuthorization? _auth;
   GoogleSetupApi? _api;
+  ManagedDriveAutoConnector? _connector;
   Timer? _pollTimer;
   bool _pollingInFlight = false;
 
@@ -19473,6 +19494,7 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
           : await loadSetupBundle();
       if (!mounted) return;
 
+      _api?.close();
       final api = GoogleSetupApi(account.accessToken);
       _api = api;
       final connector = ManagedDriveAutoConnector(
@@ -19484,6 +19506,7 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
           if (mounted) setState(() => _status = msg);
         },
       );
+      _connector = connector;
 
       final res = await connector.provision(
         scopeKey: scopeKey,
@@ -19498,28 +19521,41 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
         _status = 'Step 3/3: Web App readiness verify ho rahi hai…';
       });
 
-      final probe = await ManagedDriveAutoConnector.probeWebAppReady(
-        res.scriptUrl,
+      final readyUrl = await connector.findReadyDeploymentUrl(
+        res.scriptId,
+        fallbackUrl: res.scriptUrl,
       );
       if (!mounted) return;
 
-      if (probe == ScriptWebAppProbeState.ready) {
-        await _finalizeConnect(res, managed, isManaged);
+      if (readyUrl != null) {
+        final readyResult = ManagedDriveProvisionResult(
+          scriptId: res.scriptId,
+          scriptUrl: readyUrl,
+          email: res.email,
+          editUri: res.editUri,
+        );
+        _result = readyResult;
+        widget.onScriptReady?.call(res.email, readyUrl, res.accountEditUri());
+        _api?.close();
+        _api = null;
+        await _finalizeConnect(readyResult, managed, isManaged);
         return;
       }
 
-      // Google Web App still needs one-time Run & Authorize in the school Gmail.
+      // Google Web App still needs one-time Deploy -> Anyone -> Authorize in the school Gmail.
       final authUri = res.accountEditUri();
       setState(() {
         _busy = false;
         _waitingAuth = true;
         _actionUri = authUri;
         _status =
-            'Khuli Google tab (${res.email}) me "Run" (Run_Vidya_Saarthi_Setup) dabakar Allow karein—jaise hi ready hoga app khud connect kar degi!';
+            'Khule popup (${res.email}) me upar blue "Deploy" -> "New deployment" -> "Anyone" -> "Deploy" (aur Allow) karein.\nJaise hi complete hoga, yeh window khud connect hokar band ho jayegi!';
       });
       unawaited(openGooglePage(authUri));
       _startAutoPoll(res, managed, isManaged);
     } on SetupActionRequired catch (e) {
+      _api?.close();
+      _api = null;
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -19530,6 +19566,8 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
       });
       unawaited(openGooglePage(e.url));
     } catch (e) {
+      _api?.close();
+      _api = null;
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -19540,8 +19578,6 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
     } finally {
       _auth?.close();
       _auth = null;
-      _api?.close();
-      _api = null;
     }
   }
 
@@ -19555,18 +19591,34 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
       if (!mounted || _pollingInFlight || !_waitingAuth) return;
       _pollingInFlight = true;
       try {
-        final probe = await ManagedDriveAutoConnector.probeWebAppReady(
-          res.scriptUrl,
-        );
+        final readyUrl = _connector != null
+            ? await _connector!.findReadyDeploymentUrl(
+                res.scriptId,
+                fallbackUrl: res.scriptUrl,
+              )
+            : (await ManagedDriveAutoConnector.probeWebAppReady(res.scriptUrl) ==
+                    ScriptWebAppProbeState.ready
+                ? res.scriptUrl
+                : null);
         if (!mounted || !_waitingAuth) return;
-        if (probe == ScriptWebAppProbeState.ready) {
+        if (readyUrl != null) {
           _pollTimer?.cancel();
+          final updated = ManagedDriveProvisionResult(
+            scriptId: res.scriptId,
+            scriptUrl: readyUrl,
+            email: res.email,
+            editUri: res.editUri,
+          );
+          _result = updated;
+          widget.onScriptReady?.call(res.email, readyUrl, res.accountEditUri());
+          _api?.close();
+          _api = null;
           setState(() {
             _waitingAuth = false;
             _busy = true;
-            _status = 'Authorization mil gaya! Drive link complete ho rahi hai…';
+            _status = 'Deployment mil gaya! Drive connect ho rahi hai…';
           });
-          await _finalizeConnect(res, managed, isManaged);
+          await _finalizeConnect(updated, managed, isManaged);
         }
       } finally {
         _pollingInFlight = false;
@@ -19582,23 +19634,41 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
       _busy = true;
       _waitingAuth = false;
       _error = null;
-      _status = 'Google script readiness check ho rahi hai…';
+      _status = 'Google Web App deployment check ho raha hai…';
     });
     final managed = await CentralSchoolCloud.saved();
     final isManaged = managed['managed'] == true;
-    final probe = await ManagedDriveAutoConnector.probeWebAppReady(res.scriptUrl);
+    final readyUrl = _connector != null
+        ? await _connector!.findReadyDeploymentUrl(
+            res.scriptId,
+            fallbackUrl: res.scriptUrl,
+          )
+        : (await ManagedDriveAutoConnector.probeWebAppReady(res.scriptUrl) ==
+                ScriptWebAppProbeState.ready
+            ? res.scriptUrl
+            : null);
     if (!mounted) return;
-    if (probe != ScriptWebAppProbeState.ready) {
+    if (readyUrl == null) {
       setState(() {
         _busy = false;
         _waitingAuth = true;
         _error =
-            'Google ne abhi /exec authorize nahi kiya hai. Pehle script me "Run" -> Allow karein (ya Deploy -> Manage deployments -> Anyone check karein).';
+            'Abhi Web App ready nahi mila. Khuli window me blue "Deploy" -> "New deployment" -> Who has access: "Anyone" -> "Deploy" (aur Authorize) dabayein.';
       });
       _startAutoPoll(res, managed, isManaged);
       return;
     }
-    await _finalizeConnect(res, managed, isManaged);
+    final updated = ManagedDriveProvisionResult(
+      scriptId: res.scriptId,
+      scriptUrl: readyUrl,
+      email: res.email,
+      editUri: res.editUri,
+    );
+    _result = updated;
+    widget.onScriptReady?.call(res.email, readyUrl, res.accountEditUri());
+    _api?.close();
+    _api = null;
+    await _finalizeConnect(updated, managed, isManaged);
   }
 
   Future<void> _finalizeConnect(
@@ -22090,6 +22160,7 @@ class _ExamCenterScreenState extends State<ExamCenterScreen> {
 
   bool _loading = false;
   bool _saving = false;
+  bool _detectingLocation = false;
   String? _error;
   int _academicYearRolloverMonth = 1;
   String _sessionFilter = '';

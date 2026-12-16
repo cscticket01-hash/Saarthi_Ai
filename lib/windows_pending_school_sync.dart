@@ -406,10 +406,23 @@ class WindowsPendingSchoolSync {
         'operation': item['operation'], 'baseCloudRevision': item['baseCloudRevision'],
         'data': item['data'],
       });
-      final manifest = (await db.collection('_windows_sync_manifest')
-        .doc(item['collection'] as String).get()).data();
+      final managedManifestId = base64Url
+          .encode(utf8.encode('managed\n${item['collection']}'))
+          .replaceAll('=', '');
+      final manifest =
+          (await db
+                  .collection('_windows_sync_manifest')
+                  .doc(managedManifestId)
+                  .get())
+              .data() ??
+          (await db
+                  .collection('_windows_sync_manifest')
+                  .doc(item['collection'] as String)
+                  .get())
+              .data();
       scope();
       final head = manifest?['revision'] is String ? manifest!['revision'] as String : null;
+      final headChanged = head != null && head.isNotEmpty && head != prior?['cloudManifestRevision'];
       if (repeatedRepairProbe(prior, signature: inputSignature,
           cloudRevision: head, now: clock().millisecondsSinceEpoch,
           explicitRetry: explicitRetry || legacyFeeProbe || runtimeProbe, cooldownSeconds: WindowsSharedRepairKnowledge.value(
@@ -438,7 +451,7 @@ class WindowsPendingSchoolSync {
         }
         continue;
       }
-      if (!explicitRetry && !legacyFeeProbe && !runtimeProbe &&
+      if (!explicitRetry && !legacyFeeProbe && !runtimeProbe && !headChanged &&
           (prior?['nextProbeAt'] as num? ?? 0) > clock().millisecondsSinceEpoch)
         continue;
       final attempts = (prior?['attempts'] as num? ?? 0).toInt() + 1;

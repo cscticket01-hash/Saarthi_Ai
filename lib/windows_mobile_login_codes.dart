@@ -74,11 +74,31 @@ class _WindowsMobileLoginCodesState extends State<WindowsMobileLoginCodes> {
         },
       );
       if (!mounted) return;
+      final reference = row['requestId'].toString().substring(0, 8);
+      final codeText = result['code'].toString();
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('School login code'),
-          content: Text(result['code'].toString()),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${row['displayName']} · Ref $reference'),
+              const SizedBox(height: 12),
+              SelectableText(
+                codeText,
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 6,
+                    ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Share this 6-digit code with the verified user (in person or on phone call).',
+              ),
+            ],
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),

@@ -254,6 +254,8 @@ class FirebaseFirestore {
     required String schoolId,
     required int retryAtMillis,
     bool reviewedSignedResponse = false,
+    bool reviewedServerRetry = false,
+    bool trackAutoReopen = false,
   }) {
     ref.requireOriginProfile();
     if(ref.collectionPath!='_windows_document_outbox') {
@@ -261,7 +263,9 @@ class FirebaseFirestore {
     }
     return _database.resumeDocumentOutboxAfterReconnect(
       ref.id,expected,schoolId:schoolId,retryAtMillis:retryAtMillis,
-      reviewedSignedResponse:reviewedSignedResponse);
+      reviewedSignedResponse:reviewedSignedResponse,
+      reviewedServerRetry:reviewedServerRetry,
+      trackAutoReopen:trackAutoReopen);
   }
 
   /// Records a remote conflict only while the observed operation remains the
@@ -2741,7 +2745,9 @@ class _LocalSchoolDatabase {
   Future<bool> resumeDocumentOutboxAfterReconnect(String queueId,
       Map<String,dynamic> expected, {
       required String schoolId, required int retryAtMillis,
-      bool reviewedSignedResponse = false}) {
+      bool reviewedSignedResponse = false,
+      bool reviewedServerRetry = false,
+      bool trackAutoReopen = false}) {
     final origin=_activeProfileId, school=_activeIdentity['schoolSyncId'];
     final encodedExpected=_encodeMap(expected);
     final done=Completer<bool>();
@@ -2762,6 +2768,10 @@ class _LocalSchoolDatabase {
            _jsonStableMap(Map<String,dynamic>.from(current))!=_jsonStableMap(encodedExpected)||
            !{'retry','needsAttention'}.contains(current['syncState'])||
            !({'networkPath','timeout'}.contains(current['failureCategory']) ||
+             reviewedServerRetry && current['syncState']=='needsAttention' &&
+             current['failureCategory']=='server' &&
+             current['deleted']!=true && current['documentRevision'] is String &&
+             (current['documentRevision'] as String).isNotEmpty ||
              reviewedSignedResponse && current['syncState']=='needsAttention' &&
              current['failureCategory']=='configuration' &&
              current['failureCode']=='SCRIPT_SIGNED_RESPONSE_UNVERIFIED' &&
@@ -2772,6 +2782,8 @@ class _LocalSchoolDatabase {
         queue[queueId]={...Map<String,dynamic>.from(current),
           'syncState':'retry','retryCount':reviewedSignedResponse?current['retryCount']:0,
           'retryAtMillis':retryAtMillis,
+          if (trackAutoReopen)
+            'autoReopenCount': (current['autoReopenCount'] as num? ?? 0).toInt() + 1,
           if(reviewedSignedResponse)...{'failureCategory':'server',
             'reviewedFailureCode':'SCRIPT_SIGNED_RESPONSE_UNVERIFIED'}};
         _storeCollections(root,collections);

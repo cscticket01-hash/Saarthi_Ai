@@ -47,6 +47,7 @@ void main() {
     final source = codeFile['source'] as String;
     expect(source, contains('const VS_SETUP_SCHOOL_ID = "$schoolId";'));
     expect(source, contains('const VS_SETUP_CREATE_NEW_STORAGE = true;'));
+    expect(source, contains('VS_prepareSchoolStorage();'));
     expect(source, isNot(contains("const VS_SETUP_SCHOOL_ID = '';")));
   });
 
@@ -191,6 +192,89 @@ void main() {
     );
   });
 
+  test('findReadyDeploymentUrl discovers newest authorized /exec deployment and updates checkpoint', () async {
+    final checkpoint = _MemoryCheckpoint()
+      ..state = {
+        'scriptId': 'script-1',
+        'scriptUrl': 'https://script.google.com/macros/s/AKfycbOldUnauth/exec',
+      };
+    final apiClient = MockClient((req) async {
+      if (req.method == 'GET' && req.url.path == '/v1/projects/script-1/deployments') {
+        return http.Response(
+          jsonEncode({
+            'deployments': [
+              {
+                'deploymentId': 'dep-1',
+                'entryPoints': [
+                  {
+                    'entryPointType': 'WEB_APP',
+                    'webApp': {
+                      'url': 'https://script.google.com/macros/s/AKfycbOldUnauth/exec',
+                      'entryPointConfig': {
+                        'executeAs': 'USER_DEPLOYING',
+                        'access': 'ANYONE_ANONYMOUS',
+                      },
+                    },
+                  },
+                ],
+              },
+              {
+                'deploymentId': 'dep-2',
+                'entryPoints': [
+                  {
+                    'entryPointType': 'WEB_APP',
+                    'webApp': {
+                      'url': 'https://script.google.com/macros/s/AKfycbNewAuthorized/exec',
+                      'entryPointConfig': {
+                        'executeAs': 'USER_DEPLOYING',
+                        'access': 'ANYONE_ANONYMOUS',
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final probeClient = MockClient.streaming((req, _) async {
+      if (req.url.path.contains('AKfycbNewAuthorized')) {
+        return http.StreamedResponse(
+          const Stream.empty(),
+          302,
+          headers: {'location': 'https://script.googleusercontent.com/macros/echo?user_content_key=ok'},
+        );
+      }
+      return http.StreamedResponse(
+        const Stream.empty(),
+        302,
+        headers: {'location': 'https://accounts.google.com/ServiceLogin'},
+      );
+    });
+
+    final connector = ManagedDriveAutoConnector(
+      api: GoogleSetupApi('tok', client: apiClient),
+      account: const GoogleSetupAccount('sub', 'school@gmail.com', 'tok'),
+      checkpoint: checkpoint,
+      progress: (_) {},
+      bundle: await ManagedDriveAutoConnector.loadManagedBundle(),
+    );
+
+    final found = await connector.findReadyDeploymentUrl(
+      'script-1',
+      fallbackUrl: 'https://script.google.com/macros/s/AKfycbOldUnauth/exec',
+      probeClient: probeClient,
+    );
+    expect(found, 'https://script.google.com/macros/s/AKfycbNewAuthorized/exec');
+    expect(
+      (await checkpoint.read())['scriptUrl'],
+      'https://script.google.com/macros/s/AKfycbNewAuthorized/exec',
+    );
+  });
+
   test('GoogleAuthorization appsScriptOnly requests script scopes without cloud-platform', () async {
     late Uri authUri;
     final client = MockClient((req) async {
@@ -243,7 +327,7 @@ void main() {
     expect(requestedScopes, isNot(contains('https://www.googleapis.com/auth/cloud-platform')));
   });
 
-  testWidgets('AdvancedSettingsScreen keeps manual fields and shows Auto Connect with Google', (
+  testWidgets('AdvancedSettingsScreen shows clean Connect Google Drive button without clutter', (
     tester,
   ) async {
     await tester.runAsync(() async {
@@ -256,9 +340,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.byKey(const ValueKey('win-auto-connect-drive')), findsOneWidget);
-    expect(find.text('Auto Connect with Google'), findsOneWidget);
-    expect(find.text('School Gmail ID'), findsOneWidget);
-    expect(find.text('Google Apps Script /exec URL'), findsOneWidget);
     expect(find.text('Connect Google Drive'), findsOneWidget);
+    expect(find.text('Easy Auto Connect (3–4 Clicks)'), findsNothing);
+    expect(find.text('Auto Connect with Google'), findsNothing);
+    expect(find.text('Manual URL (Optional)'), findsOneWidget);
   });
 }

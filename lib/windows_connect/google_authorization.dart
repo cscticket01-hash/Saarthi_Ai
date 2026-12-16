@@ -101,17 +101,30 @@ class GoogleAuthorization {
     final redirect = 'http://127.0.0.1:${server.port}/oauth2/callback';
     final subscription = server.listen((request) async {
       request.response.headers.set('Cache-Control', 'no-store');
-      request.response.headers.set('Content-Security-Policy', "default-src 'none'");
+      request.response.headers.set(
+        'Content-Security-Policy',
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+      );
       if (request.method != 'GET' || !validCallback(request.uri, state)) {
         request.response.statusCode = 400;
         request.response.write('Invalid sign-in response. Return to the app.');
       } else if (!pending.isCompleted) {
         if (request.uri.queryParameters.containsKey('error')) {
           pending.completeError(SetupCancelled());
-          request.response.write('Permission was not granted. You can return to the app.');
+          request.response.headers.contentType = ContentType.html;
+          request.response.write(
+            '<!doctype html><html><body style="font-family:Segoe UI,sans-serif;background:#0b141a;color:#fff;padding:32px">'
+            '<h3>Permission was not granted.</h3><p>You can close this window and return to Vidya Saarthi.</p>'
+            '<script>setTimeout(function(){window.close();},600);</script></body></html>',
+          );
         } else {
           pending.complete(request.uri.queryParameters['code']!);
-          request.response.write('Google sign-in received. Return to Vidya Saarthi.');
+          request.response.headers.contentType = ContentType.html;
+          request.response.write(
+            '<!doctype html><html><body style="font-family:Segoe UI,sans-serif;background:#0b141a;color:#00d9a5;padding:32px">'
+            '<h3>Google sign-in complete!</h3><p style="color:#fff">Returning to Vidya Saarthi automatically...</p>'
+            '<script>setTimeout(function(){window.close();},400);</script></body></html>',
+          );
         }
       }
       await request.response.close();
@@ -233,12 +246,36 @@ class GoogleAuthorization {
   void close() { cancel(); client.close(); }
 }
 
+String? _findBuiltInWindowsEdge() {
+  final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
+  final candidates = [
+    r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
+    r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
+    if (localAppData.isNotEmpty) '$localAppData\\Microsoft\\Edge\\Application\\msedge.exe',
+  ];
+  for (final path in candidates) {
+    if (File(path).existsSync()) return path;
+  }
+  return null;
+}
+
 Future<void> openGooglePage(Uri uri) async {
   if (uri.scheme != 'https' || !{'accounts.google.com', 'console.firebase.google.com',
     'console.cloud.google.com', 'script.google.com'}.contains(uri.host) || uri.userInfo.isNotEmpty) {
     throw StateError('Untrusted setup page blocked.');
   }
   if (!Platform.isWindows) throw StateError('This connection wizard is for Windows.');
+  final edge = _findBuiltInWindowsEdge();
+  if (edge != null) {
+    try {
+      await Process.start(edge, [
+        '--app=${uri.toString()}',
+        '--window-size=680,760',
+        '--new-window',
+      ]);
+      return;
+    } catch (_) {}
+  }
   // Argument array, no cmd.exe or shell interpolation of URLs.
   final result = await Process.run('rundll32.exe', ['url.dll,FileProtocolHandler', uri.toString()]);
   if (result.exitCode != 0) throw StateError('Could not open the browser.');

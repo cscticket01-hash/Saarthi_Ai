@@ -16,24 +16,10 @@ function schoolDay(at) {
   return new Date(at + 19_800_000).toISOString().slice(0, 10);
 }
 
-function insideSchool(location, school) {
-  if (!location || !school) return false;
-  const {latitude, longitude, accuracy} = location;
-  const {latitude: schoolLat, longitude: schoolLon, radiusMeters} = school;
-  if (![latitude, longitude, accuracy, schoolLat, schoolLon, radiusMeters].every(Number.isFinite) ||
-      Math.abs(latitude) > 90 || Math.abs(schoolLat) > 90 ||
-      Math.abs(longitude) > 180 || Math.abs(schoolLon) > 180 ||
-      radiusMeters <= 0 || accuracy <= 0 || accuracy > radiusMeters) return false;
-  const rad = value => value * Math.PI / 180;
-  const h = Math.sin(rad(latitude - schoolLat) / 2) ** 2 +
-    Math.cos(rad(latitude)) * Math.cos(rad(schoolLat)) *
-    Math.sin(rad(longitude - schoolLon) / 2) ** 2;
-  const distance = 12_742_000 * Math.asin(Math.min(1, Math.sqrt(h)));
-  return distance + accuracy <= radiusMeters;
-}
-
-// The broker must obtain principal and schoolLocation from its verified school
+// The broker must obtain principal and installationId from its verified school
 // records, never from QR fields or from a role/email supplied by the client.
+// School login codes can be requested remotely (e.g. from home over a phone
+// call) and are only shown to an authenticated school admin on Windows.
 function createMobileLoginOtp({db, secret, sendEmail, now = Date.now}) {
   if (!/^[a-f0-9]{64}$/i.test(secret || '')) {
     throw new Error('Mobile login OTP secret is not configured');
@@ -67,12 +53,9 @@ function createMobileLoginOtp({db, secret, sendEmail, now = Date.now}) {
     return Buffer.concat([cipher.update(body), cipher.final()]).toString('utf8');
   }
 
-  async function request({principal, channel, installationId, location, schoolLocation}) {
+  async function request({principal, channel, installationId}) {
     if (!CHANNELS.has(channel) || !/^[a-f0-9]{32,128}$/i.test(installationId || '')) {
       refuse(400, 'INVALID_OTP_REQUEST', 'Invalid login code request.');
-    }
-    if (channel === 'school' && !insideSchool(location, schoolLocation)) {
-      refuse(403, 'OUTSIDE_SCHOOL', 'A school code requires verified location inside the school radius.');
     }
     const email = String(principal?.email || '').trim().toLowerCase();
     if (channel === 'email' && (!ALLOWED_EMAIL.test(email) || !sendEmail)) {

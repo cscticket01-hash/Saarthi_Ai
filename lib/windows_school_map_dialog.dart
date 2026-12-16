@@ -8,14 +8,20 @@ import 'windows_school_map.dart';
 
 const double _schoolPickerAreaMeters = 1000.0;
 
-Future<SchoolMapPin?> selectWindowsSchoolMapPin(BuildContext context,
-    {required String schoolName, SchoolMapPin? current, double radiusMeters = schoolAttendanceRadiusMeters}) {
+Future<SchoolMapPin?> selectWindowsSchoolMapPin(
+  BuildContext context, {
+  required String schoolName,
+  SchoolMapPin? current,
+  double radiusMeters = schoolAttendanceRadiusMeters,
+  Future<SchoolMapPin> Function()? detectCurrentLocation,
+}) {
   return showDialog<SchoolMapPin>(
     context: context,
     builder: (_) => _SchoolMapPinDialog(
       schoolName: schoolName,
       current: current,
       radiusMeters: radiusMeters,
+      detectCurrentLocation: detectCurrentLocation,
     ),
   );
 }
@@ -25,11 +31,13 @@ class _SchoolMapPinDialog extends StatefulWidget {
     required this.schoolName,
     this.current,
     required this.radiusMeters,
+    this.detectCurrentLocation,
   });
 
   final String schoolName;
   final double radiusMeters;
   final SchoolMapPin? current;
+  final Future<SchoolMapPin> Function()? detectCurrentLocation;
 
   @override
   State<_SchoolMapPinDialog> createState() => _SchoolMapPinDialogState();
@@ -130,6 +138,38 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
     }
   }
 
+  Future<void> _detectCurrentLocation() async {
+    final detector = widget.detectCurrentLocation;
+    if (_busy || detector == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final pin = await detector();
+      if (!mounted) return;
+      if (!pin.valid) {
+        setState(() => _error = 'PC location coordinates valid nahi mile.');
+        return;
+      }
+      setState(() {
+        _areaCenter = pin;
+        _pin = pin;
+        _pinRevision++;
+        _input.text = pin.coordinates;
+        _error = null;
+      });
+      _mapController.move(LatLng(pin.latitude, pin.longitude), 17);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error =
+            'PC location detect nahi hui. Windows Settings -> Location ON karein ya map par select karein.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     WindowsAppearance.watch(context);
@@ -173,9 +213,20 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
                           point: area,
                           radius: _schoolPickerAreaMeters,
                           useRadiusInMeter: true,
-                          color: const Color(0x2255B3A6),
+                          color: const Color(0x1655B3A6),
                           borderColor: const Color(0xFF008E80),
                           borderStrokeWidth: 2,
+                        ),
+                        CircleMarker(
+                          point: LatLng(
+                            (_pin ?? _areaCenter).latitude,
+                            (_pin ?? _areaCenter).longitude,
+                          ),
+                          radius: widget.radiusMeters,
+                          useRadiusInMeter: true,
+                          color: const Color(0x33F59E0B),
+                          borderColor: const Color(0xFFF59E0B),
+                          borderStrokeWidth: 2.5,
                         ),
                       ]),
                       DragMarkers(markers: [
@@ -197,6 +248,40 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
                           ),
                       ]),
                     ],
+                  ),
+                  Positioned(
+                    left: 8,
+                    top: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                            const Icon(Icons.circle, size: 10, color: Color(0xFFF59E0B)),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Attendance circle (${widget.radiusMeters.toStringAsFixed(0)} m)',
+                              style: const TextStyle(color: Colors.white, fontSize: 11),
+                            ),
+                          ]),
+                          const SizedBox(height: 2),
+                          const Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.circle_outlined, size: 10, color: Color(0xFF00C8B4)),
+                            SizedBox(width: 6),
+                            Text(
+                              '1 km picker area',
+                              style: TextStyle(color: Colors.white70, fontSize: 10.5),
+                            ),
+                          ]),
+                        ],
+                      ),
+                    ),
                   ),
                   Positioned(
                     right: 8,
@@ -260,6 +345,13 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
             ),
             const SizedBox(height: 6),
             Wrap(spacing: 8, runSpacing: 6, children: [
+              if (widget.detectCurrentLocation != null)
+                FilledButton.tonalIcon(
+                  key: const ValueKey('win-map-detect-pc-location'),
+                  onPressed: _busy ? null : _detectCurrentLocation,
+                  icon: const Icon(Icons.my_location_rounded),
+                  label: const Text('Use PC Location'),
+                ),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _centerAreaOnMapView,
                 icon: const Icon(Icons.center_focus_strong),

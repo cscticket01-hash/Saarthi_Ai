@@ -41,11 +41,9 @@ test('email uses the stored parent address and code is installation-bound and si
   await assert.rejects(otp.verify(proof), {code: 'OTP_REJECTED'});
 });
 
-test('school code requires campus location and disappears on expiry', async () => {
+test('school code works remotely without campus location and disappears on expiry', async () => {
   const {otp, advance, rows} = fixture();
-  const request = {principal, installationId, channel: 'school', schoolLocation};
-  await assert.rejects(otp.request({...request, location: {...location, latitude: 28}}), {code: 'OUTSIDE_SCHOOL'});
-  const {requestId} = await otp.request({...request, location});
+  const {requestId} = await otp.request({principal, installationId, channel: 'school'});
   const args = {schoolId, principal, requestId};
   const result = await otp.revealSchoolCode(args);
   assert.match(result.code, /^\d{6}$/);

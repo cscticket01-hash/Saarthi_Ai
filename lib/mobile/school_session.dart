@@ -1533,6 +1533,7 @@ class SchoolSession {
     SchoolLink newLink, {
     required String dob,
     required bool send,
+    bool schoolCode = false,
     String studentClass = '',
     String roll = '',
     Map<String, dynamic>? location,
@@ -1541,7 +1542,7 @@ class SchoolSession {
     link = newLink;
     await _ensureLoginDeviceId();
     return schoolCall(
-      location != null ? 'mobile_login_otp_school' :
+      (schoolCode || location != null) ? 'mobile_login_otp_school' :
           send ? 'mobile_login_otp_email' : 'mobile_login_otp_options',
       {'role': newLink.role, 'personId': newLink.personId,
        'linkToken': newLink.linkToken, 'dob': dob,

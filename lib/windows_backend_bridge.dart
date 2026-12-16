@@ -792,7 +792,11 @@ class WindowsBackendBridge {
   static bool _isAckUnverifiedCleanup(Map item) =>
       item['deleted'] == true &&
       (item['syncState'] == 'retry' || item['syncState'] == 'needsAttention') &&
-      item['failureCode'] == 'ACK_UNVERIFIED';
+      const {
+        'ACK_UNVERIFIED',
+        'DELETE_ACK_UNVERIFIED',
+        'DRIVE_ACK_UNVERIFIED',
+      }.contains(item['failureCode']);
 
   static Future<bool> reconcileDocumentCleanup(String id, Map<String,dynamic> item,{
     required Future<Map<String,dynamic>> Function() readCloud,
@@ -938,6 +942,20 @@ class WindowsBackendBridge {
     return last==null || DateTime.now().difference(last)>=const Duration(minutes:5);
   }
 
+  static bool documentSelfRepairDue(String profile, String id, Map row) {
+    if (cleanupDue(profile, id, row)) return true;
+    if (row['deleted'] == true ||
+        row['syncState'] != 'needsAttention' ||
+        !const {'networkPath', 'timeout', 'server'}.contains(row['failureCategory']) ||
+        row['atomicBundleId'] != null ||
+        row['cloudTicketId'] != null ||
+        (row['autoReopenCount'] as num? ?? 0) >= 2) {
+      return false;
+    }
+    final last = _documentRepairChecks['$profile:$id:${row['documentRevision']}'];
+    return last == null || DateTime.now().difference(last) >= const Duration(minutes: 5);
+  }
+
   static Future<int> repairIdenticalDocumentConflicts(String school,{
     Future<Map<String,dynamic>> Function(String)? readCloud,
     bool Function()? canAdmit,
@@ -950,7 +968,14 @@ class WindowsBackendBridge {
       if(checked>=3 || canAdmit?.call()==false || db.activeProfileId!=origin)break;
       final value=row.data();
       final ackUnverified=_isAckUnverifiedCleanup(value);
-      if(value['schoolId']!=school || (value['syncState']!='conflict' && !ackUnverified))continue;
+      final recoverableTransientUpload = value['deleted'] != true &&
+          value['syncState'] == 'needsAttention' &&
+          const {'networkPath', 'timeout', 'server'}.contains(value['failureCategory']) &&
+          value['atomicBundleId'] == null &&
+          value['cloudTicketId'] == null &&
+          (value['autoReopenCount'] as num? ?? 0) < 2;
+      if(value['schoolId']!=school ||
+         (value['syncState']!='conflict' && !ackUnverified && !recoverableTransientUpload))continue;
       if(value['deleted']==true && !cleanupDue(origin,row.id,value))continue;
       final key='$origin:${row.id}:${value['documentRevision']}';
       final prior=_documentRepairChecks[key],now=DateTime.now();
@@ -963,9 +988,41 @@ class WindowsBackendBridge {
               readCloud:()=>readCloud?.call(row.id) ?? readManagedDocument(school,row.id)))repaired++;
           continue;
         }
-        await recordVerifiedDocumentReview(row.id,value,
-          readCloud:()=>readCloud?.call(row.id) ?? readManagedDocument(school,row.id));
-        repaired++;
+        try {
+          await recordVerifiedDocumentReview(row.id,value,
+            readCloud:()=>readCloud?.call(row.id) ?? readManagedDocument(school,row.id));
+          repaired++;
+        } on MissingSyncAcknowledgement {
+          if (!recoverableTransientUpload) rethrow;
+          final reply = await (readCloud?.call(row.id) ?? readManagedDocument(school, row.id));
+          if (reply['success'] != true || reply['schoolId'] != school ||
+              reply['pointRead'] != true || reply['syncProtocol'] != 2 ||
+              reply['partial'] == true || reply['partialRecords'] == true) continue;
+          final records = reply['records'];
+          if (records is! Map) continue;
+          final cloud = records[row.id];
+          final base = value['baseCloudRevision']?.toString() ?? '';
+          final safeToReopen = records.isEmpty && base.isEmpty ||
+              cloud is Map &&
+              cloud['schoolId'] == school &&
+              cloud['_syncDeleted'] != true &&
+              cloud['documentRevision'] == base;
+          if (!safeToReopen) continue;
+          final reopened = await _documentWrite<bool>(() async {
+            if (db.activeProfileId != origin) return false;
+            final current = (await row.reference.get()).data();
+            if (current == null || syncPayloadHash(current) != syncPayloadHash(value)) return false;
+            return db.resumeDocumentOutboxAfterReconnect(
+              row.reference,
+              current,
+              schoolId: school,
+              retryAtMillis: DateTime.now().millisecondsSinceEpoch,
+              reviewedServerRetry: current['failureCategory'] == 'server',
+              trackAutoReopen: true,
+            );
+          });
+          if (reopened) repaired++;
+        }
       }catch(_){/* No proof of identical durable content: retain the conflict. */}
     }
     return repaired;
@@ -1593,7 +1650,8 @@ class WindowsBackendBridge {
         } catch (error, stack) {
           final decision = windowsSyncRecovery(error);
           final attempts = (record['retryCount'] as num? ?? 0).toInt() + 1;
-          final retryAt = decision.retry
+          final automaticRetry = decision.retry && attempts < automaticRecordRetryLimit;
+          final retryAt = automaticRetry
               ? DateTime.now().add(decision.delay(attempts))
               : null;
           report(
@@ -1601,7 +1659,7 @@ class WindowsBackendBridge {
                 ? 'conflict'
                 : decision.kind == SyncFailureKind.authorization
                 ? 'unauthorized'
-                : decision.retry
+                : automaticRetry
                 ? 'retry'
                 : 'needsAttention',
             category: decision.kind.name,
@@ -1615,7 +1673,7 @@ class WindowsBackendBridge {
                   current['localPath'] == record['localPath']) {
                 final conflict = decision.kind == SyncFailureKind.conflict;
                 await queued.reference.set({
-                  'syncState': conflict ? 'conflict' : decision.retry ? 'retry' : 'needsAttention',
+                  'syncState': conflict ? 'conflict' : automaticRetry ? 'retry' : 'needsAttention',
                   'failureCategory':decision.kind.name,
                   ...documentFailureDiagnostic(error, failureStage),
                   if(retryAt!=null)'retryAtMillis':retryAt.millisecondsSinceEpoch,

@@ -133,4 +133,48 @@ void main() {
     expect(parseSchoolAttendanceRadius(200), 200);
   });
 
+  testWidgets('map picker previews attendance radius circle and 1-click PC location', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    SchoolMapPin? saved;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () async {
+              saved = await selectWindowsSchoolMapPin(
+                context,
+                schoolName: 'Call Login School',
+                radiusMeters: 120,
+                detectCurrentLocation: () async => const SchoolMapPin(25.1234567, 91.7654321),
+              );
+            },
+            child: const Text('Open Map Picker'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Open Map Picker'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Attendance circle (120 m)'), findsOneWidget);
+    final circleLayer = tester.widget<CircleLayer>(find.byType(CircleLayer));
+    expect(circleLayer.circles.length, 2);
+    expect(circleLayer.circles.any((c) => c.radius == 120.0), isTrue);
+
+    final detectBtn = find.byKey(const ValueKey('win-map-detect-pc-location'));
+    expect(detectBtn, findsOneWidget);
+    await tester.tap(detectBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Selected: 25.1234567, 91.7654321'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('win002-save-location')));
+    await tester.pump();
+    expect(saved!.latitude, 25.1234567);
+    expect(saved!.longitude, 91.7654321);
+  });
+
 }
