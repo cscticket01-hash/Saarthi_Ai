@@ -304,6 +304,93 @@ class _QrScannerState extends State<_QrScanner> {
   );
 }
 
+const int _mobileAppBuild = int.fromEnvironment('APP_BUILD', defaultValue: 0);
+
+Future<void> _installMobileAndroidUpdate(
+  BuildContext context, {
+  Map<String, dynamic>? update,
+  void Function(bool busy)? onBusy,
+}) async {
+  onBusy?.call(true);
+  try {
+    final r = update == null
+        ? await SchoolSession.instance.platformCall('updates/latest', {
+            'platform': 'android',
+          })
+        : <String, dynamic>{'update': update};
+    final u = r['update'];
+    if (u is! Map) throw StateError('No update is published yet.');
+    final available = (u['versionCode'] as num?)?.toInt() ?? 0;
+    if (available <= _mobileAppBuild) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              "You’re up to date. Current: ${SchoolSession.version}; latest: ${u['versionName']}",
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    final uri = Uri.parse(u['apkUrl'].toString());
+    if (uri.scheme != 'https' ||
+        uri.host != 'github.com' ||
+        !uri.path.startsWith('/cscticket01-hash/Saarthi_Ai/releases/download/')) {
+      throw StateError('Invalid update download address.');
+    }
+    if (!context.mounted) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Update ${u['versionName']}'),
+        content: SingleChildScrollView(
+          child: Text(
+            'Current: ${SchoolSession.version}\nLatest: ${u['versionName']}\n\nWhat’s New\n${u['whatsNew'] is List ? (u['whatsNew'] as List).join('\n') : u['releaseNotes'] ?? 'See the published release notes.'}',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Later'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Download'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    final dir = await getTemporaryDirectory();
+    androidUpdateTransfer.value = null;
+    final file = await downloadAndroidUpdate(
+      Map<String, dynamic>.from(u),
+      File('${dir.path}/vidya-saarthi-update.apk'),
+      onProgress: (bytes, total) {
+        androidUpdateTransfer.value = AndroidUpdateTransfer(bytes, total);
+      },
+    );
+    final completed = androidUpdateTransfer.value;
+    if (completed != null) {
+      androidUpdateTransfer.value = AndroidUpdateTransfer(
+        completed.received,
+        completed.total,
+        verified: true,
+      );
+    }
+    await OpenFilex.open(file.path);
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(androidUpdateErrorMessage(e))));
+    }
+  } finally {
+    onBusy?.call(false);
+  }
+}
+
 class _SchoolLogin extends StatefulWidget {
   const _SchoolLogin();
   @override
@@ -320,6 +407,49 @@ class _SchoolLoginState extends State<_SchoolLogin> {
   bool _schoolCode = false;
   bool _busy = false;
   String? _error;
+  Map<String, dynamic>? _availableUpdate;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_checkPreLoginUpdate());
+  }
+
+  Future<void> _checkPreLoginUpdate() async {
+    try {
+      final res = await SchoolSession.instance.platformCall('updates/latest', {
+        'platform': 'android',
+      });
+      final u = res['update'];
+      if (u is! Map) return;
+      final update = Map<String, dynamic>.from(u);
+      validateAndroidUpdate(update);
+      final available = (update['versionCode'] as num?)?.toInt() ?? 0;
+      if (mounted && available > _mobileAppBuild) {
+        setState(() => _availableUpdate = update);
+      }
+    } catch (_) {}
+  }
+
+  void _openPreLoginUpdateScreen() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MobileAppUpdateScreen(
+          version: SchoolSession.version,
+          buildNumber: _mobileAppBuild,
+          checkUpdate: () => SchoolSession.instance.platformCall(
+            'updates/latest',
+            {'platform': 'android'},
+          ),
+          installUpdate: (update) => _installMobileAndroidUpdate(
+            context,
+            update: update,
+          ),
+        ),
+      ),
+    );
+  }
   @override
   void dispose() {
     _roll.dispose();
@@ -660,7 +790,25 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     ),
                   ],
                 ],
-                const SizedBox(height: 28),
+                const SizedBox(height: 16),
+                if (_availableUpdate != null) ...[
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('mobile-prelogin-update-banner'),
+                    onPressed: _busy ? null : _openPreLoginUpdateScreen,
+                    icon: const Icon(Icons.system_update_alt),
+                    label: Text(
+                      'New update available (${_availableUpdate!['versionName']}) — Tap to update',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                TextButton.icon(
+                  key: const ValueKey('mobile-prelogin-update'),
+                  onPressed: _busy ? null : _openPreLoginUpdateScreen,
+                  icon: const Icon(Icons.system_update, size: 18),
+                  label: Text('Check for App Update (${SchoolSession.version})'),
+                ),
+                const SizedBox(height: 16),
                 const Text(
                   'School records are kept separate. The QR connects only to the issuing school.',
                   textAlign: TextAlign.center,
@@ -1181,87 +1329,18 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
 
   Future<void> _update({Map<String, dynamic>? update}) async {
     if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final r = update == null
-          ? await _s.platformCall('updates/latest', {'platform': 'android'})
-          : <String, dynamic>{'update': update};
-      final u = r['update'];
-      if (u is! Map) throw StateError('No update is published yet.');
-      final installed =
-          int.tryParse(
-            const String.fromEnvironment('APP_BUILD', defaultValue: '0'),
-          ) ??
-          0;
-      final available = (u['versionCode'] as num?)?.toInt() ?? 0;
-      if (available <= installed) {
-        if (mounted)
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                "You’re up to date. Current: ${SchoolSession.version}; latest: ${u['versionName']}",
-              ),
-            ),
-          );
-        return;
-      }
-      final uri = Uri.parse(u['apkUrl'].toString());
-      if (uri.scheme != 'https' ||
-          uri.host != 'github.com' ||
-          !uri.path.startsWith(
-            '/cscticket01-hash/Saarthi_Ai/releases/download/',
-          ))
-        throw StateError('Invalid update download address.');
-      if (!mounted) return;
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('Update ${u['versionName']}'),
-          content: SingleChildScrollView(
-            child: Text(
-              'Current: ${SchoolSession.version}\nLatest: ${u['versionName']}\n\nWhat’s New\n${u['whatsNew'] is List ? (u['whatsNew'] as List).join('\n') : u['releaseNotes'] ?? 'See the published release notes.'}',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Later'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Download'),
-            ),
-          ],
-        ),
-      );
-      if (yes != true) return;
-      setState(() => _busy = true);
-      final dir = await getTemporaryDirectory();
-      androidUpdateTransfer.value = null;
-      final file = await downloadAndroidUpdate(
-        Map<String, dynamic>.from(u),
-        File('${dir.path}/vidya-saarthi-update.apk'),
-        onProgress: (bytes, total) {
-          androidUpdateTransfer.value = AndroidUpdateTransfer(bytes, total);
-        },
-      );
-      final completed = androidUpdateTransfer.value;
-      if (completed != null) {
-        androidUpdateTransfer.value = AndroidUpdateTransfer(
-          completed.received, completed.total, verified: true);
-      }
-      await OpenFilex.open(file.path);
-    } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(androidUpdateErrorMessage(e))));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    await _installMobileAndroidUpdate(
+      context,
+      update: update,
+      onBusy: (busy) {
+        if (mounted) {
+          setState(() {
+            _busy = busy;
+            if (busy) _error = null;
+          });
+        }
+      },
+    );
   }
 
   Widget _home() => Column(

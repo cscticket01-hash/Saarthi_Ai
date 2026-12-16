@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:saarthi_ai/main_android.dart';
+import 'package:saarthi_ai/mobile/school_session.dart';
 import 'package:saarthi_ai/platform/platform_config.dart';
 import 'package:saarthi_ai/windows_backend_bridge.dart';
 import 'package:saarthi_ai/windows_connect/central_school_cloud.dart';
@@ -191,5 +193,26 @@ void main() {
     expect(find.byTooltip('Zoom in'), findsOneWidget);
     expect(find.byTooltip('Zoom out'), findsOneWidget);
     expect(find.textContaining('Selection area: 1 km'), findsOneWidget);
+  });
+
+  testWidgets('mobile login screen shows Check for App Update before login and opens App Update', (
+    tester,
+  ) async {
+    await SchoolSession.instance.clear();
+    await tester.pumpWidget(const SaarthiMobileApp());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    final updateBtn = find.byKey(const ValueKey('mobile-prelogin-update'));
+    expect(updateBtn, findsOneWidget);
+    expect(find.text('Scan your school ID'), findsOneWidget);
+
+    await tester.ensureVisible(updateBtn);
+    await tester.tap(updateBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('App Update'), findsOneWidget);
+    expect(find.text('Check for Updates'), findsOneWidget);
   });
 }
