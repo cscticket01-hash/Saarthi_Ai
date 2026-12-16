@@ -345,4 +345,68 @@ void main() {
     expect(find.text('Auto Connect with Google'), findsNothing);
     expect(find.text('Manual URL (Optional)'), findsOneWidget);
   });
+
+  test('switching to another Gmail clears previous unfinished checkpoint cleanly', () async {
+    final checkpoint = _MemoryCheckpoint()
+      ..state = {
+        'scopeKey': schoolId,
+        'accountSub': 'old-sub-1',
+        'email': 'oldschool@gmail.com',
+        'scriptId': 'old-script-id',
+      };
+    final client = MockClient((req) async {
+      if (req.method == 'POST' && req.url.path == '/v1/projects') {
+        return http.Response(jsonEncode({'scriptId': 'new-script-999'}), 200);
+      }
+      if (req.method == 'PUT' && req.url.path == '/v1/projects/new-script-999/content') {
+        return http.Response(jsonEncode({'files': []}), 200);
+      }
+      if (req.method == 'GET' && req.url.path == '/v1/projects/new-script-999/deployments') {
+        return http.Response(jsonEncode({'deployments': []}), 200);
+      }
+      if (req.method == 'POST' && req.url.path == '/v1/projects/new-script-999/versions') {
+        return http.Response(jsonEncode({'versionNumber': 1}), 200);
+      }
+      if (req.method == 'POST' && req.url.path == '/v1/projects/new-script-999/deployments') {
+        return http.Response(
+          jsonEncode({
+            'deploymentId': 'dep-new',
+            'entryPoints': [
+              {
+                'entryPointType': 'WEB_APP',
+                'webApp': {
+                  'url': 'https://script.google.com/macros/s/AKfycbNewGmail999/exec',
+                  'entryPointConfig': {
+                    'executeAs': 'USER_DEPLOYING',
+                    'access': 'ANYONE_ANONYMOUS',
+                  },
+                },
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      return http.Response('Unexpected ${req.method} ${req.url}', 500);
+    });
+
+    final bundle = await ManagedDriveAutoConnector.loadManagedBundle();
+    final connector = ManagedDriveAutoConnector(
+      api: GoogleSetupApi('token-new', client: client),
+      account: const GoogleSetupAccount('new-sub-2', 'anygmail@gmail.com', 'token-new'),
+      checkpoint: checkpoint,
+      progress: (_) {},
+      bundle: bundle,
+    );
+
+    final res = await connector.provision(
+      scopeKey: schoolId,
+      managedSchoolId: schoolId,
+    );
+    expect(res.email, 'anygmail@gmail.com');
+    expect(res.scriptId, 'new-script-999');
+    expect(res.scriptUrl, 'https://script.google.com/macros/s/AKfycbNewGmail999/exec');
+    expect(checkpoint.state['accountSub'], 'new-sub-2');
+    expect(checkpoint.state['email'], 'anygmail@gmail.com');
+  });
 }

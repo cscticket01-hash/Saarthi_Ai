@@ -19839,6 +19839,12 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
             onPressed: () => _run(),
             child: const Text('Retry'),
           ),
+        if (!_busy)
+          TextButton(
+            key: const ValueKey('win-auto-connect-reset'),
+            onPressed: () => _run(reset: true),
+            child: const Text('Switch Gmail / Reset'),
+          ),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Close'),

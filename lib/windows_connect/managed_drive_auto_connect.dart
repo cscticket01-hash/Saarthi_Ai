@@ -253,9 +253,10 @@ class ManagedDriveAutoConnector {
     if (data.isNotEmpty &&
         data['accountSub'] != null &&
         data['accountSub'] != account.subject) {
-      throw StateError(
-        'Setup was started with ${data['email'] ?? 'another Google account'}. Sign in with that same account or choose Reset.',
-      );
+      // Allow switching to any Gmail account automatically when an incomplete
+      // setup exists for a previous account instead of blocking the user.
+      progress('Naya Gmail (${account.email}) select hua — naya Drive setup shuru ho raha hai…');
+      data = <String, dynamic>{};
     }
     if (data.isEmpty) {
       data = {

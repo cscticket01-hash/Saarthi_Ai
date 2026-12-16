@@ -121,10 +121,24 @@ class GoogleAuthorization {
           pending.complete(request.uri.queryParameters['code']!);
           request.response.headers.contentType = ContentType.html;
           request.response.write(
-            '<!doctype html><html><body style="font-family:Segoe UI,sans-serif;background:#0b141a;color:#00d9a5;padding:32px">'
+            '<!doctype html><html><head><title>Vidya Saarthi Sign-In Complete</title></head>'
+            '<body style="font-family:Segoe UI,sans-serif;background:#0b141a;color:#00d9a5;padding:32px">'
             '<h3>Google sign-in complete!</h3><p style="color:#fff">Returning to Vidya Saarthi automatically...</p>'
             '<script>setTimeout(function(){window.close();},400);</script></body></html>',
           );
+          if (Platform.isWindows) {
+            unawaited(Future<void>.delayed(const Duration(milliseconds: 600), () async {
+              try {
+                await Process.run('powershell.exe', const [
+                  '-NoProfile',
+                  '-ExecutionPolicy',
+                  'Bypass',
+                  '-Command',
+                  r"Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*Vidya Saarthi Sign-In Complete*' } | ForEach-Object { $_.CloseMainWindow() | Out-Null }",
+                ]);
+              } catch (_) {}
+            }));
+          }
         }
       }
       await request.response.close();
