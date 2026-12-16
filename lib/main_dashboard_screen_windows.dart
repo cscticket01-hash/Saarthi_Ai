@@ -18816,13 +18816,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
   bool _saving = false;
   bool _managedConnection=false;
   bool _editingDrive=false;
-  bool _autoConnecting = false;
-  String? _autoStatus;
-  String? _autoActionMessage;
-  Uri? _autoActionUri;
   Uri? _autoEditUri;
-  GoogleAuthorization? _activeGoogleAuth;
-  GoogleSetupApi? _activeSetupApi;
 
   bool get _linked =>
       !_editingDrive && (_linkedScript?.trim().isNotEmpty ?? false);
@@ -18835,8 +18829,6 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
 
   @override
   void dispose() {
-    _activeGoogleAuth?.close();
-    _activeSetupApi?.close();
     _gmail.dispose();
     _script.dispose();
     super.dispose();
@@ -18901,201 +18893,45 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
     }
   }
 
-  void _cancelAutoConnect() {
-    _activeGoogleAuth?.cancel();
-    _activeSetupApi?.close();
-    if (mounted) {
-      setState(() {
-        _autoConnecting = false;
-        _autoStatus = 'Auto connect cancelled.';
-      });
-    }
-  }
-
-  Future<void> _autoConnectDrive({bool reset = false}) async {
-    if (_autoConnecting || _saving) return;
+  Future<void> _openAutoConnectPopup({bool reset = false}) async {
+    if (_saving) return;
     final origin = FirebaseFirestore.instance.activeProfileId;
-    try {
-      final managed = await CentralSchoolCloud.saved();
-      final isManaged = managed['managed'] == true;
-      final schoolId = managed['schoolId']?.toString() ?? '';
-      final scopeKey = isManaged ? schoolId : 'legacy_$origin';
-
-      if (reset) {
-        await ScopedSetupCheckpoint(scopeKey).write({});
-        if (!mounted) return;
-        setState(() {
-          _autoStatus = 'Auto setup reset. Ab Auto Connect dubara start kar sakte hain.';
-          _autoActionMessage = null;
-          _autoActionUri = null;
-          _autoEditUri = null;
-        });
-        return;
-      }
-
-      if (!GoogleAuthorization.configured) {
-        setState(() {
-          _autoStatus = GoogleAuthorization.configurationIssue;
-        });
-        return;
-      }
-
-      if (isManaged && !RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(schoolId)) {
-        throw StateError('Valid managed School ID nahi mila.');
-      }
-
-      setState(() {
-        _autoConnecting = true;
-        _autoStatus = 'Step 1/3: Browser me school ke Gmail se sign-in karein…';
-        _autoActionMessage = null;
-        _autoActionUri = null;
-      });
-
-      final auth = GoogleAuthorization();
-      _activeGoogleAuth = auth;
-      final account = await auth.authorize(script: false, appsScriptOnly: true);
-      if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) return;
-
-      setState(() {
-        _gmail.text = account.email;
-        _autoStatus = 'Step 2/3: Google Drive backend script setup ho raha hai…';
-      });
-
-      final bundle = isManaged
-          ? await ManagedDriveAutoConnector.loadManagedBundle()
-          : await loadSetupBundle();
-      if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) return;
-
-      final api = GoogleSetupApi(account.accessToken);
-      _activeSetupApi = api;
-      final connector = ManagedDriveAutoConnector(
-        api: api,
-        account: account,
-        checkpoint: ScopedSetupCheckpoint(scopeKey),
-        bundle: bundle,
-        progress: (msg) {
-          if (mounted) setState(() => _autoStatus = msg);
-        },
-      );
-
-      final res = await connector.provision(
-        scopeKey: scopeKey,
-        managedSchoolId: isManaged ? schoolId : null,
-      );
-      if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) return;
-
-      setState(() {
-        _gmail.text = res.email;
-        _script.text = res.scriptUrl;
-        _autoEditUri = res.editUri;
-        _autoConnecting = false;
-        _autoStatus = 'Step 3/3: Script URL ban gaya! Connection verify ho rahi hai…';
-      });
-
-      final adminApprovalToken = await requestWindowsAdminApproval(
-        context,
-        scope: 'drive-connection',
-        target: res.scriptUrl,
-      );
-      if (adminApprovalToken == null ||
-          !mounted ||
-          FirebaseFirestore.instance.activeProfileId != origin) {
-        return;
-      }
-
-      setState(() => _saving = true);
-      try {
-        if (isManaged) {
-          final result = await ManagedSchoolSession.call('managed/storage/connect', {
-            'scriptUrl': res.scriptUrl,
-            'adminApprovalToken': adminApprovalToken,
-            if (_editingDrive) 'replace': true,
-            if (_editingDrive) 'expectedScriptUrl': _linkedScript,
+    final connected = await showDialog<Map<String, String>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _AutoConnectDriveDialog(
+        originProfile: origin,
+        editingDrive: _editingDrive,
+        expectedScriptUrl: _linkedScript,
+        resetFirst: reset,
+        onScriptReady: (email, url, editUri) {
+          if (!mounted) return;
+          setState(() {
+            _gmail.text = email;
+            _script.text = url;
+            _autoEditUri = editUri;
           });
-          if (result['googleEmail'] is String) {
-            await CentralSchoolCloud.updateSession(
-              managed['schoolId'],
-              {'googleEmail': result['googleEmail']},
-              expectedUid: managed['uid'],
-            );
-          }
-          await CentralSchoolCloud.updateSession(
-            managed['schoolId'],
-            {'scriptUrl': res.scriptUrl},
-            expectedUid: managed['uid'],
-          );
-          await WindowsSyncEngine.instance.activateCurrentConnections(
-            allowPairing: false,
-          );
-        } else {
-          final healthy = await WindowsBackendBridge.testRemote(
-            Uri.parse(res.scriptUrl),
-          );
-          if (!healthy) {
-            throw StateError('Script needs one-time Run & Authorize in Google Apps Script.');
-          }
-          await WindowsAdminSecurity.consumeApproval(
-            token: adminApprovalToken,
-            scope: 'drive-connection',
-            target: res.scriptUrl,
-          );
-          await WindowsSyncEngine.instance.changeGoogleConnection(
-            email: res.email,
-            scriptUrl: res.scriptUrl,
-          );
-        }
-        if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) return;
-        setState(() {
-          _linkedGmail = res.email;
-          _linkedScript = res.scriptUrl;
-          _editingDrive = false;
-          _saving = false;
-          _autoStatus = null;
-          _autoActionMessage = null;
-          _autoActionUri = null;
-        });
-        unawaited(_verifyDrive(res.scriptUrl));
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
-            content: const Text('Google Drive successfully auto-connect ho gayi!'),
-          ),
-        );
-      } catch (_) {
-        if (!mounted) return;
-        setState(() {
-          _saving = false;
-          _autoStatus = 'Script ready hai! Bas 1 baar Google authorization chahiye.';
-          _autoActionUri = res.editUri;
-          _autoActionMessage = isManaged
-              ? 'Final Step: "1. Open Script & Click Run" dabayein → Google Apps Script me upar "Run" (Run_Vidya_Saarthi_Setup) dabakar "Allow" karein → wapas aakar "2. Verify & Connect Now" dabayein.'
-              : 'Final Step: Script kholkar "Run" -> Authorize karein (VS_setupSchool/VS_prepareSchoolStorage ke saath), phir wapas aakar "2. Verify & Connect Now" dabayein.';
-        });
-        unawaited(openGooglePage(res.editUri));
-      }
-    } on SetupActionRequired catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _autoConnecting = false;
-        _saving = false;
-        _autoActionMessage = e.message;
-        _autoActionUri = e.url;
-        _autoStatus = 'Google setting step complete karke Continue dabayein.';
-      });
-      unawaited(openGooglePage(e.url));
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _autoConnecting = false;
-        _saving = false;
-        _autoStatus = e.toString().replaceFirst('Bad state: ', '');
-      });
-    } finally {
-      _activeGoogleAuth?.close();
-      _activeGoogleAuth = null;
-      _activeSetupApi?.close();
-      _activeSetupApi = null;
+        },
+      ),
+    );
+    if (!mounted ||
+        FirebaseFirestore.instance.activeProfileId != origin ||
+        connected == null) {
+      return;
     }
+    setState(() {
+      _linkedGmail = connected['email'] ?? _gmail.text.trim();
+      _linkedScript = connected['scriptUrl'] ?? _script.text.trim();
+      _editingDrive = false;
+      _autoEditUri = null;
+    });
+    unawaited(_verifyDrive(_linkedScript!));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
+        content: const Text('Google Drive successfully connect ho gayi!'),
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -19121,6 +18957,22 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
         ),
       );
       return;
+    }
+
+    if (managedSession['managed'] == true) {
+      final probe = await ManagedDriveAutoConnector.probeWebAppReady(url);
+      if (!mounted) return;
+      if (probe == ScriptWebAppProbeState.needsAuthorization) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: WindowsAppearance.background(Colors.orange.shade800),
+            content: const Text(
+              'Script abhi Google par authorized nahi hai: Apps Script editor me "Run" (Run_Vidya_Saarthi_Setup) aur Web App "Anyone" deploy karke dubara verify karein.',
+            ),
+          ),
+        );
+        return;
+      }
     }
 
     final adminApprovalToken=await requestWindowsAdminApproval(context,
@@ -19420,113 +19272,22 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                       children: [
                                         ElevatedButton.icon(
                                           key: const ValueKey('win-auto-connect-drive'),
-                                          onPressed: (_autoConnecting || _saving)
+                                          onPressed: _saving
                                               ? null
-                                              : () => _autoConnectDrive(),
+                                              : () => _openAutoConnectPopup(),
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: WindowsAppearance.primary,
                                           ),
-                                          icon: _autoConnecting
-                                              ? SizedBox(
-                                                  width: 16,
-                                                  height: 16,
-                                                  child: CircularProgressIndicator(
-                                                    strokeWidth: 2,
-                                                    color: WindowsAppearance.foreground(Colors.white),
-                                                  ),
-                                                )
-                                              : const Icon(Icons.auto_fix_high_rounded),
-                                          label: Text(
-                                            _autoConnecting
-                                                ? 'Connecting Google Drive...'
-                                                : 'Auto Connect with Google',
-                                          ),
+                                          icon: const Icon(Icons.auto_fix_high_rounded),
+                                          label: const Text('Auto Connect with Google'),
                                         ),
-                                        if (_autoConnecting)
+                                        if (_autoEditUri != null)
                                           TextButton(
-                                            onPressed: _cancelAutoConnect,
-                                            child: const Text('Cancel'),
-                                          ),
-                                        if (!_autoConnecting &&
-                                            (_autoActionMessage != null ||
-                                                _autoEditUri != null))
-                                          TextButton(
-                                            onPressed: () => _autoConnectDrive(reset: true),
+                                            onPressed: () => _openAutoConnectPopup(reset: true),
                                             child: const Text('Reset Setup'),
                                           ),
                                       ],
                                     ),
-                                    if (_autoStatus != null) ...[
-                                      const SizedBox(height: 10),
-                                      Text(
-                                        _autoStatus!,
-                                        style: TextStyle(
-                                          fontFamily: 'Segoe UI',
-                                          color: WindowsAppearance.foreground(Color(0xFF00D9A5)),
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                    if (_autoActionMessage != null) ...[
-                                      const SizedBox(height: 10),
-                                      Container(
-                                        width: double.infinity,
-                                        padding: const EdgeInsets.all(10),
-                                        decoration: BoxDecoration(
-                                          color: WindowsAppearance.background(const Color(0xFF172229)),
-                                          borderRadius: BorderRadius.circular(10),
-                                          border: Border.all(
-                                            color: WindowsAppearance.outline(Colors.orangeAccent).withOpacity(0.5),
-                                          ),
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              _autoActionMessage!,
-                                              style: TextStyle(
-                                                fontFamily: 'Segoe UI',
-                                                color: WindowsAppearance.foreground(Colors.orangeAccent),
-                                                fontSize: 12,
-                                                height: 1.35,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 8),
-                                            Wrap(
-                                              spacing: 8,
-                                              runSpacing: 8,
-                                              children: [
-                                                if (_autoActionUri != null)
-                                                  OutlinedButton.icon(
-                                                    onPressed: () => openGooglePage(_autoActionUri!),
-                                                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                                                    label: Text(
-                                                      _autoEditUri == _autoActionUri
-                                                          ? '1. Open Script & Click Run'
-                                                          : 'Open Google Setting',
-                                                    ),
-                                                  ),
-                                                if (_autoEditUri != null &&
-                                                    _script.text.trim().isNotEmpty)
-                                                  ElevatedButton.icon(
-                                                    onPressed: _saving ? null : _save,
-                                                    icon: const Icon(Icons.verified_rounded, size: 16),
-                                                    label: const Text('2. Verify & Connect Now'),
-                                                  )
-                                                else
-                                                  OutlinedButton.icon(
-                                                    onPressed: _autoConnecting
-                                                        ? null
-                                                        : () => _autoConnectDrive(),
-                                                    icon: const Icon(Icons.refresh_rounded, size: 16),
-                                                    label: const Text('Continue Auto Connect'),
-                                                  ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
                                   ],
                                 ),
                               ),
@@ -19621,6 +19382,414 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
 }
 
 
+
+class _AutoConnectDriveDialog extends StatefulWidget {
+  const _AutoConnectDriveDialog({
+    required this.originProfile,
+    required this.editingDrive,
+    this.expectedScriptUrl,
+    this.resetFirst = false,
+    this.onScriptReady,
+  });
+
+  final String originProfile;
+  final bool editingDrive;
+  final String? expectedScriptUrl;
+  final bool resetFirst;
+  final void Function(String email, String scriptUrl, Uri editUri)?
+      onScriptReady;
+
+  @override
+  State<_AutoConnectDriveDialog> createState() =>
+      _AutoConnectDriveDialogState();
+}
+
+class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
+  bool _busy = true;
+  bool _waitingAuth = false;
+  int _step = 1;
+  String _status = 'Google sign-in start ho raha hai…';
+  String? _error;
+  Uri? _actionUri;
+  ManagedDriveProvisionResult? _result;
+  GoogleAuthorization? _auth;
+  GoogleSetupApi? _api;
+  Timer? _pollTimer;
+  bool _pollingInFlight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_run(reset: widget.resetFirst));
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _auth?.cancel();
+    _api?.close();
+    super.dispose();
+  }
+
+  Future<void> _run({bool reset = false}) async {
+    _pollTimer?.cancel();
+    setState(() {
+      _busy = true;
+      _waitingAuth = false;
+      _error = null;
+      _actionUri = null;
+      _step = 1;
+      _status = 'Step 1/3: Browser me school ke Gmail se sign-in karein…';
+    });
+    try {
+      final managed = await CentralSchoolCloud.saved();
+      final isManaged = managed['managed'] == true;
+      final schoolId = managed['schoolId']?.toString() ?? '';
+      final scopeKey = isManaged ? schoolId : 'legacy_${widget.originProfile}';
+
+      if (reset) {
+        await ScopedSetupCheckpoint(scopeKey).write({});
+      }
+
+      if (!GoogleAuthorization.configured) {
+        throw StateError(GoogleAuthorization.configurationIssue);
+      }
+      if (isManaged && !RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(schoolId)) {
+        throw StateError('Valid managed School ID nahi mila.');
+      }
+
+      final auth = GoogleAuthorization();
+      _auth = auth;
+      final account = await auth.authorize(script: false, appsScriptOnly: true);
+      if (!mounted) return;
+
+      setState(() {
+        _step = 2;
+        _status = 'Step 2/3: ${account.email} me Google Drive script deploy ho raha hai…';
+      });
+
+      final bundle = isManaged
+          ? await ManagedDriveAutoConnector.loadManagedBundle()
+          : await loadSetupBundle();
+      if (!mounted) return;
+
+      final api = GoogleSetupApi(account.accessToken);
+      _api = api;
+      final connector = ManagedDriveAutoConnector(
+        api: api,
+        account: account,
+        checkpoint: ScopedSetupCheckpoint(scopeKey),
+        bundle: bundle,
+        progress: (msg) {
+          if (mounted) setState(() => _status = msg);
+        },
+      );
+
+      final res = await connector.provision(
+        scopeKey: scopeKey,
+        managedSchoolId: isManaged ? schoolId : null,
+      );
+      if (!mounted) return;
+      _result = res;
+      widget.onScriptReady?.call(res.email, res.scriptUrl, res.accountEditUri());
+
+      setState(() {
+        _step = 3;
+        _status = 'Step 3/3: Web App readiness verify ho rahi hai…';
+      });
+
+      final probe = await ManagedDriveAutoConnector.probeWebAppReady(
+        res.scriptUrl,
+      );
+      if (!mounted) return;
+
+      if (probe == ScriptWebAppProbeState.ready) {
+        await _finalizeConnect(res, managed, isManaged);
+        return;
+      }
+
+      // Google Web App still needs one-time Run & Authorize in the school Gmail.
+      final authUri = res.accountEditUri();
+      setState(() {
+        _busy = false;
+        _waitingAuth = true;
+        _actionUri = authUri;
+        _status =
+            'Khuli Google tab (${res.email}) me "Run" (Run_Vidya_Saarthi_Setup) dabakar Allow karein—jaise hi ready hoga app khud connect kar degi!';
+      });
+      unawaited(openGooglePage(authUri));
+      _startAutoPoll(res, managed, isManaged);
+    } on SetupActionRequired catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _waitingAuth = false;
+        _error = e.message;
+        _actionUri = e.url;
+        _status = 'Setting ON karne ke baad Retry dabayein.';
+      });
+      unawaited(openGooglePage(e.url));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _waitingAuth = false;
+        _error = e.toString().replaceFirst('Bad state: ', '');
+        _status = 'Setup ruk gaya.';
+      });
+    } finally {
+      _auth?.close();
+      _auth = null;
+      _api?.close();
+      _api = null;
+    }
+  }
+
+  void _startAutoPoll(
+    ManagedDriveProvisionResult res,
+    Map<String, dynamic> managed,
+    bool isManaged,
+  ) {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      if (!mounted || _pollingInFlight || !_waitingAuth) return;
+      _pollingInFlight = true;
+      try {
+        final probe = await ManagedDriveAutoConnector.probeWebAppReady(
+          res.scriptUrl,
+        );
+        if (!mounted || !_waitingAuth) return;
+        if (probe == ScriptWebAppProbeState.ready) {
+          _pollTimer?.cancel();
+          setState(() {
+            _waitingAuth = false;
+            _busy = true;
+            _status = 'Authorization mil gaya! Drive link complete ho rahi hai…';
+          });
+          await _finalizeConnect(res, managed, isManaged);
+        }
+      } finally {
+        _pollingInFlight = false;
+      }
+    });
+  }
+
+  Future<void> _manualVerifyNow() async {
+    final res = _result;
+    if (res == null || _busy) return;
+    _pollTimer?.cancel();
+    setState(() {
+      _busy = true;
+      _waitingAuth = false;
+      _error = null;
+      _status = 'Google script readiness check ho rahi hai…';
+    });
+    final managed = await CentralSchoolCloud.saved();
+    final isManaged = managed['managed'] == true;
+    final probe = await ManagedDriveAutoConnector.probeWebAppReady(res.scriptUrl);
+    if (!mounted) return;
+    if (probe != ScriptWebAppProbeState.ready) {
+      setState(() {
+        _busy = false;
+        _waitingAuth = true;
+        _error =
+            'Google ne abhi /exec authorize nahi kiya hai. Pehle script me "Run" -> Allow karein (ya Deploy -> Manage deployments -> Anyone check karein).';
+      });
+      _startAutoPoll(res, managed, isManaged);
+      return;
+    }
+    await _finalizeConnect(res, managed, isManaged);
+  }
+
+  Future<void> _finalizeConnect(
+    ManagedDriveProvisionResult res,
+    Map<String, dynamic> managed,
+    bool isManaged,
+  ) async {
+    try {
+      final token = await requestWindowsAdminApproval(
+        context,
+        scope: 'drive-connection',
+        target: res.scriptUrl,
+      );
+      if (token == null || !mounted) {
+        setState(() {
+          _busy = false;
+          _waitingAuth = true;
+        });
+        return;
+      }
+      var connectedEmail = res.email;
+      if (isManaged) {
+        final result = await ManagedSchoolSession.call('managed/storage/connect', {
+          'scriptUrl': res.scriptUrl,
+          'adminApprovalToken': token,
+          if (widget.editingDrive) 'replace': true,
+          if (widget.editingDrive) 'expectedScriptUrl': widget.expectedScriptUrl,
+        });
+        if (result['googleEmail'] is String &&
+            (result['googleEmail'] as String).isNotEmpty) {
+          connectedEmail = result['googleEmail'] as String;
+          await CentralSchoolCloud.updateSession(
+            managed['schoolId'],
+            {'googleEmail': connectedEmail},
+            expectedUid: managed['uid'],
+          );
+        }
+        await CentralSchoolCloud.updateSession(
+          managed['schoolId'],
+          {'scriptUrl': res.scriptUrl},
+          expectedUid: managed['uid'],
+        );
+        await WindowsSyncEngine.instance.activateCurrentConnections(
+          allowPairing: false,
+        );
+      } else {
+        final healthy = await WindowsBackendBridge.testRemote(
+          Uri.parse(res.scriptUrl),
+        );
+        if (!healthy) {
+          throw StateError('Google Apps Script health check pass nahi hua.');
+        }
+        await WindowsAdminSecurity.consumeApproval(
+          token: token,
+          scope: 'drive-connection',
+          target: res.scriptUrl,
+        );
+        await WindowsSyncEngine.instance.changeGoogleConnection(
+          email: connectedEmail,
+          scriptUrl: res.scriptUrl,
+        );
+      }
+      if (!mounted) return;
+      Navigator.pop(context, {
+        'email': connectedEmail,
+        'scriptUrl': res.scriptUrl,
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _waitingAuth = false;
+        _error = e.toString().replaceFirst('Bad state: ', '');
+      });
+    }
+  }
+
+  Widget _stepRow(int index, String label) {
+    final done = _step > index;
+    final active = _step == index;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Icon(
+            done
+                ? Icons.check_circle
+                : active
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+            size: 18,
+            color: done
+                ? const Color(0xFF00D9A5)
+                : active
+                    ? WindowsAppearance.primary
+                    : Colors.white38,
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Segoe UI',
+              color: WindowsAppearance.foreground(
+                done || active ? Colors.white : Colors.white54,
+              ),
+              fontSize: 13,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WindowsAppearance.watch(context);
+    return AlertDialog(
+      backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+      title: Text(
+        'Auto Connect Google Drive',
+        style: TextStyle(
+          fontFamily: 'Segoe UI',
+          color: WindowsAppearance.foreground(Colors.white),
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _stepRow(1, '1. School Gmail Sign-In'),
+              _stepRow(2, '2. Auto Deploy Backend Script'),
+              _stepRow(3, '3. Authorize & Link Drive'),
+              const SizedBox(height: 12),
+              if (_busy) const LinearProgressIndicator(),
+              const SizedBox(height: 8),
+              Text(
+                _status,
+                style: TextStyle(
+                  fontFamily: 'Segoe UI',
+                  color: WindowsAppearance.foreground(const Color(0xFF00D9A5)),
+                  fontSize: 12.5,
+                  height: 1.35,
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: TextStyle(
+                    fontFamily: 'Segoe UI',
+                    color: WindowsAppearance.foreground(Colors.orangeAccent),
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        if (_actionUri != null)
+          OutlinedButton.icon(
+            onPressed: () => openGooglePage(_actionUri!),
+            icon: const Icon(Icons.open_in_new_rounded, size: 16),
+            label: Text(
+              _waitingAuth ? 'Open Script (${_result?.email ?? ''})' : 'Open Setting',
+            ),
+          ),
+        if (_waitingAuth && _result != null)
+          FilledButton(
+            onPressed: _busy ? null : _manualVerifyNow,
+            child: const Text('Verify & Connect Now'),
+          )
+        else if (!_busy)
+          FilledButton(
+            onPressed: () => _run(),
+            child: const Text('Retry'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
 
 class _WindowsSectionPasswordLocksPanel extends StatefulWidget {
   const _WindowsSectionPasswordLocksPanel();

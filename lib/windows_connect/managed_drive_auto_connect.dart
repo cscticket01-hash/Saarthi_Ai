@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:http/http.dart' as http;
 import '../school_backend_transport.dart';
 import '../windows_secure_storage.dart';
 import 'google_authorization.dart';
@@ -17,6 +18,17 @@ class ManagedDriveProvisionResult {
   final String scriptUrl;
   final String email;
   final Uri editUri;
+
+  Uri accountEditUri() => Uri.https('accounts.google.com', '/AccountChooser', {
+    'Email': email,
+    'continue': editUri.toString(),
+  });
+}
+
+enum ScriptWebAppProbeState {
+  ready,
+  needsAuthorization,
+  unavailable,
 }
 
 class ManagedDriveCheckpointStore {
@@ -84,6 +96,46 @@ class ManagedDriveAutoConnector {
   static Future<Map<String, dynamic>> loadManagedBundle() async {
     final raw = await rootBundle.loadString('assets/managed_setup_bundle.json');
     return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  /// Checks locally whether Google Apps Script `/exec` is already authorized
+  /// for anonymous server calls instead of hitting Render for a doomed 502.
+  static Future<ScriptWebAppProbeState> probeWebAppReady(
+    String scriptUrl, {
+    http.Client? client,
+  }) async {
+    final uri = Uri.tryParse(scriptUrl.trim());
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host != 'script.google.com' ||
+        !uri.path.endsWith('/exec')) {
+      return ScriptWebAppProbeState.unavailable;
+    }
+    final ownClient = client == null;
+    final c = client ?? http.Client();
+    try {
+      final req = http.Request('GET', uri)..followRedirects = false;
+      final streamed = await c.send(req).timeout(const Duration(seconds: 12));
+      final status = streamed.statusCode;
+      final location = streamed.headers['location'] ?? '';
+      await streamed.stream.drain<void>();
+      if (status >= 300 && status < 400) {
+        final target = Uri.tryParse(location);
+        if (target != null && target.host == 'script.googleusercontent.com') {
+          return ScriptWebAppProbeState.ready;
+        }
+        return ScriptWebAppProbeState.needsAuthorization;
+      }
+      if (status == 200) return ScriptWebAppProbeState.ready;
+      if (status == 401 || status == 403) {
+        return ScriptWebAppProbeState.needsAuthorization;
+      }
+      return ScriptWebAppProbeState.unavailable;
+    } catch (_) {
+      return ScriptWebAppProbeState.unavailable;
+    } finally {
+      if (ownClient) c.close();
+    }
   }
 
   static List<Map<String, dynamic>> prepareManagedFiles(

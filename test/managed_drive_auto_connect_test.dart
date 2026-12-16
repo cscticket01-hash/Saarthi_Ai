@@ -144,6 +144,10 @@ void main() {
       'https://script.google.com/macros/s/AKfycbTestDeploy123456/exec',
     );
     expect(first.email, 'school@gmail.com');
+    expect(
+      first.accountEditUri().toString(),
+      contains('AccountChooser?Email=school%40gmail.com'),
+    );
     expect(createCalls, 1);
 
     // Retry with same checkpoint must not create a duplicate project.
@@ -153,6 +157,38 @@ void main() {
     );
     expect(second.scriptUrl, first.scriptUrl);
     expect(createCalls, 1);
+  });
+
+  test('probeWebAppReady distinguishes authorized vs unauthorized Google Apps Script', () async {
+    final unauthClient = MockClient.streaming((req, _) async {
+      return http.StreamedResponse(
+        const Stream.empty(),
+        302,
+        headers: {'location': 'https://accounts.google.com/ServiceLogin?continue=https://script.google.com/'},
+      );
+    });
+    expect(
+      await ManagedDriveAutoConnector.probeWebAppReady(
+        'https://script.google.com/macros/s/AKfycbTest123/exec',
+        client: unauthClient,
+      ),
+      ScriptWebAppProbeState.needsAuthorization,
+    );
+
+    final readyClient = MockClient.streaming((req, _) async {
+      return http.StreamedResponse(
+        const Stream.empty(),
+        302,
+        headers: {'location': 'https://script.googleusercontent.com/macros/echo?user_content_key=abc'},
+      );
+    });
+    expect(
+      await ManagedDriveAutoConnector.probeWebAppReady(
+        'https://script.google.com/macros/s/AKfycbTest123/exec',
+        client: readyClient,
+      ),
+      ScriptWebAppProbeState.ready,
+    );
   });
 
   test('GoogleAuthorization appsScriptOnly requests script scopes without cloud-platform', () async {
