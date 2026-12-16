@@ -789,6 +789,11 @@ class WindowsBackendBridge {
     return true;
   }
 
+  static bool _isAckUnverifiedCleanup(Map item) =>
+      item['deleted'] == true &&
+      (item['syncState'] == 'retry' || item['syncState'] == 'needsAttention') &&
+      item['failureCode'] == 'ACK_UNVERIFIED';
+
   static Future<bool> reconcileDocumentCleanup(String id, Map<String,dynamic> item,{
     required Future<Map<String,dynamic>> Function() readCloud,
     Map<String,dynamic>? keepReviewedCloud,
@@ -797,10 +802,11 @@ class WindowsBackendBridge {
     final db=FirebaseFirestore.instance,origin=db.activeProfileId,school=item['schoolId'];
     bool current()=>db.activeProfileId==origin && db.activeProfileIdentity['schoolSyncId']==school &&
         db.activeProfileIdentity['blocked']!=true && canAdmit?.call()!=false;
+    final ackUnverified=_isAckUnverifiedCleanup(item);
     if(!current() || school is! String || school.isEmpty || item['documentId']!=id ||
-        item['syncState']!='conflict'||item['deleted']!=true||
+        (item['syncState']!='conflict' && !ackUnverified)||item['deleted']!=true||
         item['studentId'] is! String || item['studentId']=='' ||
-        item['atomicBundleId']!=null||item['cloudTicketId']!=null||
+        item['atomicBundleId']!=null||(item['cloudTicketId']!=null && !ackUnverified)||
         item['documentRevision'] is! String||item['documentRevision']==''||
         (keepReviewedCloud==null && item['cleanupAttemptVersion']==2))return false;
     if(item['parentDeletionOperationId']!=null && item['ownerDeleteBaselineVerified']!=true)return false;
@@ -810,9 +816,53 @@ class WindowsBackendBridge {
         reply['pointRead']!=true || reply['syncProtocol']!=2 ||
         reply['partial']==true || reply['partialRecords']==true || reply['unchanged']==true ||
         reply['missingRecords']!=null && (reply['missingRecords'] is! List ||
-        (reply['missingRecords'] as List).isNotEmpty) || rows is! Map ||
-        rows.length!=1 || rows[id] is! Map)return false;
+        (reply['missingRecords'] as List).isNotEmpty) || rows is! Map)return false;
+    if(ackUnverified && keepReviewedCloud==null && rows.isEmpty &&
+        (item['cloudRevision']==null || item['cloudRevision']=='')) {
+      _documentRepairChecks['$origin:$id:${item['documentRevision']}']=DateTime.now();
+      var removed=false;
+      await WindowsLocalFirestoreSyncControl.runWithoutSyncTracking(() async {
+        final queue=db.collection('_windows_document_outbox').doc(id);
+        final cur=(await queue.get()).data();
+        if(cur!=null && current() && cur['documentRevision']==item['documentRevision'] &&
+            cur['deleted']==true && _isAckUnverifiedCleanup(cur)) {
+          final batch=db.batch();
+          batch.delete(queue);
+          batch.set(db.collection('_windows_sync_receipts').doc('doc_cleanup_${id}_${item['documentRevision']}'), {
+            'schoolId':school,'collection':'documents','documentId':id,'operation':'delete',
+            'outcome':'verified_cloud_absent_reconciled','verifiedAt':DateTime.now().millisecondsSinceEpoch,
+          }, const SetOptions(merge:true));
+          await batch.commit();
+          removed=true;
+        }
+      });
+      return removed;
+    }
+    if(rows.length!=1 || rows[id] is! Map)return false;
     final cloud=<String,dynamic>{'id':id,...Map<String,dynamic>.from(rows[id] as Map)};
+    if(ackUnverified && keepReviewedCloud==null && cloud['schoolId']==school &&
+        cloud['_syncDeleted']==true &&
+        (cloud['documentRevision']==null || cloud['documentRevision']=='') &&
+        (item['cloudRevision']==null || item['cloudRevision']=='')) {
+      _documentRepairChecks['$origin:$id:${item['documentRevision']}']=DateTime.now();
+      var removed=false;
+      await WindowsLocalFirestoreSyncControl.runWithoutSyncTracking(() async {
+        final queue=db.collection('_windows_document_outbox').doc(id);
+        final cur=(await queue.get()).data();
+        if(cur!=null && current() && cur['documentRevision']==item['documentRevision'] &&
+            cur['deleted']==true && _isAckUnverifiedCleanup(cur)) {
+          final batch=db.batch();
+          batch.delete(queue);
+          batch.set(db.collection('_windows_sync_receipts').doc('doc_cleanup_${id}_${item['documentRevision']}'), {
+            'schoolId':school,'collection':'documents','documentId':id,'operation':'delete',
+            'outcome':'verified_cloud_deleted_reconciled','verifiedAt':DateTime.now().millisecondsSinceEpoch,
+          }, const SetOptions(merge:true));
+          await batch.commit();
+          removed=true;
+        }
+      });
+      return removed;
+    }
     if(cloud['schoolId']!=school || cloud['id']!=id ||
         cloud['documentId']!=null && cloud['documentId']!=id ||
         cloud['_syncRevision'] is! String || cloud['_syncRevision']=='')return false;
@@ -880,8 +930,9 @@ class WindowsBackendBridge {
   }
 
   static bool cleanupDue(String profile,String id,Map row) {
-    if(row['deleted']!=true || row['syncState']!='conflict' ||
-        row['cleanupAttemptVersion']==2 || row['cloudTicketId']!=null ||
+    final ackUnverified=_isAckUnverifiedCleanup(row);
+    if(row['deleted']!=true || (row['syncState']!='conflict' && !ackUnverified) ||
+        row['cleanupAttemptVersion']==2 || (row['cloudTicketId']!=null && !ackUnverified) ||
         row['atomicBundleId']!=null)return false;
     final last=_documentRepairChecks['$profile:$id:${row['documentRevision']}'];
     return last==null || DateTime.now().difference(last)>=const Duration(minutes:5);
@@ -898,7 +949,8 @@ class WindowsBackendBridge {
     for(final row in rows.docs){
       if(checked>=3 || canAdmit?.call()==false || db.activeProfileId!=origin)break;
       final value=row.data();
-      if(value['schoolId']!=school || value['syncState']!='conflict')continue;
+      final ackUnverified=_isAckUnverifiedCleanup(value);
+      if(value['schoolId']!=school || (value['syncState']!='conflict' && !ackUnverified))continue;
       if(value['deleted']==true && !cleanupDue(origin,row.id,value))continue;
       final key='$origin:${row.id}:${value['documentRevision']}';
       final prior=_documentRepairChecks[key],now=DateTime.now();
@@ -1781,15 +1833,31 @@ class WindowsBackendBridge {
           if (old == null) return {'success': true};
           if (old['studentId'] != localAction['studentId'])
             throw StateError('Document belongs to another student.');
+          final cleanedOld = Map<String, dynamic>.from(old)
+            ..remove('cloudTicketId')
+            ..remove('cloudTicketLane')
+            ..remove('cloudContentHash')
+            ..remove('cloudAcceptedAt')
+            ..remove('cloudflarePayloadVersion')
+            ..remove('failureCode')
+            ..remove('failureCategory')
+            ..remove('lastError')
+            ..remove('retryAtMillis')
+            ..remove('retryCount')
+            ..remove('cleanupAttemptVersion')
+            ..remove('cleanupRetryRevision')
+            ..remove('reviewedRecordRevision');
           final metadata = {
-            ...old,
+            ...cleanedOld,
             'documentId': id,
             'schoolId': savedIdentity['schoolId'],
             'deleted': true,
             'baseCloudRevision':
                 old['cloudRevision'] ??
                 old['baseCloudRevision'] ??
-                old['documentRevision'] ??
+                (old['syncState'] == 'Synced' || old['syncState'] == 'verified'
+                    ? old['documentRevision']
+                    : null) ??
                 '',
             'baseCloudUploadedAt':
                 old['cloudUploadedAt'] ??

@@ -384,22 +384,62 @@ class _SchoolLoginState extends State<_SchoolLogin> {
             'accuracy': position.accuracy,
             'capturedAt': position.timestamp!.millisecondsSinceEpoch};
         }
-        final challenge = await session.emailLoginChallenge(
-          _link!, dob: dob, send: _maskedEmail != null, location: location,
-          studentClass: studentClass, roll: roll,
-        );
-        if (!mounted) return;
-        if (_maskedEmail != null) {
-          setState(() {
-            _otp.clear();
-            _otpRequestId = challenge['requestId'] as String;
-            _schoolCode = schoolCode;
-          });
-          return;
-        }
-        if (challenge['required'] == true) {
-          setState(() => _maskedEmail = challenge['maskedEmail'] as String);
-          return;
+        if (schoolCode || resend || _maskedEmail != null) {
+          final challenge = await session.emailLoginChallenge(
+            _link!,
+            dob: dob,
+            send: !schoolCode,
+            location: location,
+            studentClass: studentClass,
+            roll: roll,
+          );
+          if (!mounted) return;
+          if (challenge['requestId'] is String &&
+              (challenge['requestId'] as String).isNotEmpty) {
+            setState(() {
+              _otp.clear();
+              _otpRequestId = challenge['requestId'] as String;
+              _schoolCode = schoolCode;
+            });
+            return;
+          }
+          if (challenge['required'] == true) {
+            setState(
+              () => _maskedEmail = challenge['maskedEmail'] as String? ?? '',
+            );
+            return;
+          }
+        } else {
+          final options = await session.emailLoginChallenge(
+            _link!,
+            dob: dob,
+            send: false,
+            studentClass: studentClass,
+            roll: roll,
+          );
+          if (!mounted) return;
+          if (options['required'] == true) {
+            final masked = (options['maskedEmail'] as String? ?? '').trim();
+            if (masked.isEmpty) {
+              setState(() => _maskedEmail = '');
+              return;
+            }
+            final sent = await session.emailLoginChallenge(
+              _link!,
+              dob: dob,
+              send: true,
+              studentClass: studentClass,
+              roll: roll,
+            );
+            if (!mounted) return;
+            setState(() {
+              _maskedEmail = masked;
+              _otp.clear();
+              _otpRequestId = sent['requestId'] as String;
+              _schoolCode = false;
+            });
+            return;
+          }
         }
       }
       await session.login(
@@ -530,7 +570,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                   if (_link!.managed || _link!.role == 'student') ...[
                     TextField(
                       controller: _dob,
-                      enabled: !_busy && _maskedEmail == null,
+                      enabled: !_busy && _maskedEmail == null && _otpRequestId == null,
                       keyboardType: TextInputType.number,
                       inputFormatters: [DateOfBirthInputFormatter()],
                       decoration: const InputDecoration(
@@ -549,7 +589,9 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     const SizedBox(height: 10),
                   ],
                   if (_maskedEmail == '') ...[
-                    const Text('Ask your school to add a registered email.'),
+                    const Text(
+                      'Ask your school to add a registered email. You can use Get Code from School inside the school radius.',
+                    ),
                     const SizedBox(height: 10),
                   ],
                   if (_schoolCode && _otpRequestId != null) ...[
@@ -565,18 +607,6 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     ),
                     const SizedBox(height: 8),
                   ],
-                  if (_maskedEmail != null) ...[
-                    OutlinedButton(
-                      onPressed: _busy ? null : () => _login(schoolCode: true),
-                      child: const Text('Get Code from School'),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  if (_otpRequestId != null && !_schoolCode)
-                    TextButton(
-                      onPressed: _busy ? null : () => _login(resend: true),
-                      child: const Text('Resend email code'),
-                    ),
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -585,13 +615,50 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                         style: const TextStyle(color: Colors.redAccent),
                       ),
                     ),
-                  FilledButton(
-                    onPressed: _busy || (_maskedEmail == '' && _otpRequestId == null) ? null : () => _login(),
-                    child: Padding(
-                      padding: const EdgeInsets.all(9),
-                      child: Text(_busy ? 'Verifying school…' : _otpRequestId != null ? 'Verify code' : _maskedEmail != null ? 'Send Email OTP' : 'Continue'),
+                  if (_link!.managed && _otpRequestId == null) ...[
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _login(schoolCode: true),
+                      icon: const Icon(Icons.qr_code_2),
+                      label: const Text('Get Code from School'),
                     ),
-                  ),
+                    if (_maskedEmail != '') ...[
+                      const SizedBox(height: 10),
+                      FilledButton(
+                        onPressed: _busy ? null : () => _login(),
+                        child: Padding(
+                          padding: const EdgeInsets.all(9),
+                          child: Text(_busy ? 'Sending OTP…' : 'Send Email OTP'),
+                        ),
+                      ),
+                    ],
+                  ] else ...[
+                    if (_link!.managed) ...[
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _login(schoolCode: true),
+                        icon: const Icon(Icons.qr_code_2),
+                        label: const Text('Get Code from School'),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (_otpRequestId != null && !_schoolCode)
+                      TextButton(
+                        onPressed: _busy ? null : () => _login(resend: true),
+                        child: const Text('Resend email code'),
+                      ),
+                    FilledButton(
+                      onPressed: _busy ? null : () => _login(),
+                      child: Padding(
+                        padding: const EdgeInsets.all(9),
+                        child: Text(
+                          _busy
+                              ? 'Verifying school…'
+                              : _otpRequestId != null
+                                  ? 'Verify code'
+                                  : 'Continue',
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
                 const SizedBox(height: 28),
                 const Text(

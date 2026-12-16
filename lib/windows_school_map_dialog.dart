@@ -81,6 +81,22 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
     });
   }
 
+  void _centerAreaOnMapView() {
+    final center = _mapController.camera.center;
+    final pin = SchoolMapPin(center.latitude, center.longitude);
+    if (!pin.valid) {
+      setState(() => _error = 'Please select valid school coordinates.');
+      return;
+    }
+    setState(() {
+      _areaCenter = pin;
+      _pin = pin;
+      _pinRevision++;
+      _input.text = pin.coordinates;
+      _error = null;
+    });
+  }
+
   Future<void> _resolveCoordinates() async {
     if (_busy) return;
     setState(() {
@@ -183,6 +199,37 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
                     ],
                   ),
                   Positioned(
+                    right: 8,
+                    top: 8,
+                    child: Column(children: [
+                      Material(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                            tooltip: 'Zoom in',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.add, color: Colors.white, size: 18),
+                            onPressed: () => _mapController.move(
+                              _mapController.camera.center,
+                              (_mapController.camera.zoom + 1).clamp(3.0, 19.0),
+                            ),
+                          ),
+                          const Divider(height: 1, color: Colors.white24),
+                          IconButton(
+                            tooltip: 'Zoom out',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.remove, color: Colors.white, size: 18),
+                            onPressed: () => _mapController.move(
+                              _mapController.camera.center,
+                              (_mapController.camera.zoom - 1).clamp(3.0, 19.0),
+                            ),
+                          ),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                  Positioned(
                     right: 6,
                     bottom: 6,
                     child: Container(
@@ -199,6 +246,8 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
             Text('Selected: ${_pin?.coordinates ?? 'Map par school pin select karein'}'),
             Text('Selection area: 1 km • Attendance boundary: ${widget.radiusMeters.toStringAsFixed(0)} metres',
                 style: Theme.of(context).textTheme.bodySmall),
+            Text('Pin 1 km se door ho to map pan karke "Center 1 km here" dabayein; Save Location ke baad SAVE SCHOOL SETTINGS dabayein.',
+                style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 8),
             TextField(
               controller: _input,
@@ -210,7 +259,12 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
               ),
             ),
             const SizedBox(height: 6),
-            Wrap(spacing: 8, children: [
+            Wrap(spacing: 8, runSpacing: 6, children: [
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _centerAreaOnMapView,
+                icon: const Icon(Icons.center_focus_strong),
+                label: const Text('Center 1 km here'),
+              ),
               OutlinedButton.icon(
                 onPressed: _busy ? null : () async {
                   final clip = await Clipboard.getData(Clipboard.kTextPlain);
