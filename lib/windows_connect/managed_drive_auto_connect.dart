@@ -1,0 +1,343 @@
+import 'dart:convert';
+import 'package:flutter/services.dart' show rootBundle;
+import '../school_backend_transport.dart';
+import '../windows_secure_storage.dart';
+import 'google_authorization.dart';
+import 'school_provisioner.dart';
+
+class ManagedDriveProvisionResult {
+  const ManagedDriveProvisionResult({
+    required this.scriptId,
+    required this.scriptUrl,
+    required this.email,
+    required this.editUri,
+  });
+
+  final String scriptId;
+  final String scriptUrl;
+  final String email;
+  final Uri editUri;
+}
+
+class ManagedDriveCheckpointStore {
+  static const storageKey = 'vidya_saarthi_managed_drive_autoconnect_v1';
+  final WindowsSecureStorage _storage = const WindowsSecureStorage();
+
+  Future<Map<String, dynamic>> readScope(String scopeKey) async {
+    final raw = await _storage.read(key: storageKey);
+    if (raw == null || raw.trim().isEmpty) return {};
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return {};
+    final schools = decoded['schools'];
+    if (schools is! Map || schools[scopeKey] is! Map) return {};
+    return Map<String, dynamic>.from(schools[scopeKey] as Map);
+  }
+
+  Future<void> writeScope(String scopeKey, Map<String, dynamic> data) async {
+    final raw = await _storage.read(key: storageKey);
+    final root = raw != null && raw.trim().isNotEmpty
+        ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+        : <String, dynamic>{};
+    final schools = root['schools'] is Map
+        ? Map<String, dynamic>.from(root['schools'] as Map)
+        : <String, dynamic>{};
+    if (data.isEmpty) {
+      schools.remove(scopeKey);
+    } else {
+      schools[scopeKey] = data;
+    }
+    root['schools'] = schools;
+    await _storage.write(key: storageKey, value: jsonEncode(root));
+  }
+}
+
+class ScopedSetupCheckpoint implements SetupCheckpoint {
+  ScopedSetupCheckpoint(this.scopeKey, {ManagedDriveCheckpointStore? store})
+    : _store = store ?? ManagedDriveCheckpointStore();
+
+  final String scopeKey;
+  final ManagedDriveCheckpointStore _store;
+
+  @override
+  Future<Map<String, dynamic>> read() => _store.readScope(scopeKey);
+
+  @override
+  Future<void> write(Map<String, dynamic> value) =>
+      _store.writeScope(scopeKey, value);
+}
+
+class ManagedDriveAutoConnector {
+  ManagedDriveAutoConnector({
+    required this.api,
+    required this.account,
+    required this.checkpoint,
+    required this.progress,
+    required this.bundle,
+  });
+
+  final GoogleSetupApi api;
+  final GoogleSetupAccount account;
+  final SetupCheckpoint checkpoint;
+  final void Function(String message) progress;
+  final Map<String, dynamic> bundle;
+
+  static Future<Map<String, dynamic>> loadManagedBundle() async {
+    final raw = await rootBundle.loadString('assets/managed_setup_bundle.json');
+    return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  static List<Map<String, dynamic>> prepareManagedFiles(
+    Map<String, dynamic> bundle,
+    String schoolId,
+  ) {
+    if (!RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(schoolId)) {
+      throw StateError('Valid managed School ID is required for Drive setup.');
+    }
+    final files = (bundle['files'] as List)
+        .map((f) => Map<String, dynamic>.from(f as Map))
+        .toList();
+    var replacedSchoolId = false;
+    for (final file in files) {
+      if (file['name'] == 'Code' && file['source'] is String) {
+        var source = file['source'] as String;
+        const idNeedle = "const VS_SETUP_SCHOOL_ID = '';";
+        const newStorageNeedle = 'const VS_SETUP_CREATE_NEW_STORAGE = false;';
+        if (source.contains(idNeedle)) {
+          source = source.replaceFirst(
+            idNeedle,
+            'const VS_SETUP_SCHOOL_ID = ${jsonEncode(schoolId)};',
+          );
+          replacedSchoolId = true;
+        }
+        if (source.contains(newStorageNeedle)) {
+          source = source.replaceFirst(
+            newStorageNeedle,
+            'const VS_SETUP_CREATE_NEW_STORAGE = true;',
+          );
+        }
+        file['source'] = source;
+      }
+    }
+    if (!replacedSchoolId) {
+      throw StateError('Managed Apps Script template is missing School ID placeholder.');
+    }
+    return [
+      {
+        'name': 'AutoSetup',
+        'type': 'SERVER_JS',
+        'source':
+            '/** Vidya Saarthi One-Click Storage Initializer */\n'
+            'function Run_Vidya_Saarthi_Setup() {\n'
+            '  return VS_prepareSchoolStorage();\n'
+            '}\n',
+      },
+      ...files,
+    ];
+  }
+
+  static List<Map<String, dynamic>> prepareLegacyFiles(
+    Map<String, dynamic> bundle, {
+    String? projectId,
+    String? apiKey,
+  }) {
+    final files = (bundle['files'] as List)
+        .map((f) => Map<String, dynamic>.from(f as Map))
+        .toList();
+    if (projectId != null &&
+        projectId.trim().isNotEmpty &&
+        apiKey != null &&
+        apiKey.trim().isNotEmpty) {
+      files.insert(0, {
+        'name': 'AutoSetup',
+        'type': 'SERVER_JS',
+        'source':
+            'function Run_Vidya_Saarthi_Setup() {\n'
+            '  VS_setupSchool(${jsonEncode(projectId.trim())}, ${jsonEncode(apiKey.trim())});\n'
+            '  VS_prepareSchoolStorage({startEmpty: true});\n'
+            '  return {projectId: VS_project(), ready: true};\n'
+            '}\n',
+      });
+    }
+    return files;
+  }
+
+  Future<List<Map<String, dynamic>>> _pages(String url, String key) async {
+    final items = <Map<String, dynamic>>[];
+    String? token;
+    for (var i = 0; i < 20; i++) {
+      final pageUrl = token == null
+          ? url
+          : Uri.parse(url).replace(queryParameters: {'pageToken': token}).toString();
+      final page = (await api.request('GET', pageUrl)) ?? {};
+      final rows = page[key] as List? ?? [];
+      for (final row in rows) {
+        if (row is Map) items.add(Map<String, dynamic>.from(row));
+      }
+      token = page['nextPageToken']?.toString();
+      if (token == null || token.isEmpty) return items;
+    }
+    throw StateError('Google returned too many deployments.');
+  }
+
+  Future<ManagedDriveProvisionResult> provision({
+    required String scopeKey,
+    String? managedSchoolId,
+    String? legacyProjectId,
+    String? legacyApiKey,
+    bool reset = false,
+  }) async {
+    var data = reset ? <String, dynamic>{} : await checkpoint.read();
+    if (data.isNotEmpty &&
+        data['accountSub'] != null &&
+        data['accountSub'] != account.subject) {
+      throw StateError(
+        'Setup was started with ${data['email'] ?? 'another Google account'}. Sign in with that same account or choose Reset.',
+      );
+    }
+    if (data.isEmpty) {
+      data = {
+        'scopeKey': scopeKey,
+        'accountSub': account.subject,
+        'email': account.email,
+      };
+      api.check();
+      await checkpoint.write(data);
+    }
+
+    if (data['scriptId'] == null) {
+      if (data['scriptCreatePending'] == true) {
+        throw SetupActionRequired(
+          'Google me script create ho chuka ho sakta hai. Duplicate avoid karne ke liye script.google.com check karein ya Reset dabayein.',
+          Uri.parse('https://script.google.com/home'),
+        );
+      }
+      progress('Google Apps Script project banaya ja raha hai…');
+      data['scriptCreatePending'] = true;
+      api.check();
+      await checkpoint.write(data);
+      try {
+        final shortLabel = managedSchoolId ?? scopeKey;
+        final created = await api.request(
+          'POST',
+          'https://script.googleapis.com/v1/projects',
+          body: {'title': 'Vidya Saarthi ($shortLabel)'},
+        );
+        data['scriptId'] = created!['scriptId'];
+        data.remove('scriptCreatePending');
+        api.check();
+        await checkpoint.write(data);
+      } on SetupApiError catch (e) {
+        if (e.status == 403) {
+          data.remove('scriptCreatePending');
+          await checkpoint.write(data);
+          throw SetupActionRequired(
+            'Google Apps Script API OFF hai. Khule page par "Google Apps Script API" ON karein, phir app me wapas aakar Auto Connect dubara dabayein.',
+            Uri.parse('https://script.google.com/home/usersettings'),
+          );
+        }
+        rethrow;
+      }
+    }
+
+    final scriptId = data['scriptId'].toString();
+    final encodedId = Uri.encodeComponent(scriptId);
+    final editUri = Uri.parse(
+      'https://script.google.com/home/projects/$encodedId/edit',
+    );
+
+    if (data['scriptUploaded'] != true) {
+      progress('School backend code Google account me upload ho raha hai…');
+      final files = managedSchoolId != null
+          ? prepareManagedFiles(bundle, managedSchoolId)
+          : prepareLegacyFiles(
+              bundle,
+              projectId: legacyProjectId,
+              apiKey: legacyApiKey,
+            );
+      await api.request(
+        'PUT',
+        'https://script.googleapis.com/v1/projects/$encodedId/content',
+        body: {'files': files},
+      );
+      data['scriptUploaded'] = true;
+      api.check();
+      await checkpoint.write(data);
+    }
+
+    String? scriptUrl = data['scriptUrl']?.toString();
+    if (scriptUrl == null || scriptUrl.isEmpty) {
+      progress('Web App /exec link deploy ho raha hai…');
+      final deployments = await _pages(
+        'https://script.googleapis.com/v1/projects/$encodedId/deployments',
+        'deployments',
+      );
+      final existing = deployments.where(
+        (d) => (d['entryPoints'] as List? ?? []).any(
+          (e) =>
+              e is Map &&
+              e['entryPointType'] == 'WEB_APP' &&
+              e['webApp']?['entryPointConfig']?['executeAs'] ==
+                  'USER_DEPLOYING' &&
+              e['webApp']?['entryPointConfig']?['access'] ==
+                  'ANYONE_ANONYMOUS',
+        ),
+      );
+      Map<String, dynamic> deployed;
+      if (existing.isNotEmpty) {
+        deployed = Map<String, dynamic>.from(existing.first);
+      } else {
+        if (data['scriptVersion'] == null) {
+          final version = await api.request(
+            'POST',
+            'https://script.googleapis.com/v1/projects/$encodedId/versions',
+            body: {'description': 'Vidya Saarthi School Drive'},
+          );
+          data['scriptVersion'] = version!['versionNumber'];
+          api.check();
+          await checkpoint.write(data);
+        }
+        deployed = (await api.request(
+          'POST',
+          'https://script.googleapis.com/v1/projects/$encodedId/deployments',
+          body: {
+            'versionNumber': data['scriptVersion'],
+            'manifestFileName': 'appsscript',
+            'description': 'Vidya Saarthi Drive Setup',
+          },
+        ))!;
+      }
+      for (final entry in deployed['entryPoints'] as List? ?? const []) {
+        if (entry is Map &&
+            entry['entryPointType'] == 'WEB_APP' &&
+            entry['webApp']?['entryPointConfig']?['executeAs'] ==
+                'USER_DEPLOYING' &&
+            entry['webApp']?['entryPointConfig']?['access'] ==
+                'ANYONE_ANONYMOUS') {
+          final url = entry['webApp']?['url']?.toString() ?? '';
+          if (url.endsWith('/exec')) {
+            requireSchoolBackendUri(Uri.parse(url));
+            scriptUrl = url;
+            break;
+          }
+        }
+      }
+      if (scriptUrl == null || scriptUrl.isEmpty) {
+        throw SetupActionRequired(
+          'Google ne abhi /exec URL return nahi kiya. Script kholkar "Run" -> Authorize karein ya Web App (Anyone) deploy karke dubara Auto Connect dabayein.',
+          editUri,
+        );
+      }
+      data['scriptUrl'] = scriptUrl;
+      data['editUrl'] = editUri.toString();
+      api.check();
+      await checkpoint.write(data);
+    }
+
+    return ManagedDriveProvisionResult(
+      scriptId: scriptId,
+      scriptUrl: scriptUrl,
+      email: account.email,
+      editUri: editUri,
+    );
+  }
+}

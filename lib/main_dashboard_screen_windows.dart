@@ -31,7 +31,10 @@ import 'school_qr_link.dart';
 import 'windows_school_profile_store.dart';
 import 'windows_browser_print.dart';
 import 'windows_connect/central_school_cloud.dart';
+import 'windows_connect/google_authorization.dart';
+import 'windows_connect/managed_drive_auto_connect.dart';
 import 'windows_connect/managed_school_session.dart';
+import 'windows_connect/school_provisioner.dart';
 import 'windows_school_map.dart';
 import 'windows_school_map_dialog.dart';
 import 'windows_connect/school_drive_images.dart';
@@ -18813,6 +18816,13 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
   bool _saving = false;
   bool _managedConnection=false;
   bool _editingDrive=false;
+  bool _autoConnecting = false;
+  String? _autoStatus;
+  String? _autoActionMessage;
+  Uri? _autoActionUri;
+  Uri? _autoEditUri;
+  GoogleAuthorization? _activeGoogleAuth;
+  GoogleSetupApi? _activeSetupApi;
 
   bool get _linked =>
       !_editingDrive && (_linkedScript?.trim().isNotEmpty ?? false);
@@ -18825,6 +18835,8 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
 
   @override
   void dispose() {
+    _activeGoogleAuth?.close();
+    _activeSetupApi?.close();
     _gmail.dispose();
     _script.dispose();
     super.dispose();
@@ -18886,6 +18898,203 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
       }
     } catch (e) {
       if(FirebaseFirestore.instance.activeProfileId==origin) WindowsServiceStatus.instance.unhealthy(WindowsServiceType.googleDrive,'School Drive / GS error: $e');
+    }
+  }
+
+  void _cancelAutoConnect() {
+    _activeGoogleAuth?.cancel();
+    _activeSetupApi?.close();
+    if (mounted) {
+      setState(() {
+        _autoConnecting = false;
+        _autoStatus = 'Auto connect cancelled.';
+      });
+    }
+  }
+
+  Future<void> _autoConnectDrive({bool reset = false}) async {
+    if (_autoConnecting || _saving) return;
+    final origin = FirebaseFirestore.instance.activeProfileId;
+    try {
+      final managed = await CentralSchoolCloud.saved();
+      final isManaged = managed['managed'] == true;
+      final schoolId = managed['schoolId']?.toString() ?? '';
+      final scopeKey = isManaged ? schoolId : 'legacy_$origin';
+
+      if (reset) {
+        await ScopedSetupCheckpoint(scopeKey).write({});
+        if (!mounted) return;
+        setState(() {
+          _autoStatus = 'Auto setup reset. Ab Auto Connect dubara start kar sakte hain.';
+          _autoActionMessage = null;
+          _autoActionUri = null;
+          _autoEditUri = null;
+        });
+        return;
+      }
+
+      if (!GoogleAuthorization.configured) {
+        setState(() {
+          _autoStatus = GoogleAuthorization.configurationIssue;
+        });
+        return;
+      }
+
+      if (isManaged && !RegExp(r'^vs-[a-f0-9]{32}$').hasMatch(schoolId)) {
+        throw StateError('Valid managed School ID nahi mila.');
+      }
+
+      setState(() {
+        _autoConnecting = true;
+        _autoStatus = 'Step 1/3: Browser me school ke Gmail se sign-in karein…';
+        _autoActionMessage = null;
+        _autoActionUri = null;
+      });
+
+      final auth = GoogleAuthorization();
+      _activeGoogleAuth = auth;
+      final account = await auth.authorize(script: false, appsScriptOnly: true);
+      if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) return;
+
+      setState(() {
+        _gmail.text = account.email;
+        _autoStatus = 'Step 2/3: Google Drive backend script setup ho raha hai…';
+      });
+
+      final bundle = isManaged
+          ? await ManagedDriveAutoConnector.loadManagedBundle()
+          : await loadSetupBundle();
+      if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) return;
+
+      final api = GoogleSetupApi(account.accessToken);
+      _activeSetupApi = api;
+      final connector = ManagedDriveAutoConnector(
+        api: api,
+        account: account,
+        checkpoint: ScopedSetupCheckpoint(scopeKey),
+        bundle: bundle,
+        progress: (msg) {
+          if (mounted) setState(() => _autoStatus = msg);
+        },
+      );
+
+      final res = await connector.provision(
+        scopeKey: scopeKey,
+        managedSchoolId: isManaged ? schoolId : null,
+      );
+      if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) return;
+
+      setState(() {
+        _gmail.text = res.email;
+        _script.text = res.scriptUrl;
+        _autoEditUri = res.editUri;
+        _autoConnecting = false;
+        _autoStatus = 'Step 3/3: Script URL ban gaya! Connection verify ho rahi hai…';
+      });
+
+      final adminApprovalToken = await requestWindowsAdminApproval(
+        context,
+        scope: 'drive-connection',
+        target: res.scriptUrl,
+      );
+      if (adminApprovalToken == null ||
+          !mounted ||
+          FirebaseFirestore.instance.activeProfileId != origin) {
+        return;
+      }
+
+      setState(() => _saving = true);
+      try {
+        if (isManaged) {
+          final result = await ManagedSchoolSession.call('managed/storage/connect', {
+            'scriptUrl': res.scriptUrl,
+            'adminApprovalToken': adminApprovalToken,
+            if (_editingDrive) 'replace': true,
+            if (_editingDrive) 'expectedScriptUrl': _linkedScript,
+          });
+          if (result['googleEmail'] is String) {
+            await CentralSchoolCloud.updateSession(
+              managed['schoolId'],
+              {'googleEmail': result['googleEmail']},
+              expectedUid: managed['uid'],
+            );
+          }
+          await CentralSchoolCloud.updateSession(
+            managed['schoolId'],
+            {'scriptUrl': res.scriptUrl},
+            expectedUid: managed['uid'],
+          );
+          await WindowsSyncEngine.instance.activateCurrentConnections(
+            allowPairing: false,
+          );
+        } else {
+          final healthy = await WindowsBackendBridge.testRemote(
+            Uri.parse(res.scriptUrl),
+          );
+          if (!healthy) {
+            throw StateError('Script needs one-time Run & Authorize in Google Apps Script.');
+          }
+          await WindowsAdminSecurity.consumeApproval(
+            token: adminApprovalToken,
+            scope: 'drive-connection',
+            target: res.scriptUrl,
+          );
+          await WindowsSyncEngine.instance.changeGoogleConnection(
+            email: res.email,
+            scriptUrl: res.scriptUrl,
+          );
+        }
+        if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) return;
+        setState(() {
+          _linkedGmail = res.email;
+          _linkedScript = res.scriptUrl;
+          _editingDrive = false;
+          _saving = false;
+          _autoStatus = null;
+          _autoActionMessage = null;
+          _autoActionUri = null;
+        });
+        unawaited(_verifyDrive(res.scriptUrl));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
+            content: const Text('Google Drive successfully auto-connect ho gayi!'),
+          ),
+        );
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _saving = false;
+          _autoStatus = 'Script ready hai! Bas 1 baar Google authorization chahiye.';
+          _autoActionUri = res.editUri;
+          _autoActionMessage = isManaged
+              ? 'Final Step: "1. Open Script & Click Run" dabayein → Google Apps Script me upar "Run" (Run_Vidya_Saarthi_Setup) dabakar "Allow" karein → wapas aakar "2. Verify & Connect Now" dabayein.'
+              : 'Final Step: Script kholkar "Run" -> Authorize karein (VS_setupSchool/VS_prepareSchoolStorage ke saath), phir wapas aakar "2. Verify & Connect Now" dabayein.';
+        });
+        unawaited(openGooglePage(res.editUri));
+      }
+    } on SetupActionRequired catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _autoConnecting = false;
+        _saving = false;
+        _autoActionMessage = e.message;
+        _autoActionUri = e.url;
+        _autoStatus = 'Google setting step complete karke Continue dabayein.';
+      });
+      unawaited(openGooglePage(e.url));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _autoConnecting = false;
+        _saving = false;
+        _autoStatus = e.toString().replaceFirst('Bad state: ', '');
+      });
+    } finally {
+      _activeGoogleAuth?.close();
+      _activeGoogleAuth = null;
+      _activeSetupApi?.close();
+      _activeSetupApi = null;
     }
   }
 
@@ -19172,6 +19381,174 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                 ),
                               ),
                             ] else ...[
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: WindowsAppearance.background(const Color(0xFF0F191F)),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: WindowsAppearance.primary.withOpacity(0.45),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Easy Auto Connect (3–4 Clicks)',
+                                      style: TextStyle(
+                                        fontFamily: 'Segoe UI',
+                                        color: WindowsAppearance.foreground(Colors.white),
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'School ke Gmail se sign-in karein—app khud Google Apps Script deploy karke Drive URL bhar degi. Code copy-paste karne ki zaroorat nahi.',
+                                      style: TextStyle(
+                                        fontFamily: 'Segoe UI',
+                                        color: WindowsAppearance.foreground(Colors.white70),
+                                        fontSize: 12,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        ElevatedButton.icon(
+                                          key: const ValueKey('win-auto-connect-drive'),
+                                          onPressed: (_autoConnecting || _saving)
+                                              ? null
+                                              : () => _autoConnectDrive(),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: WindowsAppearance.primary,
+                                          ),
+                                          icon: _autoConnecting
+                                              ? SizedBox(
+                                                  width: 16,
+                                                  height: 16,
+                                                  child: CircularProgressIndicator(
+                                                    strokeWidth: 2,
+                                                    color: WindowsAppearance.foreground(Colors.white),
+                                                  ),
+                                                )
+                                              : const Icon(Icons.auto_fix_high_rounded),
+                                          label: Text(
+                                            _autoConnecting
+                                                ? 'Connecting Google Drive...'
+                                                : 'Auto Connect with Google',
+                                          ),
+                                        ),
+                                        if (_autoConnecting)
+                                          TextButton(
+                                            onPressed: _cancelAutoConnect,
+                                            child: const Text('Cancel'),
+                                          ),
+                                        if (!_autoConnecting &&
+                                            (_autoActionMessage != null ||
+                                                _autoEditUri != null))
+                                          TextButton(
+                                            onPressed: () => _autoConnectDrive(reset: true),
+                                            child: const Text('Reset Setup'),
+                                          ),
+                                      ],
+                                    ),
+                                    if (_autoStatus != null) ...[
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        _autoStatus!,
+                                        style: TextStyle(
+                                          fontFamily: 'Segoe UI',
+                                          color: WindowsAppearance.foreground(Color(0xFF00D9A5)),
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                    if (_autoActionMessage != null) ...[
+                                      const SizedBox(height: 10),
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.all(10),
+                                        decoration: BoxDecoration(
+                                          color: WindowsAppearance.background(const Color(0xFF172229)),
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: WindowsAppearance.outline(Colors.orangeAccent).withOpacity(0.5),
+                                          ),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              _autoActionMessage!,
+                                              style: TextStyle(
+                                                fontFamily: 'Segoe UI',
+                                                color: WindowsAppearance.foreground(Colors.orangeAccent),
+                                                fontSize: 12,
+                                                height: 1.35,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 8,
+                                              children: [
+                                                if (_autoActionUri != null)
+                                                  OutlinedButton.icon(
+                                                    onPressed: () => openGooglePage(_autoActionUri!),
+                                                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                                                    label: Text(
+                                                      _autoEditUri == _autoActionUri
+                                                          ? '1. Open Script & Click Run'
+                                                          : 'Open Google Setting',
+                                                    ),
+                                                  ),
+                                                if (_autoEditUri != null &&
+                                                    _script.text.trim().isNotEmpty)
+                                                  ElevatedButton.icon(
+                                                    onPressed: _saving ? null : _save,
+                                                    icon: const Icon(Icons.verified_rounded, size: 16),
+                                                    label: const Text('2. Verify & Connect Now'),
+                                                  )
+                                                else
+                                                  OutlinedButton.icon(
+                                                    onPressed: _autoConnecting
+                                                        ? null
+                                                        : () => _autoConnectDrive(),
+                                                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                                                    label: const Text('Continue Auto Connect'),
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Row(
+                                children: [
+                                  const Expanded(child: Divider(color: Colors.white12)),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                                    child: Text(
+                                      'ya manual /exec URL daalein',
+                                      style: TextStyle(
+                                        fontFamily: 'Segoe UI',
+                                        color: WindowsAppearance.foreground(Colors.white54),
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ),
+                                  const Expanded(child: Divider(color: Colors.white12)),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
                               TextField(
                                 controller: _gmail,
                                 style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),

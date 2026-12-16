@@ -1,0 +1,228 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:saarthi_ai/main_dashboard_screen_windows.dart';
+import 'package:saarthi_ai/windows_connect/google_authorization.dart';
+import 'package:saarthi_ai/windows_connect/managed_drive_auto_connect.dart';
+import 'package:saarthi_ai/windows_connect/school_provisioner.dart';
+import 'package:saarthi_ai/windows_local_firestore.dart';
+import 'package:saarthi_ai/windows_runtime_flags.dart';
+
+class _MemoryCheckpoint implements SetupCheckpoint {
+  Map<String, dynamic> state = {};
+
+  @override
+  Future<Map<String, dynamic>> read() async => Map<String, dynamic>.from(state);
+
+  @override
+  Future<void> write(Map<String, dynamic> value) async {
+    state = Map<String, dynamic>.from(value);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const schoolId = 'vs-1234567890abcdef1234567890abcdef';
+
+  setUp(() async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await WindowsRuntimeFlags.setLocalStorageEnabled(false);
+    await FirebaseFirestore.instance.switchProfile(
+      'auto_drive_${DateTime.now().microsecondsSinceEpoch}',
+    );
+  });
+
+  test('loads managed bundle asset and injects school setup placeholders', () async {
+    final bundle = await ManagedDriveAutoConnector.loadManagedBundle();
+    final files = ManagedDriveAutoConnector.prepareManagedFiles(bundle, schoolId);
+
+    expect(files.first['name'], 'AutoSetup');
+    expect(files.first['source'], contains('VS_prepareSchoolStorage()'));
+    final codeFile = files.firstWhere((f) => f['name'] == 'Code');
+    final source = codeFile['source'] as String;
+    expect(source, contains('const VS_SETUP_SCHOOL_ID = "$schoolId";'));
+    expect(source, contains('const VS_SETUP_CREATE_NEW_STORAGE = true;'));
+    expect(source, isNot(contains("const VS_SETUP_SCHOOL_ID = '';")));
+  });
+
+  test('throws SetupActionRequired to enable Apps Script API on 403', () async {
+    final checkpoint = _MemoryCheckpoint();
+    final client = MockClient((req) async {
+      if (req.url.path == '/v1/projects' && req.method == 'POST') {
+        return http.Response(
+          jsonEncode({
+            'error': {'code': 403, 'message': 'User has not enabled the Apps Script API.'},
+          }),
+          403,
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
+    final connector = ManagedDriveAutoConnector(
+      api: GoogleSetupApi('token-123', client: client),
+      account: const GoogleSetupAccount('sub-1', 'school@gmail.com', 'token-123'),
+      checkpoint: checkpoint,
+      progress: (_) {},
+      bundle: await ManagedDriveAutoConnector.loadManagedBundle(),
+    );
+
+    expect(
+      () => connector.provision(scopeKey: schoolId, managedSchoolId: schoolId),
+      throwsA(
+        predicate<SetupActionRequired>(
+          (e) => e.url.toString() == 'https://script.google.com/home/usersettings',
+        ),
+      ),
+    );
+  });
+
+  test('provisions managed script, deploys web app, and reuses checkpoint cleanly', () async {
+    final checkpoint = _MemoryCheckpoint();
+    var createCalls = 0;
+    final client = MockClient((req) async {
+      if (req.method == 'POST' && req.url.path == '/v1/projects') {
+        createCalls++;
+        return http.Response(jsonEncode({'scriptId': 'script-abc-123'}), 200);
+      }
+      if (req.method == 'PUT' && req.url.path == '/v1/projects/script-abc-123/content') {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        final names = (body['files'] as List).map((f) => f['name']).toList();
+        expect(names, ['AutoSetup', 'Code', 'appsscript']);
+        return http.Response(jsonEncode({'scriptId': 'script-abc-123'}), 200);
+      }
+      if (req.method == 'GET' && req.url.path == '/v1/projects/script-abc-123/deployments') {
+        return http.Response(jsonEncode({'deployments': []}), 200);
+      }
+      if (req.method == 'POST' && req.url.path == '/v1/projects/script-abc-123/versions') {
+        return http.Response(jsonEncode({'versionNumber': 1}), 200);
+      }
+      if (req.method == 'POST' && req.url.path == '/v1/projects/script-abc-123/deployments') {
+        return http.Response(
+          jsonEncode({
+            'deploymentId': 'dep-1',
+            'entryPoints': [
+              {
+                'entryPointType': 'WEB_APP',
+                'webApp': {
+                  'url': 'https://script.google.com/macros/s/AKfycbTestDeploy123456/exec',
+                  'entryPointConfig': {
+                    'executeAs': 'USER_DEPLOYING',
+                    'access': 'ANYONE_ANONYMOUS',
+                  },
+                },
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      return http.Response('Unexpected ${req.method} ${req.url}', 500);
+    });
+
+    final bundle = await ManagedDriveAutoConnector.loadManagedBundle();
+    final connector = ManagedDriveAutoConnector(
+      api: GoogleSetupApi('token-123', client: client),
+      account: const GoogleSetupAccount('sub-1', 'school@gmail.com', 'token-123'),
+      checkpoint: checkpoint,
+      progress: (_) {},
+      bundle: bundle,
+    );
+
+    final first = await connector.provision(
+      scopeKey: schoolId,
+      managedSchoolId: schoolId,
+    );
+    expect(first.scriptId, 'script-abc-123');
+    expect(
+      first.scriptUrl,
+      'https://script.google.com/macros/s/AKfycbTestDeploy123456/exec',
+    );
+    expect(first.email, 'school@gmail.com');
+    expect(createCalls, 1);
+
+    // Retry with same checkpoint must not create a duplicate project.
+    final second = await connector.provision(
+      scopeKey: schoolId,
+      managedSchoolId: schoolId,
+    );
+    expect(second.scriptUrl, first.scriptUrl);
+    expect(createCalls, 1);
+  });
+
+  test('GoogleAuthorization appsScriptOnly requests script scopes without cloud-platform', () async {
+    late Uri authUri;
+    final client = MockClient((req) async {
+      if (req.url.host == 'oauth2.googleapis.com' && req.url.path == '/token') {
+        return http.Response(
+          jsonEncode({
+            'access_token': 'acc-1',
+            'scope':
+                'openid email profile https://www.googleapis.com/auth/script.projects https://www.googleapis.com/auth/script.deployments',
+            'token_type': 'Bearer',
+            'expires_in': 3600,
+          }),
+          200,
+        );
+      }
+      if (req.url.host == 'openidconnect.googleapis.com') {
+        return http.Response(
+          jsonEncode({
+            'sub': 'sub-9',
+            'email': 'principal@gmail.com',
+            'email_verified': true,
+          }),
+          200,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final auth = GoogleAuthorization(
+      client: client,
+      oauthClientId: 'test-client.apps.googleusercontent.com',
+      openBrowser: (uri) async {
+        authUri = uri;
+        final redirect = Uri.parse(uri.queryParameters['redirect_uri']!);
+        final state = uri.queryParameters['state']!;
+        final cb = redirect.replace(queryParameters: {'state': state, 'code': 'auth-code-1'});
+        final socket = await Socket.connect(cb.host, cb.port);
+        socket.write('GET ${cb.path}?${cb.query} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n');
+        await socket.flush();
+        await socket.drain<void>();
+        await socket.close();
+      },
+    );
+
+    final account = await auth.authorize(script: false, appsScriptOnly: true);
+    expect(account.email, 'principal@gmail.com');
+    final requestedScopes = authUri.queryParameters['scope']!.split(' ');
+    expect(requestedScopes, contains('https://www.googleapis.com/auth/script.projects'));
+    expect(requestedScopes, contains('https://www.googleapis.com/auth/script.deployments'));
+    expect(requestedScopes, isNot(contains('https://www.googleapis.com/auth/cloud-platform')));
+  });
+
+  testWidgets('AdvancedSettingsScreen keeps manual fields and shows Auto Connect with Google', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        const MaterialApp(home: AdvancedSettingsScreen(connectionsOnly: true)),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byKey(const ValueKey('win-auto-connect-drive')), findsOneWidget);
+    expect(find.text('Auto Connect with Google'), findsOneWidget);
+    expect(find.text('School Gmail ID'), findsOneWidget);
+    expect(find.text('Google Apps Script /exec URL'), findsOneWidget);
+    expect(find.text('Connect Google Drive'), findsOneWidget);
+  });
+}

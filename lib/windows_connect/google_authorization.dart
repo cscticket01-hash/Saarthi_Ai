@@ -60,17 +60,39 @@ class GoogleAuthorization {
           (uri.queryParameters['code']?.isNotEmpty ?? false) && !uri.queryParameters.containsKey('error')) ||
           (uri.queryParametersAll['error']?.length == 1 && !uri.queryParameters.containsKey('code')));
 
-  Future<GoogleSetupAccount> authorize({required bool script, bool schoolCloud = false, bool profileOnly = false}) async {
+  Future<GoogleSetupAccount> authorize({
+    required bool script,
+    bool schoolCloud = false,
+    bool profileOnly = false,
+    bool appsScriptOnly = false,
+  }) async {
     if (!oauthClientId.endsWith('.apps.googleusercontent.com')) throw StateError('Google Connect is not enabled in this build. Ask the developer to configure the Google Desktop OAuth client.');
     if ((requiresBroker || oauthBrokerUrl.isNotEmpty) && !validBrokerUrl(oauthBrokerUrl)) {
       throw StateError('The secure Google OAuth token service is not configured. Contact the developer; do not enter a client secret in the app.');
     }
     if (_pending != null) throw StateError('Google sign-in is already open.');
     _cancelled = false;
-    final scopes = <String>['openid', 'email', 'profile', if (!profileOnly && schoolCloud) 'https://www.googleapis.com/auth/drive.file'
-      else if (!profileOnly) 'https://www.googleapis.com/auth/cloud-platform',
-      if (script && !schoolCloud && !profileOnly) ...['https://www.googleapis.com/auth/script.projects',
-        'https://www.googleapis.com/auth/script.deployments']];
+    final scopes = appsScriptOnly
+        ? const <String>[
+            'openid',
+            'email',
+            'profile',
+            'https://www.googleapis.com/auth/script.projects',
+            'https://www.googleapis.com/auth/script.deployments',
+          ]
+        : <String>[
+            'openid',
+            'email',
+            'profile',
+            if (!profileOnly && schoolCloud)
+              'https://www.googleapis.com/auth/drive.file'
+            else if (!profileOnly)
+              'https://www.googleapis.com/auth/cloud-platform',
+            if (script && !schoolCloud && !profileOnly) ...[
+              'https://www.googleapis.com/auth/script.projects',
+              'https://www.googleapis.com/auth/script.deployments',
+            ],
+          ];
     final verifier = secureSetupToken(48), state = secureSetupToken();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _server = server;
