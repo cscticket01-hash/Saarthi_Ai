@@ -83,7 +83,6 @@ import 'windows_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
-import 'package:geolocator/geolocator.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
@@ -273,19 +272,7 @@ Write-Output ($pos.Latitude.ToString([System.Globalization.CultureInfo]::Invaria
 
 Future<SchoolMapPin> _detectSchoolLocationFromDevice() async {
   if (kIsWeb) {
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      throw StateError('Browser Location permission allow karein.');
-    }
-    final pos = await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
-      timeLimit: const Duration(seconds: 15),
-    );
-    return SchoolMapPin(pos.latitude, pos.longitude);
+    throw StateError('Web preview me PC GPS available nahi hai; map par click karein.');
   }
   final pos = await _windowsCurrentPosition();
   return SchoolMapPin(pos.latitude, pos.longitude);
