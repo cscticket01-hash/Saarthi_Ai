@@ -157,6 +157,12 @@ bool networkRecoveryCandidate(Map item) =>
     {'retry','needsAttention'}.contains(item['syncState']) &&
     {'networkPath','timeout'}.contains(item['failureCategory']);
 
+/// Verified server health recovery may also reopen temporary server 5xx failures.
+bool serverRecoveryCandidate(Map item) =>
+    item['syncState'] == 'needsAttention' &&
+    {'networkPath', 'timeout', 'server'}.contains(item['failureCategory']) &&
+    item['deleted'] != true;
+
 /// Re-open only after a verified reconnect, and at most once per school
 /// within the cooldown. This is not permission to bypass quota or row CAS.
 bool verifiedReconnectRecoveryDue({

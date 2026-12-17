@@ -678,7 +678,8 @@ class WindowsSyncEngine with WidgetsBindingObserver {
       _nextRetry = null;
       _failures = 0;
       if (recoveryDecision?.kind == SyncFailureKind.networkPath ||
-          recoveryDecision?.kind == SyncFailureKind.timeout) {
+          recoveryDecision?.kind == SyncFailureKind.timeout ||
+          recoveryDecision?.kind == SyncFailureKind.server) {
         recoveryDecision = null;
         lastError = null; // Verified reconnect cleared the transport error, not the outbox.
       }
@@ -694,6 +695,66 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     } finally {
       _resumingNetwork = false;
     }
+  }
+
+  /// Automatically reopens `needsAttention` items caused by transient server 5xx,
+  /// timeout, or network failures once protocol health (`2/2`) is verified again.
+  Future<void> _autoRepairRecoverableAttention(
+    String origin,
+    String school, {
+    bool force = false,
+  }) async {
+    if (school.isEmpty || _activeProfileId != origin) return;
+    if (!force &&
+        !verifiedReconnectRecoveryDue(
+          activeSchool: school,
+          failedSchool: school,
+          now: DateTime.now(),
+          lastRecoveredAt: _lastNetworkResumeAt,
+          lastRecoveredSchool: _lastNetworkResumeSchool,
+        )) {
+      return;
+    }
+    final db = FirebaseFirestore.instance;
+    if (db.activeProfileId != origin) return;
+    final rows = await db.collection('_windows_firebase_outbox').get();
+    var reopened = 0;
+    final nowMillis = DateTime.now().millisecondsSinceEpoch;
+    for (final row in rows.docs) {
+      if (_activeProfileId != origin || db.activeProfileId != origin) return;
+      final item = row.data();
+      if (item['schoolId'] != school || !serverRecoveryCandidate(item)) continue;
+      if (await db.recordOutboxFailure(
+        row.reference,
+        item,
+        state: 'retry',
+        failureCategory: item['failureCategory'] as String,
+        retryCount: 0,
+        retryAtMillis: nowMillis,
+        error: 'Self-Repair verified school server recovery; retrying original operation.',
+      )) {
+        reopened++;
+      }
+    }
+    if (reopened == 0) return;
+    _lastNetworkResumeAt = DateTime.now();
+    _lastNetworkResumeSchool = school;
+    _networkUnavailableSchool = null;
+    _nextRetry = null;
+    _failures = 0;
+    if (recoveryDecision?.kind == SyncFailureKind.networkPath ||
+        recoveryDecision?.kind == SyncFailureKind.timeout ||
+        recoveryDecision?.kind == SyncFailureKind.server) {
+      recoveryDecision = null;
+      lastError = null;
+    }
+    _recordActivity({
+      'stage': 'selfRepairReopened',
+      'schoolId': school,
+      'count': reopened,
+      'at': nowMillis,
+    });
+    await refreshDetails();
   }
 
   // Read-only discovery stays out of the queue/retry owner. Hints never ACK
@@ -2703,6 +2764,7 @@ class WindowsSyncEngine with WidgetsBindingObserver {
           central['scriptUrl'],
         ]);
         if (integrityAudit ||
+            (_manualSync && (details.value['needsAttention'] as num? ?? 0) > 0) ||
             _protocolIdentity != protocolIdentity ||
             _protocolVerifiedAt == null ||
             DateTime.now().difference(_protocolVerifiedAt!) >=
@@ -2785,6 +2847,11 @@ class WindowsSyncEngine with WidgetsBindingObserver {
           await _configureLiveRuntime(Map<String,dynamic>.from(health),Map<String,dynamic>.from(central));
           _protocolIdentity = protocolIdentity;
           _protocolVerifiedAt = DateTime.now();
+          await _autoRepairRecoverableAttention(
+            syncOrigin,
+            _activeSchoolSyncId,
+            force: _manualSync,
+          );
         }
         try {
           _admitBatch();
@@ -3393,7 +3460,8 @@ class WindowsSyncEngine with WidgetsBindingObserver {
         _protocolIdentity = null;
       }
       if (recoveryDecision!.kind == SyncFailureKind.networkPath ||
-          recoveryDecision!.kind == SyncFailureKind.timeout) {
+          recoveryDecision!.kind == SyncFailureKind.timeout ||
+          recoveryDecision!.kind == SyncFailureKind.server) {
         // Normal record-upload failures must arm the same recovery owner as
         // change-feed failures. A verified later connection may reopen the
         // original CAS operation, without touching quota or other schools.
