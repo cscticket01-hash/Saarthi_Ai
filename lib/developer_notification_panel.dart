@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'platform/managed_developer_service.dart';
 
 /// Firebase rules remain the authority; the composer never grants permissions.
 class DeveloperNotificationPanel extends StatefulWidget {
@@ -14,6 +15,31 @@ class DeveloperNotificationPanel extends StatefulWidget {
 class _DeveloperNotificationPanelState
     extends State<DeveloperNotificationPanel> {
   String _audience = '';
+  List<Map<String, dynamic>>? _cfMessages;
+  bool _cfLoading = false;
+
+  Future<void> _loadCfNotifications(String audience) async {
+    if (audience.isEmpty || ManagedDeveloperService.endpoint.isEmpty) return;
+    setState(() {
+      _cfLoading = true;
+    });
+    try {
+      final res = await ManagedDeveloperService.call('notifications/list', {'audience': audience});
+      if (!mounted || _audience != audience) return;
+      final list = (res['messages'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      setState(() {
+        _cfMessages = list;
+        _cfLoading = false;
+      });
+    } catch (_) {
+      if (mounted && _audience == audience) {
+        setState(() {
+          _cfMessages = null;
+          _cfLoading = false;
+        });
+      }
+    }
+  }
   @override
   void didUpdateWidget(covariant DeveloperNotificationPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -108,33 +134,48 @@ class _DeveloperNotificationPanelState
                           final user = FirebaseAuth.instance.currentUser;
                           if (user == null)
                             throw StateError('Developer login required.');
-                          final ref = FirebaseFirestore.instance
-                              .collection('platform_developer_notifications')
-                              .doc(audience)
-                              .collection('messages')
-                              .doc(id);
-                          await FirebaseFirestore.instance.runTransaction((
-                            tx,
-                          ) async {
-                            final old = await tx.get(ref);
-                            if (old.exists) {
-                              final data = old.data()!;
-                              if (data['title'] != heading ||
-                                  data['message'] != body ||
-                                  data['createdBy'] != user.uid)
-                                throw StateError(
-                                  'This notification was already sent. Start a new message.',
-                                );
-                              return;
-                            }
-                            tx.set(ref, {
-                              'audience': audience,
-                              'title': heading,
-                              'message': body,
-                              'createdBy': user.uid,
-                              'createdAt': FieldValue.serverTimestamp(),
+                          var sentViaCf = false;
+                          if (ManagedDeveloperService.endpoint.isNotEmpty) {
+                            try {
+                              await ManagedDeveloperService.call('notifications/send', {
+                                'id': id,
+                                'audience': audience,
+                                'title': heading,
+                                'message': body,
+                              });
+                              sentViaCf = true;
+                            } catch (_) {}
+                          }
+                          if (!sentViaCf) {
+                            final ref = FirebaseFirestore.instance
+                                .collection('platform_developer_notifications')
+                                .doc(audience)
+                                .collection('messages')
+                                .doc(id);
+                            await FirebaseFirestore.instance.runTransaction((
+                              tx,
+                            ) async {
+                              final old = await tx.get(ref);
+                              if (old.exists) {
+                                final data = old.data()!;
+                                if (data['title'] != heading ||
+                                    data['message'] != body ||
+                                    data['createdBy'] != user.uid)
+                                  throw StateError(
+                                    'This notification was already sent. Start a new message.',
+                                  );
+                                return;
+                              }
+                              tx.set(ref, {
+                                'audience': audience,
+                                'title': heading,
+                                'message': body,
+                                'createdBy': user.uid,
+                                'createdAt': FieldValue.serverTimestamp(),
+                              });
                             });
-                          });
+                          }
+                          if (sentViaCf && mounted) await _loadCfNotifications(audience);
                           if (ctx.mounted) Navigator.pop(ctx);
                           if (mounted)
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -192,7 +233,13 @@ class _DeveloperNotificationPanelState
             ),
         ],
         onChanged: (v) {
-          if (v != null) setState(() => _audience = v);
+          if (v != null) {
+            setState(() {
+              _audience = v;
+              _cfMessages = null;
+            });
+            _loadCfNotifications(v);
+          }
         },
       ),
       const SizedBox(height: 12),
@@ -202,7 +249,25 @@ class _DeveloperNotificationPanelState
         label: const Text('Send notification'),
       ),
       const SizedBox(height: 16),
-      if (_audience.isNotEmpty)
+      if (_audience.isNotEmpty && _cfLoading) const LinearProgressIndicator(),
+      if (_audience.isNotEmpty && _cfMessages != null)
+        _cfMessages!.isEmpty
+            ? const Text('No notifications published for this audience yet.')
+            : Column(
+                children: [
+                  for (final m in _cfMessages!)
+                    ListTile(
+                      leading: const Icon(Icons.notifications),
+                      title: Text(m['title']?.toString() ?? ''),
+                      subtitle: Text(
+                        m['message']?.toString() ?? m['body']?.toString() ?? '',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+              ),
+      if (_audience.isNotEmpty && !_cfLoading && _cfMessages == null)
         StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: FirebaseFirestore.instance
               .collection('platform_developer_notifications')

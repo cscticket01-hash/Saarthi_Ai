@@ -16,6 +16,57 @@ class SparkLicenseClient {
     if(!RegExp(r'^[a-z][a-z0-9-]{4,61}[a-z0-9]$').hasMatch(project)) throw ArgumentError('Invalid school project');
     final licensed=licenseHash!=null && licenseHash.isNotEmpty;
     if(licensed && !RegExp(r'^[a-f0-9]{64}$').hasMatch(licenseHash)) throw StateError('Invalid licence verification');
+    const centralEndpoint = String.fromEnvironment('SAARTHI_SCHOOL_CLOUD_URL');
+    if (centralEndpoint.startsWith('https://')) {
+      try {
+        Future<Map<String, dynamic>> queryCentral(String kind, String id) async {
+          final resp = await _client.post(
+            Uri.parse(centralEndpoint),
+            headers: const {'Content-Type': 'application/json', 'Cache-Control': 'no-cache'},
+            body: jsonEncode({'action': 'managed/platform/status', 'kind': kind, 'id': id}),
+          ).timeout(const Duration(seconds: 15));
+          final date = resp.headers['date'];
+          final serverTime = date != null ? HttpDate.parse(date).millisecondsSinceEpoch : DateTime.now().millisecondsSinceEpoch;
+          if (resp.statusCode == 400 || resp.statusCode == 404) {
+            throw const FormatException('UNSUPPORTED_CENTRAL_STATUS');
+          }
+          if (resp.statusCode != 200) throw StateError('Developer licence verification unavailable');
+          final body = jsonDecode(resp.body);
+          if (body is! Map || body['success'] != true) throw StateError('Developer licence verification unavailable');
+          return {...Map<String, dynamic>.from(body), '_serverTime': serverTime};
+        }
+        final blk = await queryCentral('block', project);
+        if (blk['blocked'] == true) {
+          return {
+            'schoolId': project,
+            if (licensed) 'licenseHash': licenseHash,
+            'serverTime': blk['_serverTime'],
+            'expiresAt': 0,
+            'allowed': false,
+            'status': 'blocked',
+          };
+        }
+        final st = await queryCentral(licensed ? 'license' : 'trial', licensed ? licenseHash : project);
+        final serverNow = st['_serverTime'] as int;
+        if (licensed && st['exists'] != true) {
+          return {'schoolId': project, 'licenseHash': licenseHash, 'expiresAt': 0, 'allowed': false, 'status': 'blocked'};
+        }
+        if (st['exists'] == true && st['data'] is Map) {
+          final d = st['data'] as Map;
+          if (licensed && d['schoolId'] != project) throw LicenseVerificationRejected('Licence belongs to a different school');
+          final rawTs = d[licensed ? 'expiresAt' : 'createdAt'];
+          final expiryMs = rawTs is num ? rawTs.toInt() : DateTime.tryParse(rawTs?.toString() ?? '')?.millisecondsSinceEpoch;
+          if (expiryMs == null) throw LicenseVerificationRejected('Invalid developer licence expiry');
+          final end = expiryMs + (licensed ? 0 : 5 * 86400000);
+          final revoked = licensed && d['revoked'] == true;
+          final status = revoked ? 'blocked' : end <= serverNow ? 'expired' : licensed ? 'licensed' : 'trial';
+          return {'schoolId': project, if (licensed) 'licenseHash': licenseHash, 'serverTime': serverNow, 'expiresAt': end, 'allowed': !revoked && end > serverNow, 'status': status};
+        }
+        throw StateError('Developer licence verification unavailable');
+      } on FormatException catch (e) {
+        if (e.message != 'UNSUPPORTED_CENTRAL_STATUS') rethrow;
+      }
+    }
     final block = await _client.get(
       Uri.parse('$platformFirestoreUrl/platform_school_blocks/$project'),
       headers: {'Cache-Control': 'no-cache'},

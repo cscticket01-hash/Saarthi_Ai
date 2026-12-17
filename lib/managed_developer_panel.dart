@@ -12,6 +12,8 @@ class ManagedDeveloperPanel extends StatefulWidget {
  @override State<ManagedDeveloperPanel> createState()=>_ManagedDeveloperPanelState();
 }
 class _ManagedDeveloperPanelState extends State<ManagedDeveloperPanel>{
+ static final _sharedOverviews=<String,({DateTime at,Map<String,dynamic> data})>{};
+ static final _inflightOverviews=<String,Future<Map<String,dynamic>>>{};
  bool busy=false;String search='',filter='all';String? message;
  final _overviews=<String,Map<String,dynamic>>{};
  final _measuring=<String>{};
@@ -19,6 +21,11 @@ class _ManagedDeveloperPanelState extends State<ManagedDeveloperPanel>{
  @override
  void initState(){
   super.initState();
+  for(final entry in _sharedOverviews.entries){
+   if(DateTime.now().difference(entry.value.at)<const Duration(seconds:60)){
+    _overviews[entry.key]=entry.value.data;
+   }
+  }
   WidgetsBinding.instance.addPostFrameCallback((_) {
    if(mounted) refreshVisible();
   });
@@ -65,20 +72,27 @@ class _ManagedDeveloperPanelState extends State<ManagedDeveloperPanel>{
   }catch(error){if(mounted)setState(()=>message='Feature control failed. Refresh and retry: $error');}
   finally{if(mounted)setState(()=>busy=false);}
  }
- Future<void> measure(Map<String,dynamic> school)async{
+ Future<void> measure(Map<String,dynamic> school,{bool force=false})async{
   final id=school['id']?.toString()??'';
   if(id.isEmpty||school['managed']!=true||_measuring.contains(id))return;
+  final cached=_sharedOverviews[id];
+  if(!force&&cached!=null&&DateTime.now().difference(cached.at)<const Duration(seconds:60)){
+   if(mounted)setState(()=>_overviews[id]=cached.data);
+   return;
+  }
   _measuring.add(id);
   try {
-   final r=await ManagedDeveloperService.call('overview',{'schoolId':id})
-      .timeout(const Duration(seconds:95));
+   final pending=_inflightOverviews[id]??=(ManagedDeveloperService.call('overview',{'schoolId':id,if(force)'force':true})
+      .timeout(const Duration(seconds:95)));
+   final r=await pending;
    if(r['success']!=true||r['schoolId']!=id)throw StateError('School summary identity mismatch');
+   _sharedOverviews[id]=(at:DateTime.now(),data:r);
    if(mounted)setState(()=>_overviews[id]=r);
   }catch(_){
    if(mounted)setState(()=>_overviews[id]={
     ...?_overviews[id], 'summaryError':'School totals are not verified',
    });
-  }finally{_measuring.remove(id);if(mounted)setState((){});}
+  }finally{_inflightOverviews.remove(id);_measuring.remove(id);if(mounted)setState((){});}
  }
  Future<void> refreshVisible({bool force=false})async{
   if(_measuringAll)return;
@@ -90,7 +104,10 @@ class _ManagedDeveloperPanelState extends State<ManagedDeveloperPanel>{
    for(final row in rows.take(10)){
     if(!mounted)break;
     final id=row['id']?.toString()??'';
-    if(force||!_overviews.containsKey(id))await measure(row);
+    final cached=_sharedOverviews[id];
+    final fresh=!force&&cached!=null&&DateTime.now().difference(cached.at)<const Duration(seconds:60);
+    if(fresh){_overviews[id]=cached.data;continue;}
+    if(force||!_overviews.containsKey(id))await measure(row,force:force);
    }
   }finally{_measuringAll=false;}
  }

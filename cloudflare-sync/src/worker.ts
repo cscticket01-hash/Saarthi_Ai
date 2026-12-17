@@ -7,6 +7,7 @@ import {mobileRequest} from './mobile';
 import {initLive,liveCommand} from './live-records';
 import {liveSchoolEnabled} from './live-rollout';
 import {liveSocketGrant,LiveSocketGrant} from './live-socket';
+import {createD1SqlAdapter,createDoSqlAdapter,handlePermanentD1Request} from './permanent-d1';
 import {DurableObject} from 'cloudflare:workers';
 import {authenticated,boundedBody,demand,digest,operationPattern,schoolPattern,signature} from './protocol';
 type Json=Record<string,unknown>;
@@ -39,7 +40,7 @@ export class SyncLane extends DurableObject<Env>{
  // One account-wide Durable Object coordinates all TEST bucket reservations.
  // These are internal Durable Object RPC methods, never public HTTP routes.
  async stageR2Object(school:string,lane:string,id:string,offset:number,bytes:ArrayBuffer){
-  demand(!this.meta('identity'),'R2 budget actor cannot be a school data lane',403);
+  demand(!this.meta('identity')&&!this.meta('permanentStore'),'R2 budget actor cannot be a school data lane',403);
   demand(!this.meta('r2BudgetActor')||this.meta('r2BudgetActor')==='v1','R2 budget identity rejected',403);
   this.setMeta('r2BudgetActor','v1');
   return stageR2(this.ctx.storage,this.env.R2_STAGE,school,lane,id,offset,bytes);
@@ -63,6 +64,11 @@ export class SyncLane extends DurableObject<Env>{
   this.setMeta('r2BudgetActor','v1');
   return r2BudgetStatus(this.ctx.storage);
  }
+ async permanentCommand(body:Json){
+  demand(!this.meta('identity')&&!this.meta('r2BudgetActor'),'Permanent store actor rejected',403);
+  this.setMeta('permanentStore','v1');
+  return handlePermanentD1Request(createDoSqlAdapter(this.ctx.storage),body);
+ }
  private async queueR2Verification(school:string,lane:string,id:string){
   // Completion in the original owner and notification to the quota actor
   // are separate durable transactions. Retain a retry if the second RPC fails.
@@ -81,6 +87,7 @@ export class SyncLane extends DurableObject<Env>{
   }
  }
  async command(school:string,lane:string,b:Json):Promise<unknown>{
+  demand(!this.meta('permanentStore')&&!this.meta('r2BudgetActor'),'School lane identity rejected',403);
   demand(schoolPattern.test(school)&&(/^(?:attendance-[a-f0-9]{2}|notices|delivery|live)$/.test(lane)||spoolLane(lane)));
   const identity=school+'/'+lane;demand(!this.meta('identity')||this.meta('identity')===identity,'School scope rejected',403);this.setMeta('identity',identity);
   if(lane==='live'){
@@ -716,6 +723,15 @@ export default {
     return env.LANES.getByName(grant.schoolId+'/live').fetch(request);
    }
    if(request.method==='POST'&&url.pathname==='/mobile')return Response.json(await mobileRequest(request,env),{headers});
+   if(request.method==='POST'&&url.pathname==='/d1-internal'){
+    const rawD1=await boundedBody(request,4_000_000);
+    demand(await authenticated(env.EDGE_KEY,rawD1,request.headers),'Permanent D1 authorization rejected',401);
+    const bodyD1=JSON.parse(rawD1) as Json;
+    const res=env.PERMANENT_DB
+     ?await handlePermanentD1Request(createD1SqlAdapter(env.PERMANENT_DB),bodyD1)
+     :await env.LANES.getByName('__permanent_store__/v1').permanentCommand(bodyD1);
+    return Response.json(res.body,{status:res.status,headers});
+   }
    demand(request.method==='POST'&&url.pathname==='/internal','Not found',404);const raw=await boundedBody(request,800000);
    demand(await authenticated(env.EDGE_KEY,raw,request.headers),'Sync authorization rejected',401);
    const body=JSON.parse(raw) as Json,school=String(body.schoolId||''),lane=String(body.lane||'');demand(schoolPattern.test(school)&&(/^(?:attendance-[a-f0-9]{2}|notices|delivery|live)$/.test(lane)||spoolLane(lane)));

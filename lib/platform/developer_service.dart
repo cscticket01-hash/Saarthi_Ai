@@ -72,8 +72,16 @@ class DeveloperService {
         action == 'license/issue' ||
         action == 'license/renew') {
       final id = body['schoolId']?.toString() ?? '';
-      final school = (await _db.collection('platform_schools').doc(id).get())
-          .data();
+      Map<String, dynamic>? school;
+      if (_cached?['schools'] is List) {
+        for (final s in (_cached!['schools'] as List).whereType<Map>()) {
+          if (s['id']?.toString() == id) {
+            school = Map<String, dynamic>.from(s);
+            break;
+          }
+        }
+      }
+      school ??= (await _db.collection('platform_schools').doc(id).get()).data();
       if (school?['managed'] == true) {
         return ManagedDeveloperService.call(
           action == 'school/delete'
@@ -248,6 +256,60 @@ class DeveloperService {
   }
 
   Future<Map<String, dynamic>> _dashboard(bool refresh) async {
+    if (ManagedDeveloperService.endpoint.isNotEmpty) {
+      try {
+        if (refresh ||
+            _cached == null ||
+            _loadedAt == null ||
+            DateTime.now().difference(_loadedAt!) > const Duration(minutes: 5)) {
+          final cf = await ManagedDeveloperService.call('platform/dashboard', {});
+          final rawSchools = (cf['schools'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(_plain(e))).toList();
+          final rawTrials = (cf['trials'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(_plain(e))).toList();
+          final rawLicenses = (cf['licenses'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(_plain(e))).toList();
+          final rawReceipts = (cf['receipts'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(_plain(e))).toList();
+          final rawComplaints = (cf['complaints'] as List? ?? [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(_plain(e))..remove('screenshotBase64'))
+              .toList()
+            ..sort((a, b) => ((b['createdAt'] as num?) ?? 0).compareTo((a['createdAt'] as num?) ?? 0));
+          final rawSummaries = (cf['summaries'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(_plain(e))).toList();
+          final byId = {for (final s in rawSchools) s['id']: s};
+          for (final s in rawTrials) {
+            byId.putIfAbsent(s['id'], () => {'id': s['id'], 'name': s['id'], 'trialStartedAt': s['createdAt']});
+          }
+          _cached = {
+            'backend': cf['backend'] ?? 'cloudflare_d1',
+            'schools': byId.values.toList(),
+            'licenses': rawLicenses,
+            'receipts': rawReceipts,
+            'complaints': rawComplaints,
+            'summaries': rawSummaries,
+          };
+          _loadedAt = DateTime.now();
+        }
+        final summaryById = {for (final s in (_cached!['summaries'] as List? ?? []).whereType<Map>()) s['id']: s};
+        final licenses = {for (final l in (_cached!['licenses'] as List)) l['id']: l};
+        final schools = (_cached!['schools'] as List)
+            .where((s) => s['deletedAt'] == null)
+            .map((s) {
+              final school = <String, dynamic>{...s, if (s['managed'] != true) ...?summaryById[s['id']]};
+              final active = licenses[school['activeLicenseHash']];
+              if (active != null && active['schoolId'] == school['id']) {
+                school['licenseExpiresAt'] = active['revoked'] == true ? 0 : active['expiresAt'];
+              }
+              return school;
+            })
+            .toList();
+        final now = DateTime.now().millisecondsSinceEpoch;
+        return {
+          'success': true,
+          ..._cached!,
+          'schools': schools,
+          'serverTime': now,
+          'summary': monitorSummary(schools, now),
+        };
+      } catch (_) {}
+    }
     if (refresh ||
         _cached == null ||
         _loadedAt == null ||

@@ -206,18 +206,9 @@ class WindowsLocalSecurity {
     _adminPassword = password;
   }
 
-  static bool verify({
-    required String adminId,
-    required String password,
-  }) {
-    if (!configured) return false;
-
-    return adminId.trim() == _adminId &&
-        password == _adminPassword;
-  }
-
   static bool verifyPassword(String password) {
     if (!configured) return false;
+
     final supplied = sha256.convert(utf8.encode(password)).bytes;
     final expected = sha256.convert(utf8.encode(_adminPassword!)).bytes;
     var difference = 0;
@@ -225,6 +216,14 @@ class WindowsLocalSecurity {
       difference |= supplied[index] ^ expected[index];
     }
     return difference == 0;
+  }
+
+  static bool verify({
+    required String adminId,
+    required String password,
+  }) {
+    if (!configured) return false;
+    return adminId.trim() == _adminId && verifyPassword(password);
   }
 }
 

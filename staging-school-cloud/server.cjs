@@ -169,8 +169,16 @@ function fromEnvironment(env) {
   const adminCredentialFingerprint=createHash('sha256').update(String(key.client_email||'')).digest('hex');
   if(!validCredential(key,projectId))throw Error('Invalid effective TEST Firebase credential configuration');
   const app=initializeApp({credential:cert(key),projectId},'central-render-staging');
-  const auth=getAuth(app),db=getFirestore(app);
-  db.settings({ignoreUndefinedProperties:true});
+  const auth=getAuth(app),firestoreDb=getFirestore(app);
+  firestoreDb.settings({ignoreUndefinedProperties:true});
+  const cfD1Url=String(env.SAARTHI_CF_D1_URL||env.SAARTHI_CF_SYNC_URL||'').trim();
+  const cfD1Key=String(env.SAARTHI_CF_D1_KEY||env.SAARTHI_CF_SYNC_KEY||'').trim();
+  const useCloudflareD1=env.SAARTHI_CF_D1_PRIMARY!=='false'&&cfD1Url.startsWith('https://')&&cfD1Key.length>=32;
+  const db=useCloudflareD1
+    ?require('../functions/cloudflare-d1-firestore').createCloudflareD1Firestore({
+      url:cfD1Url,key:cfD1Key,legacyDb:firestoreDb,hydrateFromLegacy:env.SAARTHI_CF_D1_HYDRATE!=='false',
+    })
+    :firestoreDb;
   const clientIds=(env.SAARTHI_GOOGLE_OAUTH_CLIENT_IDS || env.SAARTHI_GOOGLE_DESKTOP_CLIENT_ID || '').split(',').filter(Boolean);
   if(!clientIds.length) throw new Error('Missing central OAuth audience configuration');
   const legacyHandle=staging?null:createSchoolCloud({auth,db,projectId,clientIds,allowNewSchools:env.SAARTHI_MANAGED_ONLY!=='true',diagnostics:entry=>console.info(JSON.stringify(entry)),verifyLegacy:async(projectId,token)=>{
@@ -200,7 +208,7 @@ function fromEnvironment(env) {
   const managed=require('../functions/managed-schools').createManagedSchools({
    mobileLoginOtpConfig:env.SAARTHI_MOBILE_OTP_SECRET&&env.SAARTHI_BREVO_API_KEY&&env.SAARTHI_BREVO_LOGIN_SENDER?{
     secret:env.SAARTHI_MOBILE_OTP_SECRET,apiKey:env.SAARTHI_BREVO_API_KEY,sender:env.SAARTHI_BREVO_LOGIN_SENDER}:null,
-   globalIdCardBucket,...managedFeatures,firebaseCredentialFingerprint:adminCredentialFingerprint,liveSyncSchools:require('../functions/live-sync-rollout').liveSyncSchools(env),atomicBundleTestSchools:testSchoolId&&env.SAARTHI_ATOMIC_BUNDLE_TEST_ENABLED==='true'?[testSchoolId]:[],edgeRecordParallelism:school=>edgeRecordParallelismForSchool(env,school),repairKnowledgeOptions:{enabled:env.SAARTHI_REPAIR_KNOWLEDGE_ENABLED==='true',privateKey:env.SAARTHI_REPAIR_KNOWLEDGE_PRIVATE_KEY,keyId:env.SAARTHI_REPAIR_KNOWLEDGE_KEY_ID||'repair-v1',reportSalt:env.SAARTHI_REPAIR_KNOWLEDGE_REPORT_SALT},cloudflareAllDataEnabled:env.SAARTHI_CF_ALL_DATA_ENABLED==='true',cloudflareAtomicSmallFiles:env.SAARTHI_CF_ATOMIC_SMALL_FILES==='true'&&env.SAARTHI_CF_ALL_DATA_ENABLED==='true',providerPressureJournal,googleQuotaScopes:JSON.parse(env.SAARTHI_GOOGLE_QUOTA_SCOPES||'{}'),googleOAuth:{clientId:env.SAARTHI_GOOGLE_DESKTOP_CLIENT_ID||'',clientSecret:env.SAARTHI_GOOGLE_DESKTOP_CLIENT_SECRET||''},cloudflareSync,changeFeedIdleGraceMillis:30000,auth,db,messaging:getMessaging(app),projectId,encryptionKey:env.SAARTHI_MANAGED_STORAGE_KEY,
+   globalIdCardBucket,...managedFeatures,firebaseCredentialFingerprint:adminCredentialFingerprint,liveSyncSchools:require('../functions/live-sync-rollout').liveSyncSchools(env),atomicBundleTestSchools:testSchoolId&&env.SAARTHI_ATOMIC_BUNDLE_TEST_ENABLED==='true'?[testSchoolId]:[],edgeRecordParallelism:school=>edgeRecordParallelismForSchool(env,school),repairKnowledgeOptions:{enabled:env.SAARTHI_REPAIR_KNOWLEDGE_ENABLED==='true',privateKey:env.SAARTHI_REPAIR_KNOWLEDGE_PRIVATE_KEY,keyId:env.SAARTHI_REPAIR_KNOWLEDGE_KEY_ID||'repair-v1',reportSalt:env.SAARTHI_REPAIR_KNOWLEDGE_REPORT_SALT},cloudflareAllDataEnabled:env.SAARTHI_CF_ALL_DATA_ENABLED==='true',cloudflareAtomicSmallFiles:env.SAARTHI_CF_ATOMIC_SMALL_FILES==='true'&&env.SAARTHI_CF_ALL_DATA_ENABLED==='true',providerPressureJournal,googleQuotaScopes:JSON.parse(env.SAARTHI_GOOGLE_QUOTA_SCOPES||'{}'),googleOAuth:{clientId:env.SAARTHI_GOOGLE_DESKTOP_CLIENT_ID||'',clientSecret:env.SAARTHI_GOOGLE_DESKTOP_CLIENT_SECRET||''},cloudflareSync,changeFeedIdleGraceMillis:30000,auth,db,legacyDb:firestoreDb,messaging:getMessaging(app),projectId,encryptionKey:env.SAARTHI_MANAGED_STORAGE_KEY,
     ...(testSchoolId?{attendanceCollection:'attendance_test_outbox',attendanceStore:require('../functions/attendance-queue').firestoreAttendanceStore(db,{schoolId:testSchoolId,collectionName:'attendance_test_outbox'})}:{}),
     monitor:require('../functions/managed-monitor').createMonitor({credential:app.options.credential,projectId}),
     cloudflareMonitor:require('../functions/cloudflare-monitor').createCloudflareMonitor({

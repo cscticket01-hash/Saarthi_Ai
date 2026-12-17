@@ -385,36 +385,39 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
   @override
   void initState() {
     super.initState();
-    _load();
-    _timer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) setState(() {});
+    _load().then((_) {
+      if (!mounted) return;
+      if (_data?['backend'] == 'cloudflare_d1') return;
+      _schoolsWatch = FirebaseFirestore.instance
+          .collection('platform_schools')
+          .snapshots()
+          .listen(
+            (_) => _load(silent: true),
+            onError: (Object e) {
+              if (mounted)
+                setState(() => _error = 'Live school updates unavailable: $e');
+            },
+          );
+      _countsWatch = FirebaseFirestore.instance
+          .collection('platform_school_summaries')
+          .snapshots()
+          .listen((_) => _load(silent: true), onError: (Object e) {
+            if (mounted) setState(() => _error = 'Live student counts unavailable: $e');
+          });
+      _licencesWatch = FirebaseFirestore.instance
+          .collection('platform_licenses')
+          .snapshots()
+          .listen(
+            (_) => _load(silent: true),
+            onError: (Object e) {
+              if (mounted)
+                setState(() => _error = 'Live licence updates unavailable: $e');
+            },
+          );
     });
-    _schoolsWatch = FirebaseFirestore.instance
-        .collection('platform_schools')
-        .snapshots()
-        .listen(
-          (_) => _load(silent: true),
-          onError: (Object e) {
-            if (mounted)
-              setState(() => _error = 'Live school updates unavailable: $e');
-          },
-        );
-    _countsWatch = FirebaseFirestore.instance
-        .collection('platform_school_summaries')
-        .snapshots()
-        .listen((_) => _load(silent: true), onError: (Object e) {
-          if (mounted) setState(() => _error = 'Live student counts unavailable: $e');
-        });
-    _licencesWatch = FirebaseFirestore.instance
-        .collection('platform_licenses')
-        .snapshots()
-        .listen(
-          (_) => _load(silent: true),
-          onError: (Object e) {
-            if (mounted)
-              setState(() => _error = 'Live licence updates unavailable: $e');
-          },
-        );
+    _timer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted) _load(silent: true);
+    });
   }
 
   @override
@@ -702,9 +705,17 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
   }
 
   Future<void> _copySetup(dynamic setup) async {
-    // All values are generated alphanumeric strings or a validated project ID.
+    // Escape JS string literals safely even if unexpected characters exist.
     final s = Map<String, dynamic>.from(setup);
-    final fields = s.entries.map((e) => "${e.key}: '${e.value}'").join(',\n  ');
+    String esc(Object? v) => (v?.toString() ?? '')
+        .replaceAll('\\', r'\\')
+        .replaceAll("'", r"\'")
+        .replaceAll('\r', '')
+        .replaceAll('\n', r'\n');
+    final fields = s.entries
+        .where((e) => RegExp(r'^[a-zA-Z0-9_]+$').hasMatch(e.key.toString()))
+        .map((e) => "${e.key}: '${esc(e.value)}'")
+        .join(',\n  ');
     await Clipboard.setData(
       ClipboardData(
         text:

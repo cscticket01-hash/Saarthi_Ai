@@ -225,6 +225,51 @@ class DeveloperInbox extends ChangeNotifier {
         'Sign in to the current school to read developer notifications.',
       );
     final token = await CentralSchoolCloud.firebaseToken();
+    final savedEndpoint = saved['endpoint']?.toString() ?? '';
+    if (cursor == null && saved['managed'] == true && savedEndpoint.isNotEmpty) {
+      try {
+        final cloud = CentralSchoolCloud(
+          endpoint: savedEndpoint,
+          client: _client,
+        );
+        final cfOut = await cloud.api({
+          'action': 'managed/notifications/list',
+          'schoolId': _school,
+        }, token: token);
+        if (cfOut['success'] == true && cfOut['messages'] is List) {
+          final docs = <Map<String, dynamic>>[];
+          for (final item in (cfOut['messages'] as List).whereType<Map>()) {
+            final itemAud = item['audience']?.toString() ?? 'all';
+            if (itemAud != audience) continue;
+            final id = item['id']?.toString() ?? '';
+            final title = item['title']?.toString() ?? '';
+            final msg = item['message']?.toString() ?? item['body']?.toString() ?? '';
+            final createdMs = (item['createdAt'] is num)
+                ? (item['createdAt'] as num).toInt()
+                : DateTime.now().millisecondsSinceEpoch;
+            if (id.isEmpty || title.isEmpty || msg.isEmpty) continue;
+            docs.add({
+              'name':
+                  'projects/$platformProjectId/databases/(default)/documents/platform_developer_notifications/$audience/messages/$id',
+              'fields': {
+                'audience': {'stringValue': audience},
+                'title': {'stringValue': title},
+                'message': {'stringValue': msg},
+                'createdAt': {
+                  'timestampValue': DateTime.fromMillisecondsSinceEpoch(
+                    createdMs,
+                    isUtc: true,
+                  ).toIso8601String(),
+                },
+              },
+            });
+          }
+          return {'documents': docs};
+        }
+      } on CentralCloudException catch (e) {
+        if (e.status != 400 && e.status != 404) rethrow;
+      } catch (_) {}
+    }
     final uri =
         Uri.parse(
           '$platformFirestoreUrl/platform_developer_notifications/$audience/messages',

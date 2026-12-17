@@ -149,15 +149,23 @@ class Window {
 
   void open(String url, String target) {
     final value = url.trim();
-    if (value.isEmpty) return;
+    if (value.isEmpty ||
+        value.contains(RegExp(r'[\r\n\x00"&|^<>`$%]'))) {
+      return;
+    }
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        !const {'http', 'https', 'mailto'}.contains(uri.scheme.toLowerCase())) {
+      return;
+    }
 
     unawaited(
       (() async {
         try {
           await io.Process.start(
-            'cmd.exe',
-            <String>['/c', 'start', '', value],
-            runInShell: true,
+            'rundll32.exe',
+            <String>['url.dll,FileProtocolHandler', uri.toString()],
+            runInShell: false,
             mode: io.ProcessStartMode.detached,
           );
         } catch (_) {}

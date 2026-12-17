@@ -28,7 +28,7 @@ function protect(value,key){if(!/^[a-f0-9]{64}$/i.test(key||''))fail(503,'Manage
 function unprotect(v,key){if(!/^[a-f0-9]{64}$/i.test(key||''))fail(503,'Managed storage encryption is not configured');const c=createDecipheriv('aes-256-gcm',Buffer.from(key,'hex'),Buffer.from(v.iv,'hex'));c.setAuthTag(Buffer.from(v.tag,'hex'));return Buffer.concat([c.update(Buffer.from(v.body,'base64')),c.final()]).toString('utf8');}
 function scriptUrl(value){try{const u=new URL(value);if(u.protocol==='https:'&&u.hostname==='script.google.com'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&/^\/macros\/s\/[A-Za-z0-9_-]{10,300}\/exec$/.test(u.pathname))return u.href;}catch{}fail(400,'Use the exact school Apps Script /exec URL');}
 function clean(value,depth=0){if(depth>12)fail(400,'Record is too deeply nested');if(Array.isArray(value))return value.map(v=>clean(v,depth+1));if(value&&typeof value==='object'){const out={};for(const [k,v]of Object.entries(value)){if(['__proto__','prototype','constructor'].includes(k)||(/password|token|secret|private_key|base64|localpath/i.test(k)&&k!=='mobileLinkToken'))fail(400,'Secrets and media cannot be stored in school records');out[k]=clean(v,depth+1);}return out;}if(typeof value==='string'&&value.startsWith('data:'))fail(400,'Media belongs in Drive files');return value;}
-function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null,liveSyncSchools=[],atomicBundleTestSchools=[],edgeRecordParallelism=1,cloudflareAtomicSmallFiles=false,repairKnowledgeOptions={},firebaseCredentialFingerprint=null,cloudflareAllDataEnabled=false,providerPressureJournal=null,googleQuotaScopes={},googleOAuth=null,changeFeedIdleGraceMillis=0,deviceAccessEnforced=false,deviceManagementEnabled=false,deviceEnrollmentEnabled=false,deviceOfflinePrivateKey,deviceOfflineWindowMs,deviceStore,studentImportEnabled=false,cardIssueEnabled=false,cardReaderEnforced=false,cardReaderPrivateKey,auth,db,projectId,encryptionKey,fetchImpl=fetch,now=Date.now,cloudflareSync=null,attendanceStore,attendanceCollection='attendance_outbox',messaging,scheduleHint=callback=>setTimeout(callback,250),pushDiagnostics=entry=>console.info(JSON.stringify(entry)),monitor=async()=>({available:false,reason:'Monitoring access has not been configured'}),cloudflareMonitor=async()=>({available:false,reason:'Cloudflare analytics not configured'})}){
+function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null,liveSyncSchools=[],atomicBundleTestSchools=[],edgeRecordParallelism=1,cloudflareAtomicSmallFiles=false,repairKnowledgeOptions={},firebaseCredentialFingerprint=null,cloudflareAllDataEnabled=false,providerPressureJournal=null,googleQuotaScopes={},googleOAuth=null,changeFeedIdleGraceMillis=0,deviceAccessEnforced=false,deviceManagementEnabled=false,deviceEnrollmentEnabled=false,deviceOfflinePrivateKey,deviceOfflineWindowMs,deviceStore,studentImportEnabled=false,cardIssueEnabled=false,cardReaderEnforced=false,cardReaderPrivateKey,auth,db,legacyDb=null,projectId,encryptionKey,fetchImpl=fetch,now=Date.now,cloudflareSync=null,attendanceStore,attendanceCollection='attendance_outbox',messaging,scheduleHint=callback=>setTimeout(callback,250),pushDiagnostics=entry=>console.info(JSON.stringify(entry)),monitor=async()=>({available:false,reason:'Monitoring access has not been configured'}),cloudflareMonitor=async()=>({available:false,reason:'Cloudflare analytics not configured'})}){
  const oauthDriveStorage=createOAuthDriveStorage({googleOAuth,fetchImpl,now});
  const otpModule=mobileLoginOtpConfig?require('./mobile-login-otp'):null;
  const mobileLoginOtp=otpModule?.createMobileLoginOtp({db,now,secret:mobileLoginOtpConfig.secret,
@@ -66,7 +66,7 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
  }
  const readCard=(schoolId,request)=>cardReader.authorizeOnline({schoolId,deviceId:request.deviceId,sessionToken:request.sessionToken,cardAuthorizationToken:request.cardAuthorizationToken,role:request.role,personId:request.personId,documentId:request.documentId,linkToken:request.linkToken,cardIssueId:request.cardIssueId});
  if(!['attendance_outbox','attendance_test_outbox'].includes(attendanceCollection))throw Error('Invalid attendance collection');
- const mobileStates=new Map(),storageStates=new Map(),developerViews=new Map(),readViews=new Map(),uploadCapabilities=new Map();
+ const mobileStates=new Map(),storageStates=new Map(),developerViews=new Map(),developerOverviews=new Map(),readViews=new Map(),uploadCapabilities=new Map();
  let readBytes=0,viewHits=0,viewMisses=0;
  function evictRead(key){const entry=readViews.get(key);if(entry){readBytes-=entry.bytes;readViews.delete(key);}}
  const otpCapabilities=new Map();
@@ -81,7 +81,7 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
    fail(502,'Mobile server readiness could not be verified','MOBILE_HEALTH_UNVERIFIED');
   return capability.mobileLoginOtpVersion===1;
  }
- function invalidate(id){otpCapabilities.delete(id);mobileStates.delete(id);storageStates.delete(id);developerViews.delete(id);for(const [key,entry]of readViews)if(entry.schoolId===id)evictRead(key);}
+ function invalidate(id){otpCapabilities.delete(id);mobileStates.delete(id);storageStates.delete(id);developerViews.delete(id);developerOverviews.delete(id);for(const [key,entry]of readViews)if(entry.schoolId===id)evictRead(key);}
  async function readView(schoolId,body,read,mobile=false){
   const key=schoolId+':'+hash(JSON.stringify(body)),old=readViews.get(key);
   if(old&&old.until>now()){viewHits++;return structuredClone(await old.promise);}
@@ -767,6 +767,22 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
   return {success:true,schoolId:b.schoolId,...result};
  }
 
+ if(action==='managed/platform/status'){
+  const kind=String(b.kind||''),targetId=String(b.id||'').trim();
+  if(!['block','license','trial'].includes(kind)||!/^[a-zA-Z0-9_-]{5,100}$/.test(targetId))fail(400,'Invalid platform status lookup');
+  if(kind==='block'){
+   const s=await db.doc('platform_school_blocks/'+targetId).get();
+   return {success:true,exists:s.exists,blocked:s.exists&&s.data()?.blocked===true};
+  }
+  if(kind==='license'){
+   const s=await db.doc('platform_license_status/'+targetId).get();
+   const d=s.exists?s.data()||{}:{};
+   return {success:true,exists:s.exists,data:s.exists?{revoked:d.revoked===true,expiresAt:d.expiresAt??0,days:d.days??0,schoolId:d.schoolId||''}:null};
+  }
+  const s=await db.doc('platform_school_trials/'+targetId).get();
+  const d=s.exists?s.data()||{}:{};
+  return {success:true,exists:s.exists,data:s.exists?{createdAt:d.createdAt??0}:null};
+ }
  // This capability authorizes ONLY a bounded presence write, never school data.
  // Membership/licence revocation is rechecked when the 15-minute lease renews.
  if(action==='managed/presence' && !deviceAccessEnforced && !deviceManagementEnabled){
@@ -831,6 +847,71 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
    return {success:true,...result};
   }
   if(action==='developer/managed/monitor'){const started=now();const [metrics,cloudflare]=await Promise.all([monitor(),cloudflareMonitor()]);return {success:true,projectId,responseMs:now()-started,measuredAt:now(),metrics,cloudflare};}
+  if(action==='developer/managed/platform/dashboard'){
+   const mapSnap=(snap)=>snap.docs.map(d=>({id:d.id,...(d.data()||{})}));
+   const [schools,summaries,licenses,trials,receipts,complaints]=await Promise.all([
+    db.collection('platform_schools').get().then(mapSnap),
+    db.collection('platform_school_summaries').get().then(mapSnap),
+    db.collection('platform_licenses').get().then(mapSnap),
+    db.collection('platform_school_trials').get().then(mapSnap),
+    db.collection('platform_licence_receipts').get().then(mapSnap),
+    db.collection('platform_complaints').get().then(mapSnap),
+   ]);
+   return {success:true,backend:db.isCloudflareD1?'cloudflare_d1':'firestore',schools,summaries,licenses,trials,receipts,complaints};
+  }
+  if(action==='developer/managed/notifications/list'){
+   const audience=typeof b.audience==='string'&&b.audience.trim()?b.audience.trim():'all';
+   if(audience!=='all'&&!SCHOOL.test(audience))fail(400,'Invalid notification audience');
+   const snap=await db.collection('platform_developer_notifications/'+audience+'/messages').orderBy('createdAt','desc').limit(100).get();
+   return {success:true,audience,messages:snap.docs.map(d=>({id:d.id,audience,...(d.data()||{})}))};
+  }
+  if(action==='developer/managed/notifications/send'){
+   const audience=typeof b.audience==='string'&&b.audience.trim()?b.audience.trim():'all';
+   if(audience!=='all'&&!SCHOOL.test(audience))fail(400,'Invalid notification audience');
+   const title=String(b.title||'').trim().slice(0,200),message=String(b.message||b.body||'').trim().slice(0,4000);
+   if(!title||!message)fail(400,'Notification title and message required');
+   const t=now(),id=typeof b.id==='string'&&/^[a-zA-Z0-9_-]{4,80}$/.test(b.id)?b.id:randomUUID();
+   const docData={id,audience,title,message,body:message,createdAt:t,updatedAt:t,createdBy:admin.uid,active:true,...(Number.isSafeInteger(b.expiresAt)?{expiresAt:b.expiresAt}:{})};
+   await db.doc('platform_developer_notifications/'+audience+'/messages/'+id).set(docData);
+   await db.collection('platform_audit').add({action,audience,id,actor:admin.uid,at:t});
+   return {success:true,id,audience,notification:docData};
+  }
+  if(action==='developer/managed/complaints/messages'){
+   const cid=String(b.complaintId||'').trim();if(!/^[a-zA-Z0-9_-]{4,120}$/.test(cid))fail(400,'Invalid complaint ID');
+   const snap=await db.collection('platform_complaints/'+cid+'/messages').orderBy('createdAt','asc').limit(200).get();
+   return {success:true,complaintId:cid,messages:snap.docs.map(d=>({id:d.id,...(d.data()||{})}))};
+  }
+  if(action==='developer/managed/complaints/reply'){
+   const cid=String(b.complaintId||'').trim(),text=String(b.message||'').trim().slice(0,3000);
+   if(!/^[a-zA-Z0-9_-]{4,120}$/.test(cid)||!text)fail(400,'Complaint ID and reply message required');
+   const t=now(),msgId=randomUUID();
+   await db.runTransaction(async tx=>{
+    const cref=db.doc('platform_complaints/'+cid),cs=await tx.get(cref);
+    if(!cs.exists)fail(404,'Complaint not found');
+    tx.set(db.doc('platform_complaints/'+cid+'/messages/'+msgId),{sender:'developer',senderUid:admin.uid,message:text,createdAt:t});
+    tx.set(cref,{updatedAt:t,lastDeveloperReplyAt:t},{merge:true});
+   });
+   return {success:true,complaintId:cid,messageId:msgId};
+  }
+  if(action==='developer/managed/complaints/status'){
+   const cid=String(b.complaintId||'').trim(),statusVal=String(b.status||'').trim();
+   if(!/^[a-zA-Z0-9_-]{4,120}$/.test(cid)||!['open','in_progress','resolved'].includes(statusVal))fail(400,'Invalid complaint status');
+   await db.doc('platform_complaints/'+cid).set({status:statusVal,updatedAt:now(),...(statusVal==='resolved'?{resolvedAt:now()}:{})},{merge:true});
+   return {success:true,complaintId:cid,status:statusVal};
+  }
+  if(action==='developer/managed/migrate-firestore-to-d1'){
+   if(!db.isCloudflareD1||typeof db.seedDocs!=='function'||!legacyDb)fail(400,'Cloudflare D1 adapter and legacy Firestore DB required for migration');
+   const defaultCols=['school_memberships','schools','platform_schools','school_entitlements','school_storage_private','managed_pc_registries','platform_licenses','platform_license_status','platform_licence_receipts','platform_school_trials','platform_device_trials','platform_school_blocks','platform_school_summaries','platform_configuration','platform_feature_controls','school_theme_state','school_admin_security','school_registration_profiles','platform_complaints','global_id_card_library','global_id_card_families','global_id_card_entitlements','global_id_card_storage','managed_notification_devices'];
+   const cols=Array.isArray(b.collections)&&b.collections.length?b.collections.filter(c=>typeof c==='string'&&/^[a-z0-9_]{2,64}$/.test(c)):defaultCols;
+   const summary={};
+   for(const col of cols){
+    const snap=await legacyDb.collection(col).get();
+    const docs=snap.docs.map(d=>({path:col+'/'+d.id,data:d.data()||{}}));
+    summary[col]=await db.seedDocs(docs);
+   }
+   db.clearCache?.();
+   return {success:true,migrated:summary};
+  }
   if(!SCHOOL.test(id||''))fail(400,'Invalid school ID');if(!['developer/managed/exams','developer/managed/view','developer/managed/sync/status','developer/managed/overview'].includes(action))invalidate(id);const school=await cachedRead(developerViews,id,()=>db.doc('platform_schools/'+id).get());if(!school.exists||school.data().managed!==true)fail(404,'Managed school not found');const data=school.data(),ref=db.doc('school_entitlements/'+id);
   if(action==='developer/managed/features/get'||action==='developer/managed/features/set'){
    if(data.deletedAt)fail(409,'Archived school cannot change features');
@@ -855,6 +936,8 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
   }
   if(action==='developer/managed/overview'){
    // Developer-only aggregate, never record payloads or device credentials.
+   const cachedOv=developerOverviews.get(id);
+   if(cachedOv&&now()-cachedOv.at<45000&&b.force!==true)return cachedOv.value;
    const registry=await db.doc('managed_pc_registries/'+id).get();
    const row=registry.exists?registry.data():null;
    if(row&&(row.schoolId!==id||row.schemaVersion!==1||
@@ -882,8 +965,10 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
      await db.doc('platform_schools/'+id).set({
       studentCount:m.studentCount,driveBytes:m.driveBytes,
       driveBytesPartial:m.partial,summaryAt},{merge:true});
-     return {...result,studentCount:m.studentCount,driveBytes:m.driveBytes,
+     const val={...result,studentCount:m.studentCount,driveBytes:m.driveBytes,
        driveBytesPartial:m.partial,summaryAt};
+     developerOverviews.set(id,{at:now(),value:val});
+     return val;
     }catch(error){
      // No fabricated zero; keep last known values and allow a later refresh.
      return {...result,...(cachedGood?{
@@ -892,10 +977,12 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
      }:{}),summaryError:'School Drive summary not verified; retry later'};
     }
    }
-   return {...result,...(cachedGood?{
+   const fallbackVal={...result,...(cachedGood?{
      studentCount:data.studentCount,driveBytes:data.driveBytes,
      driveBytesPartial:data.driveBytesPartial===true,summaryAt:data.summaryAt,
    }:{}),...(cachedGood?{}:{summaryError:'School Drive not connected or not yet measured'})};
+   if(cachedGood)developerOverviews.set(id,{at:now(),value:fallbackVal});
+   return fallbackVal;
   }
   if(action==='developer/managed/sync/status'){
    // Dashboard evidence must not be revived by a cached developer profile.
@@ -1466,6 +1553,14 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
  }
  if(action==='managed/session'){const access=lease(m);let appearance;if(b.appearance===true){appearance={...DEFAULT_THEME};try{appearance=await windowsTheme.readSchool(m.schoolId);}catch(_){/* Presentation failure must not deny school access. */}}const registration=await db.doc('school_registration_profiles/'+m.schoolId).get();const account=await db.doc('platform_schools/'+m.schoolId).get();access.registrationState=registration.exists?'complete':account.data()?.registrationState==='new'?'new':'unknown';await db.doc('platform_schools/'+m.schoolId).set({lastSeenAt:access.allowed?now():0},{merge:true});const storage=await db.doc('school_storage_private/'+m.schoolId).get();return {...access,...(appearance?{windowsTheme:appearance}:{}),deviceEnforced:deviceDecision.deviceEnforced===true,...(deviceDecision.deviceManaged===true?{deviceManaged:true,device:deviceDecision.device}:{}),...(deviceDecision.deviceEnforced===true?{device:deviceDecision.device,offlineLease:deviceDecision.offlineLease,offlineExpiresAt:deviceDecision.offlineExpiresAt}:{}),presenceToken:presence(m,access),storageReady:storage.exists&&storage.data().ready===true,scriptUrl:storage.exists?(storage.data().url||''):'',...(storage.exists&&storage.data().mode?{storageMode:storage.data().mode}:{}),...(storage.exists&&storage.data().googleEmail?{googleEmail:storage.data().googleEmail}:{})};}
  if(action==='managed/disconnect'){invalidate(m.schoolId);await db.doc('platform_schools/'+m.schoolId).set({lastSeenAt:0},{merge:true});return {success:true};}
+  if(action==='managed/notifications/list'){
+   const [allSnap,schoolSnap]=await Promise.all([
+    db.collection('platform_developer_notifications/all/messages').orderBy('createdAt','desc').limit(50).get(),
+    db.collection('platform_developer_notifications/'+m.schoolId+'/messages').orderBy('createdAt','desc').limit(50).get(),
+   ]);
+   const items=[...allSnap.docs.map(d=>({id:d.id,audience:'all',...(d.data()||{})})),...schoolSnap.docs.map(d=>({id:d.id,audience:m.schoolId,...(d.data()||{})}))].sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0));
+   return {success:true,schoolId:m.schoolId,messages:items};
+  }
  if(action==='managed/summary'){
   if(!lease(m).allowed||m.entitlement.status!=='trial'&&m.entitlement.activated!==true)fail(403,'School licence is inactive');
   const school=await db.doc('platform_schools/'+m.schoolId).get();

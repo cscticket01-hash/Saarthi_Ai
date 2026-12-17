@@ -381,6 +381,9 @@ class CentralSchoolCloud {
         'SCRIPT_OPERATION_FAILED': 'School Google storage rejected the operation. Existing data and pending changes are retained; owner diagnostics are required.',
         'SCRIPT_TIMEOUT': 'School Google storage timed out. Pending changes are retained; retry is delayed.',
         'SCRIPT_QUOTA_EXCEEDED': 'School Google storage quota is temporarily exhausted. Pending changes are retained.',
+        'FIREBASE_QUOTA_EXCEEDED': 'Central database quota is temporarily exceeded. Retry shortly or upgrade the backend plan.',
+        'CLOUDFLARE_QUOTA_EXCEEDED': 'Cloudflare edge sync quota is temporarily exceeded. Pending changes are retained.',
+        'PROVIDER_PRESSURE_UNAVAILABLE': 'Central sync coordination is temporarily unavailable. Pending changes are retained.',
         'SCRIPT_PERMISSION_DENIED': 'School Google storage authorization needs owner review. Pending changes are retained.',
         'RECORD_REVISION_CONFLICT': 'Record revision conflict.',
         'OPERATION_ID_CONFLICT': 'Sync operation ID conflict. Original operation retained; review before retrying.',
@@ -461,8 +464,8 @@ class CentralSchoolCloud {
         stage,
         '$endpointLabel failed (HTTP ${response.statusCode}).$detail $help$ref',
         diagnosticCode: diagnosticCode,
-        retryAfterMs: body is Map && body['retryAfterMs'] is num
-            ? (body['retryAfterMs'] as num).toInt().clamp(0, 86400000).toInt() : 0,
+        retryAfterMs: errorBody['retryAfterMs'] is num
+            ? (errorBody['retryAfterMs'] as num).toInt().clamp(0, 86400000).toInt() : 0,
         invalidRefresh:
             stage == 'firebase_refresh' &&
             response.statusCode == 400 &&
