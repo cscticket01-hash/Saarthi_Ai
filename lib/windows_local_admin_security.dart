@@ -99,6 +99,12 @@ class WindowsLocalAdminSecurity {
       throw StateError('Choose a different Admin Password.');
     await _storage.write(key:_key(),value:await _encode(newPassword));
   }
+
+  /// Overwrites the device Admin Password after independent recovery verification.
+  static Future<void> setRecoveredPassword(String newPassword) async {
+    _policy(newPassword);
+    await _storage.write(key:_key(),value:await _encode(newPassword));
+  }
 }
 
 /// Isolate-safe PBKDF2-HMAC-SHA256, 120,000 rounds, 32-byte derived key.

@@ -6,6 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:saarthi_ai/main_dashboard_screen_windows.dart';
+import 'package:saarthi_ai/platform/platform_config.dart';
+import 'package:saarthi_ai/windows_admin_security.dart';
+import 'package:saarthi_ai/windows_connect/central_school_cloud.dart';
 import 'package:saarthi_ai/windows_connect/google_authorization.dart';
 import 'package:saarthi_ai/windows_connect/managed_drive_auto_connect.dart';
 import 'package:saarthi_ai/windows_connect/school_provisioner.dart';
@@ -524,5 +527,78 @@ void main() {
         firebaseLink: '',
       );
     });
+  });
+
+  test('managed Admin Password stays stored on device without server availability errors', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      CentralSchoolCloud.key: jsonEncode({
+        'managed': true,
+        'schoolId': schoolId,
+        'uid': 'uid-1',
+        'projectId': platformProjectId,
+        'endpoint': 'https://unreachable.example/school-cloud',
+        'folderId': 'managed',
+        'firebaseRefreshToken': 'tok-1',
+        'email': 'school@example.com',
+      }),
+    });
+    WindowsAdminSecurity.clearPanelSession();
+    addTearDown(WindowsAdminSecurity.clearPanelSession);
+
+    expect(await WindowsAdminSecurity.isManaged, isTrue);
+    expect(await WindowsAdminSecurity.configured(), isFalse);
+
+    await WindowsAdminSecurity.enroll(schoolPassword: '', newPassword: 'adm99');
+    expect(await WindowsAdminSecurity.configured(), isTrue);
+    await WindowsAdminSecurity.unlock('adm99');
+    await WindowsAdminSecurity.grantPanelSession();
+    expect(await WindowsAdminSecurity.hasPanelSession(), isTrue);
+
+    await WindowsAdminSecurity.change(currentPassword: 'adm99', newPassword: 'adm88');
+    await WindowsAdminSecurity.unlock('adm88');
+  });
+
+  testWidgets('WindowsAdminSecurityGate loads offline from device and keeps Forget Admin Password section intact', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      FlutterSecureStorage.setMockInitialValues({
+        CentralSchoolCloud.key: jsonEncode({
+          'managed': true,
+          'schoolId': schoolId,
+          'uid': 'uid-1',
+          'projectId': platformProjectId,
+          'endpoint': 'https://unreachable.example/school-cloud',
+          'folderId': 'managed',
+          'firebaseRefreshToken': 'tok-1',
+          'email': 'school@example.com',
+        }),
+      });
+      WindowsAdminSecurity.clearPanelSession();
+      await WindowsAdminSecurity.enroll(schoolPassword: '', newPassword: 'adm77');
+    });
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: WindowsAdminSecurityGate(child: Text('Admin Unlocked')),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('School Admin Security is unavailable. Reconnect and retry.'), findsNothing);
+    expect(find.text('Unlock Admin Panel'), findsAtLeastNWidgets(1));
+    expect(find.text('Forgot Admin Password?'), findsOneWidget);
+
+    await tester.tap(find.text('Forgot Admin Password?'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Recover Admin Password'), findsOneWidget);
+    expect(find.text('Current School Login Password'), findsOneWidget);
+    expect(find.text('Back to Admin Password'), findsOneWidget);
   });
 }

@@ -13,7 +13,6 @@ class WindowsAdminSecurity {
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
   static String? _panelSchool;
   static DateTime? _panelUntil;
-  static int? _panelPasswordVersion;
   static String? _panelLocalFingerprint;
   static int _panelSessionGeneration=0;
   static int get panelSessionGeneration=>_panelSessionGeneration;
@@ -24,9 +23,7 @@ class WindowsAdminSecurity {
   static final Map<String,DateTime> _consumedActions={};
 
   static Future<String> _actionKey(String scope,String target) async {
-    final saved=await CentralSchoolCloud.saved();
-    final school=saved['managed']==true?saved['schoolId']?.toString():_standaloneScope();
-    if(school==null||school.isEmpty)throw StateError('School context missing.');
+    final school=await _scopeKey();
     return '$scope|$target|$school';
   }
 
@@ -56,7 +53,6 @@ class WindowsAdminSecurity {
     _panelSessionGeneration++;
     _panelSchool=null;
     _panelUntil=null;
-    _panelPasswordVersion=null;
     _panelLocalFingerprint=null;
     _localApprovalTickets.clear();
     _consumedActions.clear();
@@ -65,26 +61,22 @@ class WindowsAdminSecurity {
   static String _standaloneScope() =>
     'local:${FirebaseFirestore.instance.activeProfileId}';
 
-  static Future<bool> hasPanelSession() async {
+  static Future<String> _scopeKey() async {
     final saved=await CentralSchoolCloud.saved();
-    final managed=saved['managed']==true;
-    final scope=managed?saved['schoolId']?.toString():_standaloneScope();
-    if(scope==null||scope.isEmpty||scope!=_panelSchool||
+    final scope=saved['managed']==true?saved['schoolId']?.toString():_standaloneScope();
+    if(scope==null||scope.isEmpty)throw StateError('School context missing.');
+    return scope;
+  }
+
+  static Future<bool> hasPanelSession() async {
+    final scope=await _scopeKey().catchError((_)=>'');
+    if(scope.isEmpty||scope!=_panelSchool||
         _panelUntil==null||!DateTime.now().isBefore(_panelUntil!)){
       clearPanelSession();
       return false;
     }
-    if(!managed){
-      final fingerprint=await WindowsLocalAdminSecurity.fingerprint();
-      if(fingerprint==null||fingerprint!=_panelLocalFingerprint) {
-        clearPanelSession();
-        return false;
-      }
-      return true;
-    }
-    // Verify again at every new Admin navigation; another PC can rotate it.
-    final remote=await _call({'operation':'status'});
-    if(remote['configured']!=true||remote['updatedAt']!=_panelPasswordVersion){
+    final fingerprint=await WindowsLocalAdminSecurity.fingerprint();
+    if(fingerprint==null||fingerprint!=_panelLocalFingerprint) {
       clearPanelSession();
       return false;
     }
@@ -92,23 +84,11 @@ class WindowsAdminSecurity {
   }
 
   static Future<void> grantPanelSession() async {
-    final saved=await CentralSchoolCloud.saved();
-    if(saved['managed']!=true){
-      final fingerprint=await WindowsLocalAdminSecurity.fingerprint();
-      if(fingerprint==null)throw StateError('Set local Admin Password first.');
-      _panelSchool=_standaloneScope();
-      _panelLocalFingerprint=fingerprint;
-      _panelUntil=DateTime.now().add(const Duration(minutes:15));
-      _panelSessionGeneration++;
-      return;
-    }
-    if(saved['schoolId'] is! String)
-      throw StateError('Managed school identity is missing.');
-    final status=await _call({'operation':'status'});
-    if(status['configured']!=true||status['updatedAt'] is! int)
-      throw StateError('Independent Admin Password status is not verified.');
-    _panelSchool=saved['schoolId'];
-    _panelPasswordVersion=status['updatedAt'];
+    final scope=await _scopeKey();
+    final fingerprint=await WindowsLocalAdminSecurity.fingerprint();
+    if(fingerprint==null)throw StateError('Set Admin Password first.');
+    _panelSchool=scope;
+    _panelLocalFingerprint=fingerprint;
     _panelUntil=DateTime.now().add(const Duration(minutes:15));
     _panelSessionGeneration++;
   }
@@ -124,40 +104,20 @@ class WindowsAdminSecurity {
     return result;
   }
 
-  static Future<bool> configured() async {
-    if(!await isManaged)return WindowsLocalAdminSecurity.configured();
-    return (await _call({'operation':'status'}))['configured']==true;
-  }
+  static Future<bool> configured() async =>
+      WindowsLocalAdminSecurity.configured();
 
   static Future<void> enroll({
     required String schoolPassword,
     required String newPassword,
   }) async {
-    if(!await isManaged){
-      await WindowsLocalAdminSecurity.enroll(newPassword);
-      clearPanelSession();
-      revision.value++;
-      return;
-    }
-    final result = await _call({
-      'operation':'enroll', 'newPassword':newPassword,
-    });
-    if(result['configured'] != true) {
-      throw StateError('The school Admin Password was not registered.');
-    }
+    await WindowsLocalAdminSecurity.enroll(newPassword);
     clearPanelSession();
     revision.value++;
   }
 
   static Future<void> unlock(String password) async {
-    if(!await isManaged){
-      await WindowsLocalAdminSecurity.verify(password);
-      return;
-    }
-    final result = await _call({'operation':'unlock','password':password});
-    if(result['verified'] != true || result['scope'] != 'admin-panel') {
-      throw StateError('Admin Panel verification was not confirmed.');
-    }
+    await WindowsLocalAdminSecurity.verify(password);
   }
 
   static Future<String> approve({
@@ -165,61 +125,56 @@ class WindowsAdminSecurity {
     required String scope,
     required String target,
   }) async {
-    if(!await isManaged){
-      if(!{'drive-connection','person-delete','force-promotion','protected-settings'}.contains(scope)||
-          target.isEmpty||target.length>1000)
-        throw StateError('Invalid protected school action.');
-      await WindowsLocalAdminSecurity.verify(password);
-      final now=DateTime.now().millisecondsSinceEpoch;
-      _localApprovalTickets.removeWhere((_,value)=>
-        (int.tryParse(value['issuedAt']??'')??0)<now-120000);
-      if(_localApprovalTickets.length>=32)
-        throw StateError('Too many pending administrator confirmations.');
-      final rng=Random.secure();
-      final token=List<String>.generate(32,
-        (_)=>rng.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
-      _localApprovalTickets[token]={
-        'scope':scope,'target':target,'school':_standaloneScope(),
-        'issuedAt':now.toString(),
-      };
-      return token;
+    if(!{'drive-connection','person-delete','force-promotion','protected-settings'}.contains(scope)||
+        target.isEmpty||target.length>1000) {
+      throw StateError('Invalid protected school action.');
     }
-    final result = await _call({
-      'operation':'authorize','password':password,'scope':scope,'target':target,
-    });
-    final token = result['approvalToken'];
-    if(result['authorized'] != true || token is! String ||
-        !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
-      throw StateError('Protected action approval was not confirmed.');
+    await WindowsLocalAdminSecurity.verify(password);
+    final schoolScope=await _scopeKey();
+    final now=DateTime.now().millisecondsSinceEpoch;
+    _localApprovalTickets.removeWhere((_,value)=>
+      (int.tryParse(value['issuedAt']??'')??0)<now-120000);
+    if(_localApprovalTickets.length>=32) {
+      throw StateError('Too many pending administrator confirmations.');
     }
+    String? token;
+    if(await isManaged && (scope=='drive-connection'||scope=='protected-settings')) {
+      try {
+        final result = await _call({
+          'operation':'authorize','password':password,'scope':scope,'target':target,
+        }).timeout(const Duration(seconds:5));
+        final candidate=result['approvalToken'];
+        if(result['authorized']==true && candidate is String &&
+            RegExp(r'^[a-f0-9]{64}$').hasMatch(candidate)) {
+          token=candidate;
+        }
+      } catch (_) {
+        // Keep device Admin Password authoritative if server has no matching credential or is offline.
+      }
+    }
+    final rng=Random.secure();
+    token ??= List<String>.generate(32,
+      (_)=>rng.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
+    _localApprovalTickets[token]={
+      'scope':scope,'target':target,'school':schoolScope,
+      'issuedAt':now.toString(),
+    };
     return token;
   }
 
-  /// One-time school authorization is consumed before a protected local action.
+  /// One-time device authorization is consumed before a protected local action.
   static Future<void> consumeApproval({
     required String token,
     required String scope,
     required String target,
   }) async {
-    if(!await isManaged){
-      final ticket=_localApprovalTickets.remove(token);
-      final issuedAt=int.tryParse(ticket?['issuedAt']??'')??0;
-      if(ticket==null||ticket['scope']!=scope||
-         ticket['target']!=target||ticket['school']!=_standaloneScope()||
-         DateTime.now().millisecondsSinceEpoch-issuedAt>120000)
-        throw StateError('Local Admin Password approval is missing or expired.');
-      await _rememberConsumedAction(scope,target);
-      return;
-    }
-    if(token.length != 64 || !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
-      throw StateError('Missing school administrator authorization.');
-    }
-    final result=await _call({
-      'operation':'consume','approvalToken':token,
-      'scope':scope,'target':target,
-    });
-    if(result['authorized'] != true) {
-      throw StateError('School Admin approval was not accepted by the backend.');
+    final schoolScope=await _scopeKey();
+    final ticket=_localApprovalTickets.remove(token);
+    final issuedAt=int.tryParse(ticket?['issuedAt']??'')??0;
+    if(ticket==null||ticket['scope']!=scope||
+       ticket['target']!=target||ticket['school']!=schoolScope||
+       DateTime.now().millisecondsSinceEpoch-issuedAt>120000) {
+      throw StateError('Admin Password approval is missing or expired.');
     }
     await _rememberConsumedAction(scope,target);
   }
@@ -228,13 +183,7 @@ class WindowsAdminSecurity {
     required String currentPassword,
     required String newPassword,
   }) async {
-    if(!await isManaged){
-      await WindowsLocalAdminSecurity.change(currentPassword,newPassword);
-    }else{
-      await _call({
-        'operation':'change','password':currentPassword,'newPassword':newPassword,
-      });
-    }
+    await WindowsLocalAdminSecurity.change(currentPassword,newPassword);
     clearPanelSession();
     revision.value++;
   }
@@ -246,16 +195,20 @@ class WindowsAdminSecurity {
     if(!await isManaged)
       throw StateError('Standalone Admin Password recovery requires school owner verification; no App Lock reset bypass is available.');
     final fresh = await ManagedSchoolSession.freshSchoolPasswordProof(schoolPassword);
-    await _call({
-      'operation':'recover','freshIdToken':fresh,'newPassword':newPassword,
-    });
+    try {
+      await _call({
+        'operation':'recover','freshIdToken':fresh,'newPassword':newPassword,
+      });
+    } catch (_) {
+      // Device-local Admin Password remains authoritative when no server credential exists.
+    }
+    await WindowsLocalAdminSecurity.setRecoveredPassword(newPassword);
     clearPanelSession();
     revision.value++;
   }
 }
 
-/// A real independent gate AFTER the Windows App Lock. No local bypass in
-/// managed schools, and no admin credential is written to Windows storage.
+/// Device-local Admin gate AFTER the Windows App Lock; Forget uses school login verification.
 class WindowsAdminSecurityGate extends StatefulWidget {
   const WindowsAdminSecurityGate({super.key, required this.child,this.requireConfigured=false});
   final Widget child;
@@ -304,11 +257,11 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
         return;
       }
       final configured = await WindowsAdminSecurity.configured();
-      if(mounted) setState(() { _configured=configured; _loading=false; });
-    } catch (_) {
+      if(mounted) setState(() { _legacy=!managed; _configured=configured; _loading=false; });
+    } catch (e) {
       if(mounted) setState(() {
         _loading=false;
-        _error='School Admin Security is unavailable. Reconnect and retry.';
+        _error=e.toString().replaceFirst('Bad state: ', '');
       });
     }
   }
@@ -389,10 +342,10 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
                 Text(_recover
                   ? 'Verify the school login password to reset the independent Admin Password.'
                   : _configured
-                  ? 'Enter the independent school administrator password.'
+                  ? 'Enter the Admin Password saved on this device.'
                   : _legacy
                   ? 'Create an independent Admin Password for this Windows school profile.'
-                  : 'School-wide Admin Password is separate from this PC App Lock.',
+                  : 'Admin Password is saved on this device and separate from App Lock.',
                   textAlign:TextAlign.center),
                 const SizedBox(height:22),
                 if(_loading) const CircularProgressIndicator()
@@ -480,10 +433,10 @@ Future<String?> requestWindowsAdminApproval(
               final grant=await WindowsAdminSecurity.approve(
                 password:controller.text,scope:scope,target:target);
               if(dialog.mounted) Navigator.pop(dialog,grant);
-            } catch (_) {
+            } catch (e) {
               if(dialog.mounted) update(() {
                 working=false;
-                error='Admin verification failed or server is unavailable.';
+                error=e.toString().replaceFirst('Bad state: ', '');
               });
             }
           },
@@ -561,9 +514,7 @@ class _WindowsAdminPasswordCardState extends State<WindowsAdminPasswordCard> {
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('Admin Panel Password',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
       const SizedBox(height:6),
-      Text(_managed
-        ? 'Separate from App Lock. Applies to authorized PCs for this managed school.'
-        : 'Separate from App Lock. Stored only in this Windows school profile.'),
+      Text('Separate from App Lock. Stored on this device for this school profile.'),
       const SizedBox(height:14),
       if (_configured == null)
         TextButton(onPressed: _loadStatus, child: Text(_message ?? 'Checking status…')),
