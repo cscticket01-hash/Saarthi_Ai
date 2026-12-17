@@ -921,6 +921,12 @@ function createOAuthDriveStorage({
               mode: 'oauth_drive',
               googleEmail: googleEmail || '',
               rootFolderId: activeRootId,
+              recordSyncVersion: 2,
+              recordWriteBatchVersion: 1,
+              recordPointReadVersion: 1,
+              uploadResumableVersion: 1,
+              documentVersions: 1,
+              photoReceiptVersion: 1,
             };
           }
           if (action === 'managed_records') {

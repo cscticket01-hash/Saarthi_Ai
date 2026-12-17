@@ -409,4 +409,20 @@ test('oauth_drive mobile_document enforces per-student ownership and mobile_leav
     }),
     (err) => err.status === 400,
   );
+
+  const health = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    googleEmail: 'principal@gmail.com',
+    body: { action: 'managed_health' },
+  });
+  assert.equal(health.success, true);
+  assert.equal(health.storageReady, true);
+  assert.equal(health.recordSyncVersion, 2);
+  assert.equal(health.recordWriteBatchVersion, 1);
+  assert.equal(health.recordPointReadVersion, 1);
+  assert.equal(health.uploadResumableVersion, 1);
+  assert.equal(health.documentVersions, 1);
+  assert.equal(health.photoReceiptVersion, 1);
 });
