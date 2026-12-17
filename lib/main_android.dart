@@ -13,6 +13,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -183,6 +184,27 @@ class _QrScannerState extends State<_QrScanner> {
       if (mounted) setState(() => _error = 'Could not read that image. Choose a clear school ID QR.');
     } finally { _choosingImage = false; }
   }
+  Future<void> _pasteQr() async {
+    final c = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Paste School ID QR'),
+        content: TextField(
+          controller: c,
+          maxLines: 4,
+          decoration: const InputDecoration(hintText: 'Paste QR text or link here'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Continue')),
+        ],
+      ),
+    );
+    if (raw != null && raw.isNotEmpty && mounted) {
+      _accept([Barcode(rawValue: raw)]);
+    }
+  }
   Future<void> _torch() async {
     try {
       await _scanner.toggleTorch();
@@ -253,6 +275,10 @@ class _QrScannerState extends State<_QrScanner> {
                       TextButton.icon(onPressed: _gallery,
                         icon: const Icon(Icons.photo_library_outlined),
                         label: const Text('Gallery')),
+                      if (kIsWeb)
+                        TextButton.icon(onPressed: _pasteQr,
+                          icon: const Icon(Icons.content_paste),
+                          label: const Text('Paste QR')),
                       TextButton.icon(onPressed: _torch,
                         icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
                         label: const Text('Torch')),
@@ -416,6 +442,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
   }
 
   Future<void> _checkPreLoginUpdate() async {
+    if (kIsWeb) return;
     try {
       final res = await SchoolSession.instance.platformCall('updates/latest', {
         'platform': 'android',
@@ -464,11 +491,21 @@ class _SchoolLoginState extends State<_SchoolLogin> {
       MaterialPageRoute(builder: (_) => const _QrScanner()),
     );
     if (link == null || !mounted) return;
+    String? prefillClass;
+    String prefillRoll = '';
+    if (link.role == 'student') {
+      final m = RegExp(r'^Class\s+(1[0-2]|[1-9])_Roll_([A-Za-z0-9-]+)$', caseSensitive: false)
+          .firstMatch(link.personId.trim());
+      if (m != null) {
+        prefillClass = 'Class ${m.group(1)}';
+        prefillRoll = m.group(2)!;
+      }
+    }
     setState(() {
       _link = link;
       _error = null;
-      _studentClass = null;
-      _roll.clear();
+      _studentClass = prefillClass;
+      _roll.text = prefillRoll;
       _dob.clear();
       _otp.clear();
       _maskedEmail = _otpRequestId = null;

@@ -263,7 +263,7 @@ function fromEnvironment(env) {
     if(staging)throw Object.assign(Error('Legacy school operations are disabled in ID library staging'),{status:404});
     return legacyHandle(req);
   };
-  return createHandler({handle,projectId,testSchoolId,runtimeCommit:env.RENDER_GIT_COMMIT,adminCredentialFingerprint,...(wrapping||{}),allowedOrigins:(env.SAARTHI_SCHOOL_WEB_ORIGINS || '').split(',').filter(Boolean),health:async()=>{
+  return createHandler({handle,projectId,testSchoolId,runtimeCommit:env.RENDER_GIT_COMMIT,adminCredentialFingerprint,...(wrapping||{}),allowedOrigins:[...new Set([...(env.SAARTHI_SCHOOL_WEB_ORIGINS || '').split(',').filter(Boolean),'http://localhost:8787','http://127.0.0.1:8787'])],health:async()=>{
     await verifyTest();
     await db.doc('_central_staging_health/runtime').get();
     try{await auth.getUser('__saarthi_staging_health__');}catch(e){if(e.code!=='auth/user-not-found')throw e;}
