@@ -1113,7 +1113,7 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                                     : 'Paid · amount unavailable')
                                 : l['paid'] == true
                                     ? (l['amount'] is num
-                                        ? 'INR ${l['amount']}'
+                                        ? '₹${l['amount']}'
                                         : 'Paid · amount not recorded')
                                     : 'Unpaid'),
                             Text(lastPayment == null ? 'Date unavailable' : _date(lastPayment['at']),
@@ -1444,36 +1444,41 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                       ),
                     ),
                   ),
-                  ...List.generate(
-                    titles.length,
-                    (i) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        selected: _page == i,
-                        selectedColor: _mint,
-                        selectedTileColor: _mint.withOpacity(.1),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        children: List.generate(
+                          titles.length,
+                          (i) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: ListTile(
+                              selected: _page == i,
+                              selectedColor: _mint,
+                              selectedTileColor: _mint.withOpacity(.1),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              leading: Icon(
+                                [
+                                  Icons.grid_view_rounded,
+                                  Icons.school_outlined,
+                                  Icons.vpn_key_outlined,
+                                  Icons.bar_chart_rounded,
+                                  Icons.palette_outlined,
+                                  Icons.manage_accounts_outlined,
+                                  Icons.support_agent_rounded,
+                                  Icons.cloud_outlined,
+                                  Icons.tune_outlined,
+                                ][i],
+                              ),
+                              title: Text(titles[i]),
+                              onTap: () => setState(() => _page = i),
+                            ),
+                          ),
                         ),
-                        leading: Icon(
-                          [
-                            Icons.grid_view_rounded,
-                            Icons.school_outlined,
-                            Icons.vpn_key_outlined,
-                             Icons.bar_chart_rounded,
-                             Icons.palette_outlined,
-                             Icons.manage_accounts_outlined,
-                             Icons.support_agent_rounded,
-                             Icons.cloud_outlined,
-                             Icons.tune_outlined,
-                          ][i],
-                        ),
-                        title: Text(titles[i]),
-                        onTap: () => setState(() => _page = i),
                       ),
                     ),
                   ),
-                  const Spacer(),
                   Text(
                     FirebaseAuth.instance.currentUser?.email ?? '',
                     style: const TextStyle(color: const Color(0xFF8195B2), fontSize: 11),

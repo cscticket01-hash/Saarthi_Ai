@@ -280,6 +280,8 @@ function createCloudflareD1Firestore({
         let serialized = null;
         if (cursor && typeof cursor === 'object' && cursor.ref && typeof cursor.ref.path === 'string') {
           serialized = { path: cursor.ref.path, id: cursor.id };
+        } else if (cursor && typeof cursor === 'object' && typeof cursor.path === 'string') {
+          serialized = { path: cursor.path, id: cursor.id };
         } else {
           serialized = { values: Array.isArray(cursor) ? cursor : [cursor] };
         }

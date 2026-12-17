@@ -488,4 +488,16 @@ test('oauth_drive mobile_document enforces per-student ownership and mobile_leav
   assert.equal(part.committed, true);
   assert.equal(part.offset, photoBytes.length);
   assert(part.fileId);
+
+  const view = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: { action: 'managed_view', knownRevisions: {} },
+  });
+  assert.equal(view.success, true);
+  assert.equal(view.schoolId, schoolId);
+  assert(view.groups.exams);
+  assert(view.groups.school_notices);
+  assert.equal(typeof view.revisions.exams, 'string');
 });

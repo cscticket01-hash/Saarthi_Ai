@@ -1297,6 +1297,40 @@ function createOAuthDriveStorage({
           if (action === 'managed_recycle') {
             return { success: true, schoolId, items: [] };
           }
+          if (action === 'managed_view') {
+            const viewMap = [
+              ['exams', ['exams']],
+              ['examResults', ['exam_center_results', 'exam_results']],
+              ['fee_settings', ['fee_settings']],
+              ['fee_ledger', ['fee_ledger']],
+              ['fee_payments', ['fee_payments']],
+              ['school_notices', ['school_notices']],
+              ['school_config', ['school_config']],
+              ['school_settings', ['school_settings']],
+            ];
+            const known = body.knownRevisions && typeof body.knownRevisions === 'object' ? body.knownRevisions : {};
+            const groups = {};
+            const revisions = {};
+            for (const [groupKey, cols] of viewMap) {
+              const merged = {};
+              const revParts = [];
+              for (const col of cols) {
+                const entry = await loadCollectionStore(token, schoolId, activeRootId, col);
+                revParts.push(entry.state.collectionRevision || 'legacy');
+                for (const [id, rec] of Object.entries(entry.state.records || {})) {
+                  if (rec && !rec._syncDeleted && !rec.deleted) {
+                    merged[id] = { ...rec, id, schoolId };
+                  }
+                }
+              }
+              const rev = sha256Hex(revParts.join('|'));
+              revisions[groupKey] = rev;
+              if (known[groupKey] === rev) continue;
+              const allRows = Object.values(merged);
+              groups[groupKey] = { rows: allRows.slice(0, 100), count: allRows.length };
+            }
+            return { success: true, schoolId, groups, revisions };
+          }
           throw storageError(`Unknown managed storage action: ${action}`, 'SCRIPT_OPERATION_FAILED', 400);
         }),
       );
