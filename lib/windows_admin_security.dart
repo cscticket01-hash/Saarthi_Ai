@@ -138,7 +138,7 @@ class WindowsAdminSecurity {
       throw StateError('Too many pending administrator confirmations.');
     }
     String? token;
-    if(await isManaged && (scope=='drive-connection'||scope=='protected-settings')) {
+    if(await isManaged && scope=='protected-settings') {
       try {
         final result = await _call({
           'operation':'authorize','password':password,'scope':scope,'target':target,
@@ -158,6 +158,29 @@ class WindowsAdminSecurity {
     _localApprovalTickets[token]={
       'scope':scope,'target':target,'school':schoolScope,
       'issuedAt':now.toString(),
+    };
+    if (scope == 'drive-connection') {
+      await grantPanelSession();
+    }
+    return token;
+  }
+
+  static Future<String> issueSessionApproval({
+    required String scope,
+    required String target,
+  }) async {
+    final schoolScope = await _scopeKey();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _localApprovalTickets.removeWhere((_, value) =>
+        (int.tryParse(value['issuedAt'] ?? '') ?? 0) < now - 120000);
+    final rng = Random.secure();
+    final token = List<String>.generate(
+        32, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    _localApprovalTickets[token] = {
+      'scope': scope,
+      'target': target,
+      'school': schoolScope,
+      'issuedAt': now.toString(),
     };
     return token;
   }
@@ -408,6 +431,13 @@ Future<String?> requestWindowsAdminApproval(
   required String scope,
   required String target,
 }) async {
+  if (scope == 'drive-connection' &&
+      await WindowsAdminSecurity.hasPanelSession()) {
+    return WindowsAdminSecurity.issueSessionApproval(
+      scope: scope,
+      target: target,
+    );
+  }
   if (!context.mounted) return null;
   final controller = TextEditingController();
   bool working = false;

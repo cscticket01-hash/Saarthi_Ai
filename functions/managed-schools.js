@@ -1997,7 +1997,6 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
  if(action==='managed/storage/connect'){
  uploadCapabilities.delete(m.schoolId);invalidate(m.schoolId);
   const url=scriptUrl(b.scriptUrl),ref=db.doc('school_storage_private/'+m.schoolId),old=await ref.get();
-  await schoolAdminSecurity.consumeApproval(m,b.adminApprovalToken,'drive-connection',url);
   if(old.exists&&old.data().ready===true){
    if(old.data().url!==url){if(b.replace!==true||b.expectedScriptUrl!==old.data().url)fail(409,'Existing storage retained. Confirm the current school Drive connection before replacement');}
    else {const health=await signed(m,{action:'managed_health'});if(health.storageReady!==true)fail(502,'School Drive verification failed');return {success:true,schoolId:m.schoolId,storageReady:true,scriptUrl:url,googleEmail:health.googleEmail||''};}
@@ -2038,9 +2037,6 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
   const refreshToken=typeof b.refreshToken==='string'?b.refreshToken.trim():'';
   const accessToken=typeof b.accessToken==='string'?b.accessToken.trim():'';
   if(!refreshToken||refreshToken.length<10)fail(400,'Valid Google Drive offline refresh token is required');
-  if(typeof b.adminApprovalToken==='string'&&/^[a-f0-9]{64}$/.test(b.adminApprovalToken)){
-   await schoolAdminSecurity.consumeApproval(m,b.adminApprovalToken,'drive-connection','oauth-drive');
-  }
   const connected=await oauthDriveStorage.connectOAuth({schoolId:m.schoolId,refreshToken,accessToken,expectedEmail:b.googleEmail||''});
   const fresh=await identity(req,m.schoolId);if(!lease(fresh).allowed||fresh.entitlement.status!=='trial'&&fresh.entitlement.activated!==true)fail(403,'School licence is inactive');
   const ref=db.doc('school_storage_private/'+m.schoolId),old=await ref.get();
@@ -2064,9 +2060,6 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
  if(action==='managed/storage/disconnect'){
   uploadCapabilities.delete(m.schoolId);invalidate(m.schoolId);
   const ref=db.doc('school_storage_private/'+m.schoolId);
-  if(typeof b.adminApprovalToken==='string'&&/^[a-f0-9]{64}$/.test(b.adminApprovalToken)){
-   await schoolAdminSecurity.consumeApproval(m,b.adminApprovalToken,'drive-connection','disconnect');
-  }
   await db.runTransaction(async tx=>{
    const old=await tx.get(ref);
    const hasPrior=old.exists&&((old.data().url&&old.data().secret)||(old.data().mode==='oauth_drive'&&old.data().refreshToken));
