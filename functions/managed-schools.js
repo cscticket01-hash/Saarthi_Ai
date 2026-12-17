@@ -711,7 +711,7 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
  async function signedRequestRaw(m,body){const started=performance.now();const s=await cachedRead(storageStates,m.schoolId,()=>db.doc('school_storage_private/'+m.schoolId).get());if(!s.exists||s.data().ready!==true)fail(409,'Developer must connect this school Apps Script first','SCHOOL_STORAGE_NOT_CONNECTED');const c=s.data();
   if(c.mode==='oauth_drive'&&c.refreshToken){
    const driveStarted=performance.now();
-   const out=await oauthDriveStorage.execute({schoolId:m.schoolId,refreshToken:unprotect(c.refreshToken,encryptionKey),rootFolderId:c.rootFolderId||'',googleEmail:c.googleEmail||'',body,lease:lease(m)});
+   const out=await oauthDriveStorage.execute({schoolId:m.schoolId,refreshToken:unprotect(c.refreshToken,encryptionKey),rootFolderId:c.rootFolderId||'',googleEmail:c.googleEmail||'',body,lease:m.entitlement?lease(m):null});
    const verified={...out,syncTiming:{brokerPreparationMillis:Math.round(driveStarted-started),scriptRoundTripMillis:Math.round(performance.now()-driveStarted)}};
    return body.action==='managed_records'&&body.operation==='delete'&&body.deleteEverywhereVersion===1?await deleteEverywhere.finish(m.schoolId,body,verified):verified;
   }
