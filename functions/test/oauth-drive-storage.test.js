@@ -294,3 +294,119 @@ test('managed/storage/connect-oauth binds Drive encrypted, passes check/records/
   assert.equal(reconnected.googleEmail, 'second@gmail.com');
   assert.deepEqual(f.docs.get('school_storage_private/' + B), foreign);
 });
+
+test('oauth_drive mobile_document enforces per-student ownership and mobile_leave_request validates input', async () => {
+  const drive = createMockDriveServer();
+  const storage = createOAuthDriveStorage({
+    googleOAuth: { clientId: 'cid.apps.googleusercontent.com', clientSecret: 'csec' },
+    fetchImpl: (url, opt) => drive.fetchImpl(url, opt),
+  });
+  const schoolId = A;
+  const conn = await storage.connectOAuth({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+  });
+  await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: {
+      action: 'managed_records',
+      operation: 'write',
+      collection: 'students_directory',
+      id: 'Class 1_Roll_1',
+      data: {
+        name: 'Aarav',
+        class: 'Class 1',
+        rollNo: '1',
+        dateOfBirth: '2012-05-10',
+        mobileLinkToken: 'qr-link-token-student-one-1234567890',
+        mobileStableId: 'Class 1_Roll_1',
+      },
+    },
+  });
+  const uploaded = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: {
+      action: 'managed_upload',
+      kind: 'studentDocument',
+      name: 'other_student.pdf',
+      mime: 'application/pdf',
+      base64: Buffer.from('SECRET_DOC').toString('base64'),
+    },
+  });
+  await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: {
+      action: 'managed_records',
+      operation: 'write',
+      collection: 'documents',
+      id: 'doc-student-two',
+      data: {
+        personId: 'Class 1_Roll_2',
+        studentId: 'Class 1_Roll_2',
+        ownerRole: 'student',
+        fileId: uploaded.fileId,
+        documentRevision: 'rev-1',
+      },
+    },
+  });
+  const lease = { schoolId, expiresAt: Date.now() + 60000 };
+  const login = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    lease,
+    body: {
+      action: 'managed_mobile',
+      request: {
+        action: 'mobile_login',
+        role: 'student',
+        personId: 'Class 1_Roll_1',
+        linkToken: 'qr-link-token-student-one-1234567890',
+        dob: '2012-05-10',
+      },
+    },
+  });
+  await assert.rejects(
+    () => storage.execute({
+      schoolId,
+      refreshToken: 'refresh-first-gmail-123456',
+      rootFolderId: conn.rootFolderId,
+      lease,
+      body: {
+        action: 'managed_mobile',
+        request: {
+          action: 'mobile_document',
+          sessionToken: login.sessionToken,
+          documentId: 'doc-student-two',
+        },
+      },
+    }),
+    (err) => err.status === 403 && /not accessible/i.test(err.message),
+  );
+  await assert.rejects(
+    () => storage.execute({
+      schoolId,
+      refreshToken: 'refresh-first-gmail-123456',
+      rootFolderId: conn.rootFolderId,
+      lease,
+      body: {
+        action: 'managed_mobile',
+        request: {
+          action: 'mobile_leave_request',
+          sessionToken: login.sessionToken,
+          startDate: '2026-12-20',
+          endDate: '2026-12-19',
+          reason: 'Family function leave',
+          requestId: 'leave-req-1234567890123456',
+        },
+      },
+    }),
+    (err) => err.status === 400,
+  );
+});

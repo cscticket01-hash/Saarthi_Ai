@@ -721,13 +721,21 @@ function createOAuthDriveStorage({
     }
     if (action === 'mobile_document') {
       const doc = await getDoc('documents', String(request.documentId || ''));
-      if (!doc) throw storageError('School document is not accessible', 'SCRIPT_OPERATION_FAILED', 403);
+      const ownsDoc = !!doc && !doc.deleted && !doc._syncDeleted &&
+        ((doc.personId === personId) ||
+         (doc.studentId === person.id && (!doc.ownerRole || doc.ownerRole === sessionDoc.role)));
+      if (!ownsDoc) {
+        throw storageError('School document is not accessible', 'SCRIPT_OPERATION_FAILED', 403);
+      }
       if (request.knownRevision && request.knownRevision === doc.documentRevision) {
         return { projectId: schoolId, unchanged: true, documentRevision: doc.documentRevision };
       }
       const meta = await verifySchoolFile(token, schoolId, doc.fileId);
       const resp = await driveJson(token, `files/${encodeURIComponent(doc.fileId)}?alt=media`, { rawResponse: true });
       const buf = Buffer.from(await resp.arrayBuffer());
+      if (buf.length > 20 * 1024 * 1024) {
+        throw storageError('File limit exceeded', 'SCRIPT_INVALID_SYNC_OPERATION', 400);
+      }
       return { projectId: schoolId, base64: buf.toString('base64'), mime: meta.mimeType || doc.mimeType || 'application/pdf', documentRevision: doc.documentRevision, contentHash: doc.contentHash };
     }
     if (action === 'mobile_dashboard') {
@@ -826,7 +834,27 @@ function createOAuthDriveStorage({
       return { projectId: schoolId, success: true, parentContact: phone, recordRevision: ack.recordRevision };
     }
     if (action === 'mobile_leave_request') {
-      const id = 'student_leave_' + sha256Hex(JSON.stringify([schoolId, personId, request.requestId || randomBytes(8).toString('hex')]));
+      if (sessionDoc.role !== 'student') {
+        throw storageError('Only students can submit student leave requests', 'SCRIPT_OPERATION_FAILED', 403);
+      }
+      const startDate = String(request.startDate || '').trim();
+      const endDate = String(request.endDate || '').trim();
+      const reason = String(request.reason || '').trim();
+      const requestId = String(request.requestId || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || endDate < startDate) {
+        throw storageError('Select a valid leave date range', 'SCRIPT_OPERATION_FAILED', 400);
+      }
+      if (reason.length < 5 || reason.length > 500 || !/^[-A-Za-z0-9_]{16,100}$/.test(requestId)) {
+        throw storageError('Enter a reason and retry the leave request', 'SCRIPT_OPERATION_FAILED', 400);
+      }
+      const id = 'student_leave_' + sha256Hex(JSON.stringify([schoolId, personId, requestId]));
+      const prior = await getDoc('school_settings', id);
+      if (prior) {
+        if (prior.personId !== personId || prior.requestId !== requestId || prior.startDate !== startDate || prior.endDate !== endDate || prior.reason !== reason) {
+          throw storageError('Leave request identity conflict', 'SCRIPT_OPERATION_FAILED', 409);
+        }
+        return { projectId: schoolId, success: true, leaveRequest: prior, duplicate: true };
+      }
       const row = {
         schoolId,
         id,
@@ -839,11 +867,11 @@ function createOAuthDriveStorage({
         studentName: person.name || '',
         studentClass: person.class || '',
         rollNo: person.rollNo || '',
-        startDate: String(request.startDate || ''),
-        endDate: String(request.endDate || ''),
-        reason: String(request.reason || '').trim(),
+        startDate,
+        endDate,
+        reason,
         status: 'pending',
-        requestId: String(request.requestId || ''),
+        requestId,
         submittedAt: now(),
         updatedAt: now(),
       };
@@ -951,6 +979,7 @@ function createOAuthDriveStorage({
                 name: String(body.name || `upload_${now()}`).slice(0, 200),
                 mime: String(body.mime || 'application/octet-stream'),
                 kind: String(body.kind || 'upload'),
+                totalBytes: 0,
                 chunks: [],
               });
               return { success: true, schoolId, started: true };
@@ -958,7 +987,13 @@ function createOAuthDriveStorage({
             if (body.operation === 'part') {
               const up = resumableUploads.get(uploadKey);
               if (!up) throw storageError('Upload session missing', 'SCRIPT_OPERATION_FAILED', 404);
-              up.chunks.push(Buffer.from(String(body.base64 || ''), 'base64'));
+              const chunk = Buffer.from(String(body.base64 || ''), 'base64');
+              up.totalBytes = (up.totalBytes || 0) + chunk.length;
+              if (up.totalBytes > 20 * 1024 * 1024) {
+                resumableUploads.delete(uploadKey);
+                throw storageError('File limit exceeded', 'SCRIPT_INVALID_SYNC_OPERATION', 400);
+              }
+              up.chunks.push(chunk);
               return { success: true, schoolId, received: true };
             }
             if (body.operation === 'finish') {
