@@ -422,6 +422,9 @@ test('oauth_drive mobile_document enforces per-student ownership and mobile_leav
   assert.equal(health.recordSyncVersion, 2);
   assert.equal(health.recordWriteBatchVersion, 1);
   assert.equal(health.recordPointReadVersion, 1);
+  assert.equal(health.recordDeltaBatchVersion, 1);
+  assert.equal(health.recordDeltaRecordsVersion, 1);
+  assert.equal(health.recordChangeHeadsVersion, 1);
   assert.equal(health.uploadResumableVersion, 1);
   assert.equal(health.documentVersions, 1);
   assert.equal(health.photoReceiptVersion, 1);
