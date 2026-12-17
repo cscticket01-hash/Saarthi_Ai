@@ -2,7 +2,7 @@ import 'windows_drive_delivery_queue.dart';
 import 'cloudflare_save_notice.dart';
 import 'windows_sync_flow.dart';
 import 'windows_sync_system_health.dart';
-import 'windows_connect/central_school_cloud.dart' show CentralCloudException;
+import 'windows_connect/central_school_cloud.dart' show CentralCloudException, CentralSchoolCloud;
 import 'windows_sync_evidence.dart';
 import 'windows_ui_localization.dart';
 import 'windows_repair_memory.dart';
@@ -1020,6 +1020,14 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
   static Future<SyncHealth> _schoolServiceHealth(FirebaseFirestore db, String origin, String school, {required bool mobile}) async {
     if (school.isEmpty || db.activeProfileId != origin || !ManagedSchoolSession.enabled) {
       return SyncHealth.unknown;
+    }
+    if (mobile) {
+      final saved = await CentralSchoolCloud.saved();
+      if (saved['managed'] != true ||
+          saved['schoolId'] != school ||
+          saved['storageReady'] != true) {
+        return SyncHealth.unknown;
+      }
     }
     try {
       final result = await ManagedSchoolSession.callForSchool(

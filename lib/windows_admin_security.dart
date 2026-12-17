@@ -138,20 +138,8 @@ class WindowsAdminSecurity {
       throw StateError('Too many pending administrator confirmations.');
     }
     String? token;
-    if(await isManaged && scope=='protected-settings') {
-      try {
-        final result = await _call({
-          'operation':'authorize','password':password,'scope':scope,'target':target,
-        }).timeout(const Duration(seconds:5));
-        final candidate=result['approvalToken'];
-        if(result['authorized']==true && candidate is String &&
-            RegExp(r'^[a-f0-9]{64}$').hasMatch(candidate)) {
-          token=candidate;
-        }
-      } catch (_) {
-        // Keep device Admin Password authoritative if server has no matching credential or is offline.
-      }
-    }
+    // Admin Password is device-local (WindowsLocalAdminSecurity); never hit
+    // server managed/admin/security and trigger 401/429 lockouts.
     final rng=Random.secure();
     token ??= List<String>.generate(32,
       (_)=>rng.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
