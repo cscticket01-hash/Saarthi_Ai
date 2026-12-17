@@ -231,6 +231,32 @@ function fromEnvironment(env) {
   };
   const complaintTimer=setInterval(sweepComplaints,6*60*60*1000);complaintTimer.unref();
   setImmediate(sweepComplaints);
+  if(useCloudflareD1&&typeof db.seedDocs==='function'){
+    let d1MigrationRunning=false;
+    const migrateD1=async()=>{
+      if(d1MigrationRunning)return;d1MigrationRunning=true;
+      try{
+        const marker=await db.doc('_d1_migration/v1').get();
+        if(marker.exists&&marker.data()?.complete===true){clearInterval(d1Timer);return;}
+        const cols=['school_memberships','schools','platform_schools','school_entitlements','school_storage_private','managed_pc_registries','platform_licenses','platform_license_status','platform_licence_receipts','platform_school_trials','platform_device_trials','platform_school_blocks','platform_school_summaries','platform_configuration','platform_feature_controls','school_theme_state','school_admin_security','school_registration_profiles','platform_complaints','global_id_card_library','global_id_card_families','global_id_card_entitlements','global_id_card_storage','managed_notification_devices'];
+        let totalSeeded=0;
+        for(const col of cols){
+          const snap=await firestoreDb.collection(col).get();
+          const docs=snap.docs.map(d=>({path:col+'/'+d.id,data:d.data()||{}}));
+          const r=await db.seedDocs(docs);
+          totalSeeded+=Number(r.seeded||0);
+        }
+        await db.doc('_d1_migration/v1').set({complete:true,migratedAt:Date.now(),totalSeeded},{merge:true});
+        db.clearCache?.();
+        clearInterval(d1Timer);
+        console.info(JSON.stringify({event:'d1_migration_complete',totalSeeded}));
+      }catch(e){
+        console.info(JSON.stringify({event:'d1_migration_waiting_firestore_quota',code:Number.isInteger(e?.code)?e.code:'UNAVAILABLE'}));
+      }finally{d1MigrationRunning=false;}
+    };
+    const d1Timer=setInterval(migrateD1,10*60*1000);d1Timer.unref();
+    setTimeout(migrateD1,5000).unref();
+  }
   const handle=async req => {
     await verifyTest();
     if(/^(managed\/|developer\/managed\/)/.test(req.body?.action || ''))return managed(req);

@@ -53,6 +53,7 @@ function createCloudflareD1Firestore({
   // Bounded TTL read cache to minimize Cloudflare Worker requests.
   const docCache = new Map();
   const queryCache = new Map();
+  const quotaBlockedPaths = new Set();
   let legacyBackoffUntil = 0;
 
   function cacheSet(map, k, value) {
@@ -149,19 +150,26 @@ function createCloudflareD1Firestore({
   }
 
   async function tryHydrateDoc(path) {
-    if (!hydrateFromLegacy || !legacyDb || now() < legacyBackoffUntil) return null;
+    if (!hydrateFromLegacy || !legacyDb || path.startsWith('_')) return { doc: null, quotaBlocked: false };
+    if (now() < legacyBackoffUntil) {
+      quotaBlockedPaths.add(path);
+      return { doc: null, quotaBlocked: true };
+    }
     try {
       const snap = await legacyDb.doc(path).get();
-      if (!snap || !snap.exists) return null;
+      quotaBlockedPaths.delete(path);
+      if (!snap || !snap.exists) return { doc: null, quotaBlocked: false };
       const data = cloneJson(snap.data() || {});
       await rpc({ command: 'seedIfAbsent', docs: [{ path, data }] });
       const refreshed = await rpc({ command: 'get', path });
-      return refreshed;
+      return { doc: refreshed, quotaBlocked: false };
     } catch (err) {
       if (isQuotaOrUnavailable(err)) {
         legacyBackoffUntil = now() + 60000;
+        quotaBlockedPaths.add(path);
+        return { doc: null, quotaBlocked: true };
       }
-      return null;
+      return { doc: null, quotaBlocked: false };
     }
   }
 
@@ -174,7 +182,11 @@ function createCloudflareD1Firestore({
     let res = await rpc({ command: 'get', path: cleanPath });
     if (!res.exists && hydrateFromLegacy && legacyDb) {
       const hydrated = await tryHydrateDoc(cleanPath);
-      if (hydrated && hydrated.exists) res = hydrated;
+      if (hydrated.doc && hydrated.doc.exists) {
+        res = hydrated.doc;
+      } else if (hydrated.quotaBlocked) {
+        return cloneJson(res);
+      }
     }
     cacheSet(docCache, cleanPath, res);
     return cloneJson(res);
@@ -493,6 +505,10 @@ function createCloudflareD1Firestore({
     clearCache() {
       docCache.clear();
       queryCache.clear();
+      quotaBlockedPaths.clear();
+    },
+    wasLegacyQuotaBlocked(path) {
+      return quotaBlockedPaths.has(normalizePath(path));
     },
   };
 }

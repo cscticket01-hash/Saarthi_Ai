@@ -264,8 +264,48 @@ class DeveloperGlobalFeatures extends StatelessWidget {
    _GlobalFeatureCard(title:'Custom TemplateForge',route:'features/global',
     field:'uploadEnabled',switchLabel:'New template uploads',inactiveLabel:'Maintenance',cache:cache),
    const SizedBox(height:16),
+   const _CloudflareD1MigrationCard(),
+   const SizedBox(height:16),
    DeveloperGlobalIdLibrary(sessionCache:cache?.library),
   ],
+ );
+}
+class _CloudflareD1MigrationCard extends StatefulWidget{
+ const _CloudflareD1MigrationCard();
+ @override State<_CloudflareD1MigrationCard> createState()=>_CloudflareD1MigrationCardState();
+}
+class _CloudflareD1MigrationCardState extends State<_CloudflareD1MigrationCard>{
+ bool _busy=false;
+ String? _status;
+ Future<void> _migrate() async{
+  if(_busy)return;
+  setState((){_busy=true;_status='Syncing Firestore records to Cloudflare D1...';});
+  try{
+   final res=await ManagedDeveloperService.call('migrate-firestore-to-d1',{});
+   final migrated=res['migrated'] is Map?res['migrated'] as Map:{};
+   var seeded=0,skipped=0;
+   for(final v in migrated.values){
+    if(v is Map){seeded+=(v['seeded'] as num? ??0).toInt();skipped+=(v['skipped'] as num? ??0).toInt();}
+   }
+   if(mounted)setState(()=>_status='Cloudflare D1 Sync Complete: $seeded imported, $skipped already in D1.');
+  }catch(e){
+   if(mounted)setState(()=>_status='D1 Sync error: $e');
+  }finally{if(mounted)setState(()=>_busy=false);}
+ }
+ @override Widget build(BuildContext context)=>Align(
+  alignment:Alignment.topLeft,
+  child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:620),
+   child:Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(
+    crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+     Row(children:[
+      const Icon(Icons.cloud_sync_outlined),const SizedBox(width:12),
+      Expanded(child:Text('Cloudflare D1 Permanent Store',style:Theme.of(context).textTheme.titleLarge)),
+      FilledButton.icon(onPressed:_busy?null:_migrate,icon:const Icon(Icons.sync),label:Text(_busy?'Syncing...':'Sync Firestore -> D1')),
+     ]),
+     const SizedBox(height:8),
+     const Text('Copies existing schools, licences, and Drive bindings from Firebase Firestore into Cloudflare D1 without overwriting newer D1 data.'),
+     if(_status!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(_status!)),
+    ])))),
  );
 }
 class _GlobalFeatureCard extends StatefulWidget{
