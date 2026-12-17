@@ -37,5 +37,12 @@
       "binding": "R2_STAGE",
       "bucket_name": "saarthi-sync-r2-prod"
     }
+  ],
+  "d1_databases": [
+    {
+      "binding": "PERMANENT_DB",
+      "database_name": "saarthi-permanent-db",
+      "database_id": "ca60fe33-808c-4f07-8e35-191d0f2e6d52"
+    }
   ]
 }
