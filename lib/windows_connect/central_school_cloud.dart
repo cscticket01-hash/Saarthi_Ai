@@ -50,7 +50,10 @@ Map<String, dynamic> managedSessionConfiguration(
     throw StateError('School session identity verification failed.');
   }
   final script = session['scriptUrl']?.toString() ?? '';
+  final storageMode = session['storageMode']?.toString() ?? '';
+  final oauthMode = storageMode == 'oauth_drive' && script.isEmpty;
   if (session['storageReady'] == true &&
+      !oauthMode &&
       !RegExp(
         r'^https://script\.google\.com/macros/s/[A-Za-z0-9_-]{10,300}/exec$',
       ).hasMatch(script)) {
@@ -59,6 +62,7 @@ Map<String, dynamic> managedSessionConfiguration(
   return {
     'scriptUrl': session['storageReady'] == true ? script : '',
     'storageReady': session['storageReady'],
+    if (storageMode.isNotEmpty) 'storageMode': storageMode,
   };
 }
 

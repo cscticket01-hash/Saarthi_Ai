@@ -18863,6 +18863,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
   final _script = TextEditingController();
   String? _linkedGmail;
   String? _linkedScript;
+  String _storageMode = '';
   bool _loading = true;
   bool _saving = false;
   bool _managedConnection=false;
@@ -18871,7 +18872,8 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
   Uri? _autoEditUri;
 
   bool get _linked =>
-      !_editingDrive && (_linkedScript?.trim().isNotEmpty ?? false);
+      !_editingDrive &&
+      ((_linkedScript?.trim().isNotEmpty ?? false) || _storageMode == 'oauth_drive');
 
   @override
   void initState() {
@@ -18892,17 +18894,21 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
       final managed=await CentralSchoolCloud.saved();
       if(managed['managed']==true){data['googleEmail']=managed['googleEmail']??'';data['googleScriptUrl']=managed['scriptUrl'];}
       if (!mounted) return;
+      final loadedMode = managed['managed'] == true
+          ? (managed['storageMode']?.toString().trim() ?? '')
+          : '';
       setState(() {
         _managedConnection=managed['managed']==true;
         _linkedGmail = data['googleEmail']?.toString().trim();
         _linkedScript = data['googleScriptUrl']?.toString().trim();
+        _storageMode = loadedMode;
         _gmail.text = _linkedGmail ?? '';
         _script.text = _linkedScript ?? '';
         _loading = false;
       });
 
       final loadedUrl = _linkedScript?.trim() ?? '';
-      if (loadedUrl.isNotEmpty) {
+      if (loadedUrl.isNotEmpty || (_managedConnection && loadedMode == 'oauth_drive')) {
         unawaited(
           _verifyDrive(loadedUrl),
         );
@@ -18975,10 +18981,11 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
     setState(() {
       _linkedGmail = connectedEmail;
       _linkedScript = connected['scriptUrl'] ?? _script.text.trim();
+      _storageMode = connected['storageMode'] ?? '';
       _editingDrive = false;
       _autoEditUri = null;
     });
-    unawaited(_verifyDrive(_linkedScript!));
+    unawaited(_verifyDrive(_linkedScript ?? ''));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
@@ -19178,6 +19185,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
         setState(() {
           _linkedGmail = null;
           _linkedScript = null;
+          _storageMode = '';
           _gmail.clear();
           _script.clear();
           _editingDrive = false;
@@ -19537,8 +19545,11 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                               _info('Linked Gmail ID', (_linkedGmail?.isNotEmpty??false)?_linkedGmail!:'Account unavailable from this deployment',
                                   Icons.mail_outline_rounded),
                               const SizedBox(height: 10),
-                              _info('Google Apps Script URL',
-                                  _linkedScript ?? '', Icons.link_rounded),
+                              if (_storageMode == 'oauth_drive')
+                                _info('Google Drive Mode', '1-Click Direct Google Drive Sync', Icons.cloud_done_rounded)
+                              else
+                                _info('Google Apps Script URL',
+                                    _linkedScript ?? '', Icons.link_rounded),
                               const SizedBox(height: 14),
                               Text(
                                 'Student documents, fee history, exam data aur report cards linked Google backend me save honge.',
@@ -19763,7 +19774,7 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
     super.dispose();
   }
 
-  Future<void> _run({bool reset = false}) async {
+  Future<void> _run({bool reset = false, bool forceAppsScript = false}) async {
     _pollTimer?.cancel();
     setState(() {
       _busy = true;
@@ -19792,6 +19803,83 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
 
       final auth = GoogleAuthorization();
       _auth = auth;
+
+      if (isManaged && !forceAppsScript) {
+        final oauthAccount = await auth.authorize(script: false, schoolCloud: true);
+        if (!mounted) return;
+        if (oauthAccount.refreshToken.isNotEmpty) {
+          setState(() {
+            _step = 2;
+            _status = 'Direct Google Drive folder link ho raha hai…';
+          });
+          final token = await requestWindowsAdminApproval(
+            context,
+            scope: 'drive-connection',
+            target: 'oauth-drive',
+          );
+          if (token == null || !mounted) {
+            setState(() {
+              _busy = false;
+              _error = 'Admin approval cancelled.';
+            });
+            return;
+          }
+          try {
+            final result = await ManagedDriveAutoConnector.retryOnRateLimit(
+              () => ManagedSchoolSession.call('managed/storage/connect-oauth', {
+                'refreshToken': oauthAccount.refreshToken,
+                'accessToken': oauthAccount.accessToken,
+                'googleEmail': oauthAccount.email,
+                'adminApprovalToken': token,
+                if (widget.editingDrive) 'replace': true,
+              }),
+              onRetry: (attempt, wait) {
+                if (mounted) {
+                  setState(() => _status =
+                      'Server busy (429), automatic retry $attempt (${wait.inSeconds}s)…');
+                }
+              },
+            );
+            final connectedEmail = (result['googleEmail'] is String &&
+                    (result['googleEmail'] as String).isNotEmpty)
+                ? result['googleEmail'] as String
+                : oauthAccount.email;
+            await CentralSchoolCloud.updateSession(
+              managed['schoolId'],
+              {
+                'storageReady': true,
+                'storageMode': 'oauth_drive',
+                'scriptUrl': '',
+                if (connectedEmail.isNotEmpty) 'googleEmail': connectedEmail,
+              },
+              expectedUid: managed['uid'],
+            );
+            try {
+              await ManagedSchoolSession.call('managed/session');
+            } catch (_) {}
+            await WindowsSyncEngine.instance.activateCurrentConnections(
+              allowPairing: false,
+            );
+            if (!mounted) return;
+            unawaited(closeGoogleSetupPopups());
+            Navigator.pop(context, {
+              'email': connectedEmail,
+              'scriptUrl': '',
+              'storageMode': 'oauth_drive',
+            });
+            return;
+          } catch (e) {
+            if (!ManagedDriveAutoConnector.isOAuthConnectUnsupported(e)) rethrow;
+            if (!mounted) return;
+            setState(() {
+              _status = 'Apps Script mode me continue ho raha hai…';
+            });
+            unawaited(_run(reset: reset, forceAppsScript: true));
+            return;
+          }
+        }
+      }
+
       final account = await auth.authorize(script: false, appsScriptOnly: true);
       if (!mounted) return;
 
@@ -20002,12 +20090,20 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
       }
       var connectedEmail = res.email;
       if (isManaged) {
-        final result = await ManagedSchoolSession.call('managed/storage/connect', {
-          'scriptUrl': res.scriptUrl,
-          'adminApprovalToken': token,
-          if (widget.editingDrive) 'replace': true,
-          if (widget.editingDrive) 'expectedScriptUrl': widget.expectedScriptUrl,
-        });
+        final result = await ManagedDriveAutoConnector.retryOnRateLimit(
+          () => ManagedSchoolSession.call('managed/storage/connect', {
+            'scriptUrl': res.scriptUrl,
+            'adminApprovalToken': token,
+            if (widget.editingDrive) 'replace': true,
+            if (widget.editingDrive) 'expectedScriptUrl': widget.expectedScriptUrl,
+          }),
+          onRetry: (attempt, wait) {
+            if (mounted) {
+              setState(() => _status =
+                  'Server busy (429), automatic retry $attempt (${wait.inSeconds}s)…');
+            }
+          },
+        );
         if (result['googleEmail'] is String &&
             (result['googleEmail'] as String).isNotEmpty) {
           connectedEmail = result['googleEmail'] as String;
@@ -20016,6 +20112,7 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
           managed['schoolId'],
           {
             'storageReady': true,
+            'storageMode': 'apps_script',
             'scriptUrl': res.scriptUrl,
             if (connectedEmail.isNotEmpty) 'googleEmail': connectedEmail,
           },

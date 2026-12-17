@@ -3,6 +3,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import '../school_backend_transport.dart';
 import '../windows_secure_storage.dart';
+import 'central_school_cloud.dart';
 import 'google_authorization.dart';
 import 'school_provisioner.dart';
 
@@ -457,5 +458,37 @@ class ManagedDriveAutoConnector {
       }
     }
     return null;
+  }
+
+  /// Retries transient HTTP 429 rate-limit failures during Drive connection.
+  static Future<T> retryOnRateLimit<T>(
+    Future<T> Function() run, {
+    void Function(int attempt, Duration wait)? onRetry,
+    int maxRetries = 3,
+    Future<void> Function(Duration)? waitFn,
+  }) async {
+    final sleep = waitFn ?? Future<void>.delayed;
+    var attempt = 0;
+    while (true) {
+      try {
+        return await run();
+      } on CentralCloudException catch (e) {
+        if (e.status != 429 || attempt >= maxRetries) rethrow;
+        attempt++;
+        final suggestedMs = e.retryAfterMs > 0 ? e.retryAfterMs : attempt * 3000;
+        final clampedMs = suggestedMs.clamp(1500, 12000).toInt();
+        final wait = Duration(milliseconds: clampedMs);
+        onRetry?.call(attempt, wait);
+        await sleep(wait);
+      }
+    }
+  }
+
+  /// True when the school-cloud backend does not yet implement 1-click OAuth storage pairing.
+  static bool isOAuthConnectUnsupported(Object error) {
+    if (error is! CentralCloudException) return false;
+    if (!{400, 404, 405, 501}.contains(error.status)) return false;
+    final msg = error.toString().toLowerCase();
+    return msg.contains('unknown') || msg.contains('not found') || msg.contains('action') || error.status == 404 || error.status == 405 || error.status == 501;
   }
 }

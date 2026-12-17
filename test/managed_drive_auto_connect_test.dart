@@ -601,4 +601,83 @@ void main() {
     expect(find.text('Current School Login Password'), findsOneWidget);
     expect(find.text('Back to Admin Password'), findsOneWidget);
   });
+
+  test('managedSessionConfiguration accepts oauth_drive without Apps Script URL and retryOnRateLimit recovers from HTTP 429', () async {
+    final cfg = managedSessionConfiguration({
+      'success': true,
+      'schoolId': schoolId,
+      'uid': 'uid-1',
+      'projectId': platformProjectId,
+      'storageReady': true,
+      'storageMode': 'oauth_drive',
+      'scriptUrl': '',
+    }, schoolId, 'uid-1');
+    expect(cfg['storageReady'], isTrue);
+    expect(cfg['storageMode'], 'oauth_drive');
+    expect(cfg['scriptUrl'], '');
+
+    var calls = 0;
+    var retries = 0;
+    final ok = await ManagedDriveAutoConnector.retryOnRateLimit<String>(
+      () async {
+        calls++;
+        if (calls < 3) {
+          throw CentralCloudException(429, 'school_cloud', 'Rate limited', retryAfterMs: 10);
+        }
+        return 'connected';
+      },
+      onRetry: (_, __) => retries++,
+      waitFn: (_) async {},
+    );
+    expect(ok, 'connected');
+    expect(calls, 3);
+    expect(retries, 2);
+
+    expect(
+      ManagedDriveAutoConnector.isOAuthConnectUnsupported(
+        CentralCloudException(400, 'school_cloud', 'Unknown managed action'),
+      ),
+      isTrue,
+    );
+    expect(
+      ManagedDriveAutoConnector.isOAuthConnectUnsupported(
+        CentralCloudException(429, 'school_cloud', 'Rate limit'),
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets('AdvancedSettingsScreen shows 1-Click Direct Google Drive Sync when linked via oauth_drive', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      FlutterSecureStorage.setMockInitialValues({
+        CentralSchoolCloud.key: jsonEncode({
+          'managed': true,
+          'schoolId': schoolId,
+          'uid': 'uid-1',
+          'projectId': platformProjectId,
+          'endpoint': 'https://unreachable.example/school-cloud',
+          'folderId': 'managed',
+          'firebaseRefreshToken': 'tok-1',
+          'email': 'school@example.com',
+          'googleEmail': 'principal@gmail.com',
+          'storageReady': true,
+          'storageMode': 'oauth_drive',
+          'scriptUrl': '',
+        }),
+      });
+      await tester.pumpWidget(
+        const MaterialApp(home: AdvancedSettingsScreen(connectionsOnly: true)),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('principal@gmail.com'), findsOneWidget);
+    expect(find.text('1-Click Direct Google Drive Sync'), findsOneWidget);
+    expect(find.byKey(const ValueKey('win-drive-merge-data')), findsOneWidget);
+    expect(find.byKey(const ValueKey('win-drive-remove')), findsOneWidget);
+  });
 }
