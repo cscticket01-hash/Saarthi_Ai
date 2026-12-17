@@ -425,4 +425,64 @@ test('oauth_drive mobile_document enforces per-student ownership and mobile_leav
   assert.equal(health.uploadResumableVersion, 1);
   assert.equal(health.documentVersions, 1);
   assert.equal(health.photoReceiptVersion, 1);
+
+  const heads = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: { action: 'managed_delta', collections: ['students_directory'], knownRevisions: {}, headOnly: true },
+  });
+  assert.equal(heads.success, true);
+  assert.equal(heads.headOnly, true);
+  assert.equal(typeof heads.revisions.students_directory, 'string');
+
+  const delta = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: { action: 'managed_delta', collections: ['students_directory'], knownRevisions: {} },
+  });
+  assert.equal(delta.success, true);
+  assert.equal(delta.changes.students_directory.records['Class 1_Roll_1'].name, 'Aarav');
+
+  const photoBytes = Buffer.from('student-photo-bytes');
+  const photoHash = createHash('sha256').update(photoBytes).digest('hex');
+  const begin = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: {
+      action: 'managed_upload_resumable',
+      operation: 'begin',
+      uploadKey: 'photo-key-1',
+      sha256: photoHash,
+      sizeBytes: photoBytes.length,
+      name: 'student.jpg',
+      mime: 'image/jpeg',
+    },
+  });
+  assert.equal(begin.uploadResumableVersion, 1);
+  assert.equal(begin.offset, 0);
+  assert.equal(begin.committed, false);
+
+  const part = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: {
+      action: 'managed_upload_resumable',
+      operation: 'part',
+      uploadKey: 'photo-key-1',
+      sha256: photoHash,
+      sizeBytes: photoBytes.length,
+      name: 'student.jpg',
+      mime: 'image/jpeg',
+      offset: 0,
+      base64: photoBytes.toString('base64'),
+      chunkSha256: photoHash,
+    },
+  });
+  assert.equal(part.committed, true);
+  assert.equal(part.offset, photoBytes.length);
+  assert(part.fileId);
 });

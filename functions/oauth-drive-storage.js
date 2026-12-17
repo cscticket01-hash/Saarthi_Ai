@@ -951,6 +951,35 @@ function createOAuthDriveStorage({
             }
             return { success: true, schoolId, syncProtocol: 2, recordWriteBatchVersion: 1, acknowledgements };
           }
+          if (action === 'managed_delta') {
+            const cols = Array.isArray(body.collections) ? body.collections : [];
+            const knownRevisions = body.knownRevisions && typeof body.knownRevisions === 'object' ? body.knownRevisions : {};
+            const knownRecordRevisions =
+              body.knownRecordRevisions && typeof body.knownRecordRevisions === 'object' ? body.knownRecordRevisions : {};
+            if (body.headOnly === true) {
+              const revisions = {};
+              for (const col of cols) {
+                if (!ALLOWED_COLLECTIONS.has(col)) continue;
+                const entry = await loadCollectionStore(token, schoolId, activeRootId, col);
+                revisions[col] = entry.state.collectionRevision || 'legacy';
+              }
+              return { success: true, schoolId, syncProtocol: 2, headOnly: true, revisions };
+            }
+            const changes = {};
+            for (const col of cols) {
+              if (!ALLOWED_COLLECTIONS.has(col)) continue;
+              const checkpoint = knownRecordRevisions[col];
+              changes[col] = await readRecords(token, schoolId, activeRootId, {
+                action: 'managed_records',
+                operation: 'read',
+                collection: col,
+                syncProtocol: 2,
+                knownRevision: knownRevisions[col],
+                ...(checkpoint ? { knownRecordRevisions: checkpoint } : {}),
+              });
+            }
+            return { success: true, schoolId, syncProtocol: 2, changes };
+          }
           if (action === 'managed_upload' || action === 'managed_upload_receipt') {
             const bytes = Buffer.from(String(body.base64 || ''), 'base64');
             if (!bytes.length || bytes.length > 20 * 1024 * 1024) {
@@ -979,35 +1008,170 @@ function createOAuthDriveStorage({
             };
           }
           if (action === 'managed_upload_resumable') {
-            const uploadKey = `${schoolId}:${body.uploadId || ''}`;
-            if (body.operation === 'start') {
-              resumableUploads.set(uploadKey, {
+            const sessionKey = String(body.uploadKey || body.uploadId || '');
+            const uploadKey = `${schoolId}:${sessionKey}`;
+            const subFolderForKind = (k) =>
+              k === 'studentDocument' ? 'Student_Documents' : k === 'photo' ? 'Student_Photos' : 'School_Assets';
+
+            if (body.operation === 'begin' || body.operation === 'start') {
+              const existing = resumableUploads.get(uploadKey);
+              if (body.operation === 'begin' && existing) {
+                if (existing.committed) {
+                  return {
+                    success: true,
+                    schoolId,
+                    uploadResumableVersion: 1,
+                    uploadKey: sessionKey,
+                    sha256: existing.sha256,
+                    sizeBytes: existing.sizeBytes,
+                    offset: existing.sizeBytes,
+                    committed: true,
+                    fileId: existing.fileId,
+                    fileUrl: existing.fileUrl,
+                  };
+                }
+                return {
+                  success: true,
+                  schoolId,
+                  uploadResumableVersion: 1,
+                  uploadKey: sessionKey,
+                  sha256: existing.sha256,
+                  sizeBytes: existing.sizeBytes,
+                  offset: existing.totalBytes,
+                  committed: false,
+                };
+              }
+              const up = {
                 name: String(body.name || `upload_${now()}`).slice(0, 200),
                 mime: String(body.mime || 'application/octet-stream'),
                 kind: String(body.kind || 'upload'),
+                sha256: String(body.sha256 || ''),
+                sizeBytes: Number(body.sizeBytes || 0),
                 totalBytes: 0,
                 chunks: [],
-              });
-              return { success: true, schoolId, started: true };
+                committed: false,
+              };
+              if (up.sizeBytes > 20 * 1024 * 1024) {
+                throw storageError('File limit exceeded', 'SCRIPT_INVALID_SYNC_OPERATION', 400);
+              }
+              resumableUploads.set(uploadKey, up);
+              if (body.operation === 'start') {
+                return { success: true, schoolId, started: true };
+              }
+              return {
+                success: true,
+                schoolId,
+                uploadResumableVersion: 1,
+                uploadKey: sessionKey,
+                sha256: up.sha256,
+                sizeBytes: up.sizeBytes,
+                offset: 0,
+                committed: false,
+              };
             }
             if (body.operation === 'part') {
-              const up = resumableUploads.get(uploadKey);
+              let up = resumableUploads.get(uploadKey);
+              if (!up && body.uploadKey && Number(body.offset || 0) === 0) {
+                up = {
+                  name: String(body.name || `upload_${now()}`).slice(0, 200),
+                  mime: String(body.mime || 'application/octet-stream'),
+                  kind: String(body.kind || 'upload'),
+                  sha256: String(body.sha256 || ''),
+                  sizeBytes: Number(body.sizeBytes || 0),
+                  totalBytes: 0,
+                  chunks: [],
+                  committed: false,
+                };
+                resumableUploads.set(uploadKey, up);
+              }
               if (!up) throw storageError('Upload session missing', 'SCRIPT_OPERATION_FAILED', 404);
+              if (up.committed && body.uploadKey) {
+                return {
+                  success: true,
+                  schoolId,
+                  uploadResumableVersion: 1,
+                  uploadKey: sessionKey,
+                  sha256: up.sha256,
+                  sizeBytes: up.sizeBytes,
+                  offset: up.sizeBytes,
+                  committed: true,
+                  fileId: up.fileId,
+                  fileUrl: up.fileUrl,
+                };
+              }
               const chunk = Buffer.from(String(body.base64 || ''), 'base64');
+              if (body.chunkSha256 && sha256Hex(chunk) !== String(body.chunkSha256)) {
+                throw storageError('Chunk hash mismatch', 'SCRIPT_INVALID_SYNC_OPERATION', 400);
+              }
+              if (body.uploadKey && Number.isSafeInteger(body.offset) && body.offset < up.totalBytes) {
+                return {
+                  success: true,
+                  schoolId,
+                  uploadResumableVersion: 1,
+                  uploadKey: sessionKey,
+                  sha256: up.sha256,
+                  sizeBytes: up.sizeBytes,
+                  offset: up.totalBytes,
+                  committed: false,
+                };
+              }
               up.totalBytes = (up.totalBytes || 0) + chunk.length;
               if (up.totalBytes > 20 * 1024 * 1024) {
                 resumableUploads.delete(uploadKey);
                 throw storageError('File limit exceeded', 'SCRIPT_INVALID_SYNC_OPERATION', 400);
               }
               up.chunks.push(chunk);
-              return { success: true, schoolId, received: true };
+              if (!body.uploadKey) {
+                return { success: true, schoolId, received: true };
+              }
+              if (up.totalBytes < up.sizeBytes) {
+                return {
+                  success: true,
+                  schoolId,
+                  uploadResumableVersion: 1,
+                  uploadKey: sessionKey,
+                  sha256: up.sha256,
+                  sizeBytes: up.sizeBytes,
+                  offset: up.totalBytes,
+                  committed: false,
+                };
+              }
+              const bytes = Buffer.concat(up.chunks);
+              if (up.sha256 && sha256Hex(bytes) !== up.sha256) {
+                resumableUploads.delete(uploadKey);
+                throw storageError('Upload hash mismatch', 'SCRIPT_INVALID_SYNC_OPERATION', 400);
+              }
+              const folderId = await ensureSubfolder(token, schoolId, activeRootId, subFolderForKind(up.kind));
+              const file = await uploadMultipart(token, {
+                name: up.name,
+                parents: [folderId],
+                mimeType: up.mime,
+                bytes,
+                appProperties: { vidyaSaarthiSchoolId: schoolId, kind: up.kind, sha256: sha256Hex(bytes) },
+              });
+              up.committed = true;
+              up.fileId = file.id;
+              up.fileUrl = `https://drive.google.com/file/d/${file.id}/view`;
+              up.chunks = [];
+              return {
+                success: true,
+                schoolId,
+                uploadResumableVersion: 1,
+                uploadKey: sessionKey,
+                sha256: sha256Hex(bytes),
+                sizeBytes: bytes.length,
+                offset: bytes.length,
+                committed: true,
+                fileId: file.id,
+                fileUrl: up.fileUrl,
+              };
             }
             if (body.operation === 'finish') {
               const up = resumableUploads.get(uploadKey);
               if (!up) throw storageError('Upload session missing', 'SCRIPT_OPERATION_FAILED', 404);
               resumableUploads.delete(uploadKey);
               const bytes = Buffer.concat(up.chunks);
-              const folderId = await ensureSubfolder(token, schoolId, activeRootId, up.kind === 'studentDocument' ? 'Student_Documents' : 'School_Assets');
+              const folderId = await ensureSubfolder(token, schoolId, activeRootId, subFolderForKind(up.kind));
               const file = await uploadMultipart(token, {
                 name: up.name,
                 parents: [folderId],
