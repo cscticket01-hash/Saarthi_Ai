@@ -592,7 +592,7 @@ function createOAuthDriveStorage({
         role: verified.role,
         name: String(verified.person.name || verified.person.fullName || ''),
         schoolLocation: loc,
-        loginEmail: String(verified.role === 'student' ? (verified.person.guardianEmail || verified.person.parentEmail || '') : (verified.person.email || '')),
+        loginEmail: String(verified.role === 'student' ? (verified.person.guardianEmail || verified.person.parentEmail || verified.person.email || '') : (verified.person.email || verified.person.emailAddress || '')).trim(),
       };
     }
 

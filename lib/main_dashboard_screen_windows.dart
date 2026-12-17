@@ -17070,6 +17070,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     final parentCtrl = TextEditingController();
     final rollCtrl = TextEditingController();
     final contactCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
     final addressCtrl = TextEditingController();
     final pinCtrl = TextEditingController();
     final countryCtrl = TextEditingController(text: 'India');
@@ -17144,6 +17145,13 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                         ],
                         style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                         decoration: _inputDecoration('Contact No *'),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                        decoration: _inputDecoration('Parent / Student Email (for OTP)'),
                       ),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
@@ -17364,6 +17372,8 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                                   'studentClass': selectedClass,
                                   'roll': normalizedNewRoll,
                                   'contact': contact,
+                                  'guardianEmail': emailCtrl.text.trim(),
+                                  'parentEmail': emailCtrl.text.trim(),
                                   'photoBase64': base64Image,
                                   'photoMimeType': selectedPhotoBytes == null
                                       ? 'image/jpeg'
@@ -17440,6 +17450,10 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                               'class': selectedClass,
                               'rollNo': normalizedNewRoll,
                               'parentContact': contact,
+                              if (emailCtrl.text.trim().isNotEmpty) ...{
+                                'guardianEmail': emailCtrl.text.trim(),
+                                'parentEmail': emailCtrl.text.trim(),
+                              },
                               'photoUrl': finalPhotoUrl,
                               'hostelFacility': hostelFacility,
                               'address': addressCtrl.text.trim(),
@@ -17959,6 +17973,9 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     final nameCtrl = TextEditingController(text: data['name']?.toString() ?? '');
     final parentCtrl = TextEditingController(text: data['parentName']?.toString() ?? '');
     final contactCtrl = TextEditingController(text: data['parentContact']?.toString() ?? '');
+    final emailCtrl = TextEditingController(
+      text: (data['guardianEmail'] ?? data['parentEmail'] ?? data['email'] ?? '').toString(),
+    );
     final addressCtrl = TextEditingController(text: data['address']?.toString() ?? '');
     final pinCtrl = TextEditingController(text: data['pinCode']?.toString() ?? '');
     final districtCtrl = TextEditingController(text: data['district']?.toString() ?? '');
@@ -18143,6 +18160,13 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                         decoration: _dialogInput('Contact No'),
                       ),
                       const SizedBox(height: 8),
+                      TextField(
+                        controller: emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                        decoration: _dialogInput('Parent / Student Email (for OTP)'),
+                      ),
+                      const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
                         value: hostelFacility,
                         dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
@@ -18288,6 +18312,8 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                     'pinCode': pinCtrl.text.trim(),
                                     'joiningDate': admissionCtrl.text.trim(),
                                     'dateOfBirth': dobCtrl.text.trim(),
+                                    'guardianEmail': emailCtrl.text.trim(),
+                                    'parentEmail': emailCtrl.text.trim(),
                                   }),
                                 );
 
@@ -18316,6 +18342,8 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                   'name': nameCtrl.text.trim(),
                                   'parentName': parentCtrl.text.trim(),
                                   'parentContact': contactCtrl.text.trim(),
+                                  'guardianEmail': emailCtrl.text.trim(),
+                                  'parentEmail': emailCtrl.text.trim(),
                                   'hostelFacility': hostelFacility,
                                   'address': addressCtrl.text.trim(),
                                   'country': countryCtrl.text.trim(),

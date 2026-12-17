@@ -377,6 +377,9 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
         mobile = TextEditingController(
           text: existing?['mobile']?.toString() ?? '',
         ),
+        email = TextEditingController(
+          text: (existing?['email'] ?? existing?['emailAddress'] ?? '').toString(),
+        ),
         joining = TextEditingController(
           text: existingJoining.isNotEmpty
               ? (WindowsEmploymentSalaryProfile.parseDate(existingJoining)==null ? existingJoining : WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(existingJoining)!))
@@ -450,6 +453,11 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     TextField(
                       controller: mobile,
                       decoration: const InputDecoration(labelText: 'Mobile'),
+                    ),
+                    TextField(
+                      controller: email,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(labelText: 'Email Address (for OTP)'),
                     ),
                     WindowsDateOfBirthField(controller: birth, enabled: !saving),
                     WindowsDateOfBirthField(
@@ -554,7 +562,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     : () async {
                         setD(() => saving = true);
                         try {
-                          final datesProblem = validateTeacherOptionalFields(email: '', birthDate: birth.text, joiningDate: joining.text, previous: existing);
+                          final datesProblem = validateTeacherOptionalFields(email: email.text.trim(), birthDate: birth.text, joiningDate: joining.text, previous: existing);
                           if (datesProblem != null) throw FormatException(datesProblem);
                           if(existing != null && existing['active'] != false && !active) {
                             final approved=await requestWindowsAdminApproval(ctx,
@@ -598,6 +606,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                             'role': role,
                             'designation': department.text,
                             'mobile': mobile.text,
+                            'email': email.text.trim(),
                             'joiningDate': joining.text,
                             'dateOfBirth': birth.text.trim(),
                             'address': address.text.trim(),
