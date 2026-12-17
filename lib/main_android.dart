@@ -433,6 +433,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
   bool _schoolCode = false;
   bool _busy = false;
   String? _error;
+  String? _schoolName;
   Map<String, dynamic>? _availableUpdate;
 
   @override
@@ -510,8 +511,18 @@ class _SchoolLoginState extends State<_SchoolLogin> {
       _otp.clear();
       _maskedEmail = _otpRequestId = null;
       _schoolCode = false;
+      _schoolName = null;
     });
+    if (link.managed) {
+      unawaited(_loadScannedSchoolName(link));
+    }
     if (!link.managed && link.role != 'student') await _login();
+  }
+
+  Future<void> _loadScannedSchoolName(SchoolLink link) async {
+    final name = await SchoolSession.instance.fetchSchoolNameForLink(link);
+    if (!mounted || !identical(_link, link) || name == null || name.isEmpty) return;
+    setState(() => _schoolName = name);
   }
 
   Future<void> _login({bool resend = false, bool schoolCode = false}) async {
@@ -637,14 +648,41 @@ class _SchoolLoginState extends State<_SchoolLogin> {
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(25),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 430),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
               children: [
+                if (_availableUpdate != null)
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('mobile-prelogin-update-banner'),
+                    onPressed: _busy ? null : _openPreLoginUpdateScreen,
+                    icon: const Icon(Icons.system_update_alt, size: 17),
+                    label: Text(
+                      'Update ${_availableUpdate!['versionName']}',
+                    ),
+                  )
+                else
+                  TextButton.icon(
+                    key: const ValueKey('mobile-prelogin-update'),
+                    onPressed: _busy ? null : _openPreLoginUpdateScreen,
+                    icon: const Icon(Icons.system_update, size: 17),
+                    label: const Text('App Update'),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(25),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 430),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                 const Icon(
                   Icons.school_rounded,
                   color: Color(0xFF00D9A5),
@@ -686,8 +724,12 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     ),
                   ),
                   Text(
-                    _link!.projectId,
-                    style: const TextStyle(color: Colors.white38, fontSize: 12),
+                    _schoolName ?? _link!.projectId,
+                    style: TextStyle(
+                      color: _schoolName != null ? const Color(0xFF65E7C8) : Colors.white38,
+                      fontSize: _schoolName != null ? 14 : 12,
+                      fontWeight: _schoolName != null ? FontWeight.w600 : FontWeight.normal,
+                    ),
                   ),
                   const SizedBox(height: 20),
                   if (_link!.role == 'student') ...[
@@ -807,34 +849,13 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     ),
                   ],
                 ],
-                const SizedBox(height: 16),
-                if (_availableUpdate != null) ...[
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('mobile-prelogin-update-banner'),
-                    onPressed: _busy ? null : _openPreLoginUpdateScreen,
-                    icon: const Icon(Icons.system_update_alt),
-                    label: Text(
-                      'New update available (${_availableUpdate!['versionName']}) — Tap to update',
-                    ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                ],
-                TextButton.icon(
-                  key: const ValueKey('mobile-prelogin-update'),
-                  onPressed: _busy ? null : _openPreLoginUpdateScreen,
-                  icon: const Icon(Icons.system_update, size: 18),
-                  label: Text('Check for App Update (${SchoolSession.version})'),
                 ),
-                const SizedBox(height: 16),
-                const Text(
-                  'School records are kept separate. The QR connects only to the issuing school.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white38, fontSize: 11),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     ),
   );
@@ -2278,12 +2299,15 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
 
   Future<void> _openMobileSection(String title, Widget content) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: SafeArea(child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [content],
-        )),
+      builder: (_) => LiquidGlassBackdrop(
+        saarthiMobile: true,
+        child: Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: SafeArea(child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [content],
+          )),
+        ),
       ),
     ));
   }
@@ -2575,7 +2599,21 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                 checkUpdate: () => _s.platformCall('updates/latest', {'platform': 'android'}),
                 installUpdate: (update) => _update(update: update),
               )));
-              if (v == 'logout') _logout();
+              if (v == 'logout') {
+                showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Sign out?'),
+                    content: const Text('You will need to scan your school ID QR again to log back in.'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sign out')),
+                    ],
+                  ),
+                ).then((confirmed) {
+                  if (confirmed == true) unawaited(_logout());
+                });
+              }
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'complaint', child: Text('Report app problem')),

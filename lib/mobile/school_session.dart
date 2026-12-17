@@ -1308,7 +1308,7 @@ class SchoolSession {
       final historicalReceipt = action == 'mobile_attendance_status' &&
           body['receiptDay'] != null &&
           body['receiptDay'] != attendanceDay(DateTime.now());
-      if (!historicalReceipt && lane != null && lane.validFor(current.schoolId, schoolToken) &&
+      if (!kIsWeb && !historicalReceipt && lane != null && lane.validFor(current.schoolId, schoolToken) &&
           {'mobile_mark_attendance', 'mobile_attendance_status', 'mobile_notice'}.contains(action)) {
         edgeResponse = await lane.send(_client, action, {
           'role': current.role,
@@ -2413,6 +2413,33 @@ class SchoolSession {
     );
     await deletion;
   }
+  Future<String?> fetchSchoolNameForLink(SchoolLink targetLink) async {
+    if (!targetLink.managed) return null;
+    try {
+      final r = await _client
+          .post(
+            Uri.parse(targetLink.endpoint),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'action': 'managed/mobile',
+              'schoolId': targetLink.schoolId,
+              'request': {
+                'action': 'mobile_school_info',
+                'linkToken': targetLink.linkToken,
+              },
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200) return null;
+      final d = jsonDecode(r.body);
+      if (d is Map && d['success'] == true) {
+        final name = (d['schoolName'] ?? '').toString().trim();
+        if (name.isNotEmpty) return name;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// End an existing WorkManager invocation without clearing durable identity,
   /// pending attendance or its verified dashboard cache.
   Future<void> closeBackgroundInvocation() async {
