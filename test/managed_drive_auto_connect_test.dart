@@ -10,7 +10,9 @@ import 'package:saarthi_ai/windows_connect/google_authorization.dart';
 import 'package:saarthi_ai/windows_connect/managed_drive_auto_connect.dart';
 import 'package:saarthi_ai/windows_connect/school_provisioner.dart';
 import 'package:saarthi_ai/windows_local_firestore.dart';
+import 'package:saarthi_ai/windows_local_settings.dart';
 import 'package:saarthi_ai/windows_runtime_flags.dart';
+import 'package:saarthi_ai/windows_sync_engine.dart';
 
 class _MemoryCheckpoint implements SetupCheckpoint {
   Map<String, dynamic> state = {};
@@ -31,6 +33,11 @@ void main() {
 
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
+    await WindowsExternalConnections.save(
+      googleScriptUrl: '',
+      googleEmail: '',
+      firebaseLink: '',
+    );
     await WindowsRuntimeFlags.setLocalStorageEnabled(false);
     await FirebaseFirestore.instance.switchProfile(
       'auto_drive_${DateTime.now().microsecondsSinceEpoch}',
@@ -408,5 +415,114 @@ void main() {
     expect(res.scriptUrl, 'https://script.google.com/macros/s/AKfycbNewGmail999/exec');
     expect(checkpoint.state['accountSub'], 'new-sub-2');
     expect(checkpoint.state['email'], 'anygmail@gmail.com');
+  });
+
+  test('localSchoolRecordCount and resetLocalForSeparateDrive isolate local cache safely', () async {
+    final db = FirebaseFirestore.instance;
+    await db.collection('students_directory').doc('s1').set({'name': 'Dilip', 'class': '1'});
+    await db.collection('students_directory').doc('s2').set({'name': 'Old', '_syncDeleted': true});
+    await db.collection('teachers_directory').doc('t1').set({'name': 'Teacher A'});
+    await db.collection('school_config').doc('windows_sync_identity').set({'schoolSyncId': schoolId});
+
+    expect(await WindowsSyncEngine.instance.localSchoolRecordCount(), 2);
+
+    await WindowsSyncEngine.instance.resetLocalForSeparateDrive();
+
+    expect(await WindowsSyncEngine.instance.localSchoolRecordCount(), 0);
+    expect((await db.collection('students_directory').get()).docs, isEmpty);
+    expect((await db.collection('teachers_directory').get()).docs, isEmpty);
+    expect((await db.collection('school_config').doc('windows_sync_identity').get()).exists, isTrue);
+  });
+
+  test('mergeLocalWithLinkedDrive blocks unpaired sync and requeueLocalRecordsForMerge prepares clean upserts', () async {
+    await WindowsRuntimeFlags.setLocalStorageEnabled(true);
+    await WindowsSyncEngine.instance.activateCurrentConnections(allowPairing: false);
+    final activeDb = FirebaseFirestore.instance;
+    final manifestId = base64Url.encode(utf8.encode('managed\nstudents_directory')).replaceAll('=', '');
+    await WindowsLocalFirestoreSyncControl.runWithoutSyncTracking(() async {
+      for (final d in (await activeDb.collection('students_directory').get()).docs) {
+        await d.reference.delete();
+      }
+      for (final d in (await activeDb.collection('_windows_firebase_outbox').get()).docs) {
+        await d.reference.delete();
+      }
+      await activeDb.collection('students_directory').doc('s_local').set({
+        'name': 'Bilal',
+        'class': '1',
+        '_syncRevision': 'old-drive-rev-9',
+        '_syncSource': 'managed',
+      });
+      await activeDb.collection('students_directory').doc('s_remote').set({
+        'name': 'AlreadyOnNewDrive',
+        'class': '1',
+        '_syncRevision': 'new-rev-1',
+      });
+      await activeDb.collection('_windows_sync_manifest').doc(manifestId).set({
+        'recordRevisions': {'s_remote': 'new-rev-1'},
+        'deletedIds': ['s_deleted'],
+      });
+      await activeDb.collection('students_directory').doc('s_deleted').set({
+        'name': 'DeletedOnDrive',
+        'class': '1',
+      });
+    });
+
+    await expectLater(
+      () => WindowsSyncEngine.instance.mergeLocalWithLinkedDrive(),
+      throwsStateError,
+    );
+
+    final result = await WindowsSyncEngine.instance.requeueLocalRecordsForMerge();
+    expect(result['remoteRecords'], 1);
+    expect(result['mergedLocalRecords'], greaterThanOrEqualTo(1));
+    final outbox = await activeDb.collection('_windows_firebase_outbox').get();
+    expect(
+      outbox.docs.any((d) => d.data()['documentId'] == 's_local' && (d.data()['baseCloudRevision'] ?? '') == ''),
+      isTrue,
+    );
+    expect(
+      outbox.docs.any((d) => d.data()['documentId'] == 's_remote'),
+      isFalse,
+    );
+    expect(
+      outbox.docs.any((d) => d.data()['documentId'] == 's_deleted'),
+      isFalse,
+    );
+  });
+
+  testWidgets('AdvancedSettingsScreen shows Merge Data, Keep Separate, and Remove Gmail when linked', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await WindowsExternalConnections.save(
+        googleScriptUrl: 'https://script.google.com/macros/s/AKfycbLinked1/exec',
+        googleEmail: 'linked@gmail.com',
+      );
+      await tester.pumpWidget(
+        const MaterialApp(home: AdvancedSettingsScreen(connectionsOnly: true)),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('linked@gmail.com'), findsOneWidget);
+    expect(find.byKey(const ValueKey('win-drive-merge-data')), findsOneWidget);
+    expect(find.byKey(const ValueKey('win-drive-keep-separate')), findsOneWidget);
+    expect(find.byKey(const ValueKey('win-drive-remove')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('win-drive-keep-separate')));
+    await tester.tap(find.byKey(const ValueKey('win-drive-keep-separate')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Keep Separate Workspace?'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await WindowsExternalConnections.save(
+        googleScriptUrl: '',
+        googleEmail: '',
+        firebaseLink: '',
+      );
+    });
   });
 }

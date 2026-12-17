@@ -128,15 +128,7 @@ class GoogleAuthorization {
           );
           if (Platform.isWindows) {
             unawaited(Future<void>.delayed(const Duration(milliseconds: 600), () async {
-              try {
-                await Process.run('powershell.exe', const [
-                  '-NoProfile',
-                  '-ExecutionPolicy',
-                  'Bypass',
-                  '-Command',
-                  r"Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*Vidya Saarthi Sign-In Complete*' } | ForEach-Object { $_.CloseMainWindow() | Out-Null }",
-                ]);
-              } catch (_) {}
+              await _closeEdgeSetupWindows();
             }));
           }
         }
@@ -294,3 +286,23 @@ Future<void> openGooglePage(Uri uri) async {
   final result = await Process.run('rundll32.exe', ['url.dll,FileProtocolHandler', uri.toString()]);
   if (result.exitCode != 0) throw StateError('Could not open the browser.');
 }
+
+Future<void> _closeEdgeSetupWindows({bool includeAppsScript = false}) async {
+  if (!Platform.isWindows) return;
+  try {
+    final filter = includeAppsScript
+        ? r"($_.MainWindowTitle -like '*Vidya Saarthi Sign-In Complete*') -or ($_.MainWindowTitle -like '*Vidya Saarthi*' -and $_.MainWindowTitle -like '*Apps Script*')"
+        : r"$_.MainWindowTitle -like '*Vidya Saarthi Sign-In Complete*'";
+    await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-Command',
+      "Get-Process msedge,chrome -ErrorAction SilentlyContinue | Where-Object { $filter } | ForEach-Object { \$_.CloseMainWindow() | Out-Null }",
+    ]);
+  } catch (_) {}
+}
+
+/// Closes auto-connect Google setup popup windows (OAuth completion + Apps Script editor).
+Future<void> closeGoogleSetupPopups() =>
+    _closeEdgeSetupWindows(includeAppsScript: true);

@@ -1914,9 +1914,12 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
     // snapshots so a binding created while the signed handshake ran is retained.
     const empty=s=>s.exists&&s.data().ready!==true&&!s.data().url&&!s.data().secret&&
       (s.data().previousConnections===undefined||Array.isArray(s.data().previousConnections)&&s.data().previousConnections.length===0);
+    const disconnected=s=>s.exists&&s.data().ready!==true&&!s.data().url&&!s.data().secret;
     const firstPairing=empty(old)&&empty(current);
-    if(current.exists&&!firstPairing&&(!old.exists||b.replace!==true||b.expectedScriptUrl!==current.data().url))fail(409,'Existing storage retained. Confirm the current school Drive connection before replacement');
-    tx.set(ref,{url,secret:protect(secret,encryptionKey),ready:true,...(current.exists&&!firstPairing?{previousConnections:[...(current.data().previousConnections||[]),{url:current.data().url,secret:current.data().secret,at:now()}]}:{})},{merge:true});
+    const canPairDisconnected=disconnected(old)&&disconnected(current);
+    if(current.exists&&!firstPairing&&!canPairDisconnected&&(!old.exists||b.replace!==true||b.expectedScriptUrl!==current.data().url))fail(409,'Existing storage retained. Confirm the current school Drive connection before replacement');
+    const archivePrevious=current.exists&&!firstPairing&&!!current.data().url&&!!current.data().secret;
+    tx.set(ref,{url,secret:protect(secret,encryptionKey),ready:true,...(archivePrevious?{previousConnections:[...(current.data().previousConnections||[]),{url:current.data().url,secret:current.data().secret,at:now()}]}:{})},{merge:true});
    });
    // A concurrent readiness read may have cached the missing pre-pairing snapshot.
    // Invalidate after the durable binding commit, not only before pairing starts.
@@ -1925,6 +1928,22 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
    await db.collection('platform_audit').add({action,schoolId:m.schoolId,actor:m.uid,at:now()});
    return {success:true,schoolId:m.schoolId,storageReady:true,scriptUrl:url,googleEmail:health.googleEmail||''};
   }finally{pairingTickets.delete(ticketHash);}
+ }
+ if(action==='managed/storage/disconnect'){
+  uploadCapabilities.delete(m.schoolId);invalidate(m.schoolId);
+  const ref=db.doc('school_storage_private/'+m.schoolId);
+  await schoolAdminSecurity.consumeApproval(m,b.adminApprovalToken,'drive-connection','disconnect');
+  await db.runTransaction(async tx=>{
+   const old=await tx.get(ref);
+   const prev=old.exists&&old.data().url&&old.data().secret
+    ?[...(old.data().previousConnections||[]),{url:old.data().url,secret:old.data().secret,at:now()}]
+    :(old.data()?.previousConnections||[]);
+   tx.set(ref,{ready:false,url:'',secret:null,disconnectedAt:now(),previousConnections:prev},{merge:true});
+  });
+  invalidate(m.schoolId);
+  await db.doc('platform_schools/'+m.schoolId).set({storageReady:false,storageCheckedAt:now()},{merge:true});
+  await db.collection('platform_audit').add({action,schoolId:m.schoolId,actor:m.uid,at:now()});
+  return {success:true,schoolId:m.schoolId,storageReady:false};
  }
  if(action==='managed/sync/status'){
   if(b.report!==undefined){const r=b.report;

@@ -761,3 +761,31 @@ test('Windows ID-template verification uses the same compatible point read as mo
  assert.equal(reply.pointRead,true);
  assert.deepEqual(reply.records,{document_templates:templates});
 });
+
+test('managed storage disconnect preserves previousConnections and allows clean reconnect', async()=>{
+ const f=fixture(async(url,opt,authorize)=>{
+  const b=JSON.parse(opt.body);
+  if(b.action==='managed_connect')await authorize({action:'managed/storage/authorize',schoolId:A,ticket:b.ticket});
+  return {ok:true,status:200,text:async()=>JSON.stringify({success:true,schoolId:A,storageReady:true,connectionSecret:secret,googleEmail:'reconnected@gmail.com'})};
+ });
+ const old=f.docs.get('school_storage_private/'+A),foreign=structuredClone(f.docs.get('school_storage_private/'+B));
+ const disconnected=await f.call({action:'managed/storage/disconnect',schoolId:A});
+ assert.equal(disconnected.storageReady,false);
+ assert.equal(f.docs.get('platform_schools/'+A).storageReady,false);
+ const afterDisconnect=f.docs.get('school_storage_private/'+A);
+ assert.equal(afterDisconnect.ready,false);
+ assert.equal(afterDisconnect.url,'');
+ assert.equal(afterDisconnect.secret,null);
+ assert.equal(afterDisconnect.previousConnections.length,1);
+ assert.equal(afterDisconnect.previousConnections[0].url,old.url);
+ assert.equal(afterDisconnect.previousConnections[0].secret,old.secret);
+ const reconnected=await f.call({action:'managed/storage/connect',scriptUrl:'https://script.google.com/macros/s/ReconnectedDeployment/exec'});
+ assert.equal(reconnected.storageReady,true);
+ assert.equal(reconnected.googleEmail,'reconnected@gmail.com');
+ const afterReconnect=f.docs.get('school_storage_private/'+A);
+ assert.equal(afterReconnect.ready,true);
+ assert.equal(afterReconnect.url,'https://script.google.com/macros/s/ReconnectedDeployment/exec');
+ assert.equal(afterReconnect.previousConnections.length,1);
+ assert.equal(afterReconnect.previousConnections[0].url,old.url);
+ assert.deepEqual(f.docs.get('school_storage_private/'+B),foreign);
+});

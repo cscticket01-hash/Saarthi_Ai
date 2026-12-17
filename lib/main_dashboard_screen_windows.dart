@@ -18971,8 +18971,9 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
         connected == null) {
       return;
     }
+    final connectedEmail = connected['email'] ?? _gmail.text.trim();
     setState(() {
-      _linkedGmail = connected['email'] ?? _gmail.text.trim();
+      _linkedGmail = connectedEmail;
       _linkedScript = connected['scriptUrl'] ?? _script.text.trim();
       _editingDrive = false;
       _autoEditUri = null;
@@ -18984,6 +18985,284 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
         content: const Text('Google Drive successfully connect ho gayi!'),
       ),
     );
+    final localCount = await WindowsSyncEngine.instance.localSchoolRecordCount();
+    if (localCount > 0 && mounted &&
+        FirebaseFirestore.instance.activeProfileId == origin) {
+      await _showDriveDataMergePrompt(connectedEmail, localCount);
+    }
+  }
+
+  Future<void> _showDriveDataMergePrompt(String email, int localCount) async {
+    final choice = await showDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) {
+        WindowsAppearance.watch(ctx);
+        return AlertDialog(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+          title: Text(
+            'Data Merge ya Separate Rakhein?',
+            style: TextStyle(
+              fontFamily: 'Segoe UI',
+              color: WindowsAppearance.foreground(Colors.white),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          content: Text(
+            'Is PC par pehle se $localCount local school records maujood hain.\n\n'
+            '• Merge Data: Purana local data aur ${email.isEmpty ? "naye Gmail" : email} ka Drive data dono ek saath sync ho jayenge.\n'
+            '• Keep Separate: Is PC ka purana cache hata kar sirf ${email.isEmpty ? "is Gmail" : email} ka fresh Drive data load hoga (purane Gmail Drive par data safe rahega).',
+            style: TextStyle(
+              fontFamily: 'Segoe UI',
+              color: WindowsAppearance.foreground(Colors.white70),
+              fontSize: 13,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'later'),
+              child: const Text('Baad Me'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(ctx, 'separate'),
+              child: const Text('Keep Separate'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: WindowsAppearance.primary,
+                foregroundColor: WindowsAppearance.onPrimary,
+              ),
+              onPressed: () => Navigator.pop(ctx, 'merge'),
+              child: const Text('Merge Data'),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted) return;
+    if (choice == 'merge') {
+      await _mergeLocalDriveData();
+    } else if (choice == 'separate') {
+      await _keepSeparateDriveData();
+    }
+  }
+
+  Future<void> _mergeLocalDriveData() async {
+    if (_saving) return;
+    final origin = FirebaseFirestore.instance.activeProfileId;
+    setState(() => _saving = true);
+    try {
+      final result = await WindowsSyncEngine.instance.mergeLocalWithLinkedDrive();
+      if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) return;
+      final mergedLocal = result['mergedLocalRecords'] ?? 0;
+      final remote = result['remoteRecords'] ?? 0;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
+          content: Text(
+            'Data merge & sync complete! Remote: $remote, Merged local: $mergedLocal records.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: WindowsAppearance.background(Colors.redAccent),
+          content: Text('Drive merge error: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _confirmKeepSeparateDriveData() async {
+    if (_saving) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        WindowsAppearance.watch(ctx);
+        return AlertDialog(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+          title: Text(
+            'Keep Separate Workspace?',
+            style: TextStyle(
+              fontFamily: 'Segoe UI',
+              color: WindowsAppearance.foreground(Colors.white),
+            ),
+          ),
+          content: Text(
+            'Sirf is PC ka purana local cache clear hoga; purane Gmail Drive par koi record delete nahi hoga. Phir current linked Gmail Drive ka fresh data load hoga.',
+            style: TextStyle(
+              fontFamily: 'Segoe UI',
+              color: WindowsAppearance.foreground(Colors.white70),
+              fontSize: 13,
+              height: 1.4,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.orangeAccent,
+                foregroundColor: Colors.black,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Reset Local & Sync New Drive'),
+            ),
+          ],
+        );
+      },
+    );
+    if (ok == true && mounted) {
+      await _keepSeparateDriveData();
+    }
+  }
+
+  Future<void> _keepSeparateDriveData() async {
+    if (_saving) return;
+    final origin = FirebaseFirestore.instance.activeProfileId;
+    setState(() => _saving = true);
+    try {
+      await WindowsSyncEngine.instance.resetLocalForSeparateDrive();
+      if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
+          content: const Text(
+            'Fresh workspace ready! Ab sirf linked Gmail Drive ka data dikhega.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: WindowsAppearance.background(Colors.redAccent),
+          content: Text('Separate Drive setup error: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _disconnectDrive() async {
+    if (_saving) return;
+    final origin = FirebaseFirestore.instance.activeProfileId;
+    if (await WindowsAdminSecurity.isManaged) {
+      if (!mounted) return;
+      final token = await requestWindowsAdminApproval(
+        context,
+        scope: 'drive-connection',
+        target: 'disconnect',
+      );
+      if (token == null ||
+          !mounted ||
+          FirebaseFirestore.instance.activeProfileId != origin) {
+        return;
+      }
+      setState(() => _saving = true);
+      try {
+        await WindowsSyncEngine.instance.disconnectManagedGoogleDrive(
+          adminApprovalToken: token,
+        );
+        if (!mounted || FirebaseFirestore.instance.activeProfileId != origin) {
+          return;
+        }
+        setState(() {
+          _linkedGmail = null;
+          _linkedScript = null;
+          _gmail.clear();
+          _script.clear();
+          _editingDrive = false;
+          _autoEditUri = null;
+        });
+        WindowsServiceStatus.instance.unhealthy(
+          WindowsServiceType.googleDrive,
+          'Google Drive disconnected. Connect any Gmail anytime.',
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Gmail Drive disconnect ho gayi. Local data safe hai — naya ya purana Gmail kabhi bhi connect kar sakte hain.',
+            ),
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: WindowsAppearance.background(Colors.redAccent),
+            content: Text('Drive remove error: $e'),
+          ),
+        );
+      } finally {
+        if (mounted) setState(() => _saving = false);
+      }
+      return;
+    }
+    if (!WindowsLocalSecurity.configured) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Set App Lock in Password Management before removing Drive.'),
+        ),
+      );
+      return;
+    }
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        WindowsAppearance.watch(ctx);
+        return AlertDialog(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+          title: Text(
+            'Remove Gmail Drive?',
+            style: TextStyle(
+              fontFamily: 'Segoe UI',
+              color: WindowsAppearance.foreground(Colors.white),
+            ),
+          ),
+          content: Text(
+            'Google Drive link hataya jayega. Drive aur local data safe rahenge.',
+            style: TextStyle(
+              fontFamily: 'Segoe UI',
+              color: WindowsAppearance.foreground(Colors.white70),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Remove'),
+            ),
+          ],
+        );
+      },
+    );
+    if (sure != true || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await WindowsSyncEngine.instance.disconnectGoogle();
+      if (!mounted) return;
+      setState(() {
+        _linkedGmail = null;
+        _linkedScript = null;
+        _gmail.clear();
+        _script.clear();
+        _editingDrive = false;
+      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _save() async {
@@ -19270,19 +19549,64 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                               ),
                               const SizedBox(height: 14),
 
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  onPressed: _saving ? null : _unlink,
-                                  icon: const Icon(Icons.sync_alt_rounded),
-                                  label: const Text('Change'),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: WindowsAppearance.primary,
-                                    side: BorderSide(
-                                        color: WindowsAppearance.outline(Colors.orangeAccent)
-                                            .withOpacity(0.5)),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ElevatedButton.icon(
+                                      key: const ValueKey('win-drive-merge-data'),
+                                      onPressed: _saving ? null : _mergeLocalDriveData,
+                                      icon: const Icon(Icons.merge_type_rounded, size: 18),
+                                      label: const Text('Merge Data'),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: WindowsAppearance.primary,
+                                        foregroundColor: WindowsAppearance.onPrimary,
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      key: const ValueKey('win-drive-keep-separate'),
+                                      onPressed:
+                                          _saving ? null : _confirmKeepSeparateDriveData,
+                                      icon: const Icon(Icons.layers_clear_outlined, size: 18),
+                                      label: const Text('Keep Separate'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: _saving ? null : _unlink,
+                                      icon: const Icon(Icons.sync_alt_rounded, size: 18),
+                                      label: const Text('Change'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: WindowsAppearance.primary,
+                                        side: BorderSide(
+                                            color: WindowsAppearance.outline(Colors.orangeAccent)
+                                                .withOpacity(0.5)),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      key: const ValueKey('win-drive-remove'),
+                                      onPressed: _saving ? null : _disconnectDrive,
+                                      icon: const Icon(Icons.link_off_rounded, size: 18),
+                                      label: const Text('Remove Gmail'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.redAccent,
+                                        side: BorderSide(
+                                          color: Colors.redAccent.withOpacity(0.45),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ] else ...[
                               SizedBox(
@@ -19687,17 +20011,19 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
         if (result['googleEmail'] is String &&
             (result['googleEmail'] as String).isNotEmpty) {
           connectedEmail = result['googleEmail'] as String;
-          await CentralSchoolCloud.updateSession(
-            managed['schoolId'],
-            {'googleEmail': connectedEmail},
-            expectedUid: managed['uid'],
-          );
         }
         await CentralSchoolCloud.updateSession(
           managed['schoolId'],
-          {'scriptUrl': res.scriptUrl},
+          {
+            'storageReady': true,
+            'scriptUrl': res.scriptUrl,
+            if (connectedEmail.isNotEmpty) 'googleEmail': connectedEmail,
+          },
           expectedUid: managed['uid'],
         );
+        try {
+          await ManagedSchoolSession.call('managed/session');
+        } catch (_) {}
         await WindowsSyncEngine.instance.activateCurrentConnections(
           allowPairing: false,
         );
@@ -19719,6 +20045,7 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
         );
       }
       if (!mounted) return;
+      unawaited(closeGoogleSetupPopups());
       Navigator.pop(context, {
         'email': connectedEmail,
         'scriptUrl': res.scriptUrl,

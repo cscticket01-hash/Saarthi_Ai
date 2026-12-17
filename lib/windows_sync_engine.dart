@@ -1744,6 +1744,239 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     scheduleSoon(delay: const Duration(milliseconds: 250));
   }
 
+  static const List<String> _schoolDataCountCollections = <String>[
+    'students_directory',
+    'teachers_directory',
+    'fee_payments',
+    'fee_ledger',
+    'school_expenses',
+    'school_notices',
+    'exams',
+    'exam_results',
+    'exam_center_results',
+    'attendance_records',
+    'teacher_attendance',
+    'teacher_salary',
+    'documents',
+  ];
+
+  static String _outboxBaselineKey(String collection, String documentId) {
+    return base64Url
+        .encode(utf8.encode('$collection\\n$documentId'))
+        .replaceAll('=', '');
+  }
+
+  Future<void> _waitUntilIdle({Duration timeout = const Duration(seconds: 30)}) async {
+    final until = DateTime.now().add(timeout);
+    while (_syncing || _activating > 0) {
+      if (DateTime.now().isAfter(until)) {
+        throw StateError('Sync is currently busy. Please retry in a moment.');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<void> _clearLocalCollection(
+    FirebaseFirestore db,
+    String collectionName,
+  ) async {
+    final snap = await db.collection(collectionName).get();
+    for (final doc in snap.docs) {
+      await doc.reference.delete();
+    }
+  }
+
+  /// Counts active non-deleted school operational records stored locally.
+  Future<int> localSchoolRecordCount() async {
+    final db = FirebaseFirestore.instance;
+    var count = 0;
+    for (final col in _schoolDataCountCollections) {
+      final snap = await db.collection(col).get();
+      for (final doc in snap.docs) {
+        if (doc.data()['_syncDeleted'] != true) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  /// Merges current local school records with the linked Gmail Drive:
+  /// 1) Pulls any existing records from the linked Gmail Drive without deleting local data.
+  /// 2) Re-queues local records missing on that Drive with clean sync metadata so they upload safely.
+  /// 3) Pushes them to the linked Drive via syncNow().
+  Future<Map<String, int>> mergeLocalWithLinkedDrive() async {
+    await _waitUntilIdle();
+    final db = FirebaseFirestore.instance;
+    final origin = db.activeProfileId;
+    if (origin != _activeProfileId) {
+      throw StateError('School profile changed; retry Drive merge.');
+    }
+    if (_syncBlocked) {
+      throw StateError(lastError ?? 'School sync is blocked.');
+    }
+
+    await WindowsLocalFirestoreSyncControl.runWithoutSyncTracking(() async {
+      for (final col in _firebaseCollections) {
+        await db
+            .collection('_windows_sync_manifest')
+            .doc(_manifestId('managed', col))
+            .delete();
+      }
+      await db.collection('_windows_sync_status').doc('last-reconciliation').delete();
+    });
+
+    _lastPull = null;
+    _protocolVerifiedAt = null;
+    await syncNow(verifyInventory: true);
+    if (lastError != null && lastError!.trim().isNotEmpty) {
+      throw StateError(lastError!);
+    }
+
+    await _waitUntilIdle();
+    if (db.activeProfileId != origin) {
+      throw StateError('School profile changed during Drive merge.');
+    }
+
+    final counts = await requeueLocalRecordsForMerge();
+    if ((counts['mergedLocalRecords'] ?? 0) > 0) {
+      await syncNow(verifyInventory: false);
+    }
+
+    return counts;
+  }
+
+  /// Finds active local school records not present (or tombstoned) on the linked Drive's
+  /// latest manifest, clears stale revision baselines, and re-queues them for safe upload.
+  @visibleForTesting
+  Future<Map<String, int>> requeueLocalRecordsForMerge() async {
+    final db = FirebaseFirestore.instance;
+    var remotePulled = 0;
+    var queuedLocal = 0;
+
+    for (final col in _firebaseCollections) {
+      if (col == 'backups') continue;
+      final manifestDoc = await db
+          .collection('_windows_sync_manifest')
+          .doc(_manifestId('managed', col))
+          .get();
+      final manifest = manifestDoc.data() ?? const <String, dynamic>{};
+      final remoteRevs = (manifest['recordRevisions'] as Map?)
+              ?.keys
+              .map((k) => k.toString())
+              .toSet() ??
+          <String>{};
+      final remoteDeleted = ((manifest['deletedIds'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toSet();
+      remotePulled += remoteRevs.length;
+
+      final localSnap = await db.collection(col).get();
+      for (final doc in localSnap.docs) {
+        if (col == 'school_config' &&
+            (doc.id == 'windows_sync_identity' ||
+                doc.id == 'google_drive_account')) {
+          continue;
+        }
+        final raw = Map<String, dynamic>.from(doc.data());
+        if (raw['_syncDeleted'] == true) continue;
+        if (remoteRevs.contains(doc.id) || remoteDeleted.contains(doc.id)) {
+          continue;
+        }
+
+        raw.remove('_syncRevision');
+        raw.remove('_syncUpdatedAt');
+        raw.remove('_syncDeleted');
+        raw.remove('_syncOperationId');
+        raw.remove('_syncSource');
+        raw.remove('_syncRecreatesDeletedRevision');
+        if (_activeSchoolSyncId.isNotEmpty) {
+          raw['schoolId'] = _activeSchoolSyncId;
+        }
+
+        final key = _outboxBaselineKey(col, doc.id);
+        await WindowsLocalFirestoreSyncControl.runWithoutSyncTracking(() async {
+          await db.collection('_windows_sync_baselines').doc(key).delete();
+          await db.collection('_windows_firebase_outbox').doc(key).delete();
+          await doc.reference.delete();
+        });
+        await doc.reference.set(raw);
+        queuedLocal++;
+      }
+    }
+
+    return <String, int>{
+      'remoteRecords': remotePulled,
+      'mergedLocalRecords': queuedLocal,
+    };
+  }
+
+  /// Clears local cached school records without deleting anything from any Google Drive,
+  /// then pulls a clean baseline exclusively from the newly linked Gmail Drive.
+  Future<void> resetLocalForSeparateDrive() async {
+    await _waitUntilIdle();
+    final db = FirebaseFirestore.instance;
+    final origin = db.activeProfileId;
+
+    await WindowsLocalFirestoreSyncControl.runWithoutSyncTracking(() async {
+      for (final col in _firebaseCollections) {
+        if (col == 'school_config') {
+          final snap = await db.collection(col).get();
+          for (final doc in snap.docs) {
+            if (doc.id == 'windows_sync_identity' ||
+                doc.id == 'google_drive_account') {
+              continue;
+            }
+            await doc.reference.delete();
+          }
+          continue;
+        }
+        await _clearLocalCollection(db, col);
+      }
+      for (final internalCol in const <String>[
+        '_local_student_documents',
+        '_windows_firebase_outbox',
+        '_windows_document_outbox',
+        '_windows_drive_delivery_queue',
+        '_windows_sync_manifest',
+        '_windows_sync_baselines',
+        '_windows_sync_receipts',
+        '_windows_sync_downloads',
+      ]) {
+        await _clearLocalCollection(db, internalCol);
+      }
+      await db.collection('_windows_sync_status').doc('last-reconciliation').delete();
+    });
+
+    if (db.activeProfileId != origin) {
+      throw StateError('School profile changed during separate Drive setup.');
+    }
+
+    _lastPull = null;
+    _protocolVerifiedAt = null;
+    await syncNow(verifyInventory: true);
+    scheduleSoon(delay: const Duration(milliseconds: 250));
+  }
+
+  /// Disconnects the current Google Drive from this managed school while retaining local
+  /// records on this PC so the user can reconnect another Gmail and merge or stay separate.
+  Future<void> disconnectManagedGoogleDrive({
+    required String adminApprovalToken,
+  }) async {
+    await _waitUntilIdle();
+    await ManagedSchoolSession.call(
+      'managed/storage/disconnect',
+      <String, dynamic>{'adminApprovalToken': adminApprovalToken},
+    );
+    try {
+      await ManagedSchoolSession.call('managed/session');
+    } catch (_) {}
+    await WindowsExternalConnections.save(googleScriptUrl: '', googleEmail: '');
+    _lastPull = null;
+    _protocolVerifiedAt = null;
+    await refreshDetails();
+  }
+
   Future<void> _activationTail = Future<void>.value();
   Future<void> activateCurrentConnections({required bool allowPairing}) {
     if (_resetPaused) return Future<void>.value();
