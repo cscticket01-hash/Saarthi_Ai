@@ -34,7 +34,7 @@ function createHandler({handle,health,projectId=PROJECT,allowedOrigins=[],testSc
     const send=(status,body)=>{
       if(req.url==='/school-cloud' && req.method==='POST') logger({event:'central_request',endpoint:'/school-cloud',action,status,requestId});
       res.setHeader('X-Saarthi-Request-Id',requestId);
-      body={...body,requestId};
+      body={...body,requestId:body?.requestId||requestId};
       res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));};
     const origin=req.headers.origin;
     if(origin && !allowedOrigins.includes(origin)) return send(403,{success:false,message:'Origin is not allowed'});
