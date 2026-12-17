@@ -3382,8 +3382,16 @@ class WindowsSyncEngine with WidgetsBindingObserver {
       // A safe boundary was reached. Pending operations and ACKs remain intact.
     } catch (e) {
       if (_activeProfileId != syncOrigin) return;
-      lastError = e.toString();
       recoveryDecision = windowsSyncRecovery(e);
+      lastError = '${recoveryDecision!.message}\n($e)';
+      if (recoveryDecision!.kind == SyncFailureKind.configuration ||
+          recoveryDecision!.kind == SyncFailureKind.server ||
+          recoveryDecision!.kind == SyncFailureKind.authorization ||
+          recoveryDecision!.kind == SyncFailureKind.unknown) {
+        // Force fresh protocol/session verification on the next self-repair cycle.
+        _protocolVerifiedAt = null;
+        _protocolIdentity = null;
+      }
       if (recoveryDecision!.kind == SyncFailureKind.networkPath ||
           recoveryDecision!.kind == SyncFailureKind.timeout) {
         // Normal record-upload failures must arm the same recovery owner as

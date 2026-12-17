@@ -72,22 +72,27 @@ class SyncRecoveryDecision {
   final SyncTimeoutStage timeoutStage;
   String get message => switch (kind) {
     SyncFailureKind.networkPath =>
-      'Cannot reach the school server. Local data remains available.',
+      'School server se connection nahi ho paa raha. Kaise theek hoga: Internet / Wi-Fi check karein; network aate hi Self-Repair apne aap sync karega.',
     SyncFailureKind.timeout =>
-      'School server response timed out. Pending data is retained.',
+      'School server response timed out. Kaise theek hoga: Server busy hai — thodi der wait karein, Self-Repair apne aap retry karega.',
     SyncFailureKind.server =>
-      'School server could not complete sync. Automatic recovery will retry.',
-    SyncFailureKind.quota => 'School cloud request limit reached. Recovery is waiting before retrying.',
+      'School server temporarily unavailable. Kaise theek hoga: Kuch second wait karein, Self-Repair apne aap protocol refresh karke retry karega.',
+    SyncFailureKind.quota =>
+      'Cloud / Google Drive request limit reached. Kaise theek hoga: Cooldown khatam hote hi Self-Repair apne aap resume karega.',
     SyncFailureKind.authorization =>
-      'School authorization needs verification. Pending data is retained.',
+      'School / Google Drive authorization expire ho gayi hai. Kaise theek hoga: Settings -> Advanced Settings mein Google Drive dubara connect karein.',
     SyncFailureKind.configuration =>
-      'School storage configuration needs administrator attention.',
-    SyncFailureKind.conflict => 'Versions conflict. Administrator review is required; both copies are retained.',
-    SyncFailureKind.validation => 'Invalid pending data. Correct the record before retrying.',
-    SyncFailureKind.localStorage => 'Local storage or credentials could not be accessed. Pending data is retained; retry is bounded.',
-    SyncFailureKind.fileMissing => 'Pending file could not be read. Restore access to the original file before retrying.',
+      'Google Drive / School Script setup mismatch. Kaise theek hoga: Settings -> Advanced Settings mein Connect Google Drive check karein; Self-Repair agle cycle mein re-verify karega.',
+    SyncFailureKind.conflict =>
+      'Local aur Cloud record version mein conflict hai. Kaise theek hoga: Sync & Backup Control Center -> View full queue mein conflict review karein (dono copies safe hain).',
+    SyncFailureKind.validation =>
+      'Record data validation fail hua. Kaise theek hoga: Student/Teacher record khol kar required fields (Name/Class/Roll/DOB) check karke Save karein.',
+    SyncFailureKind.localStorage =>
+      'Local storage ya folder access fail hua. Kaise theek hoga: Settings -> Advanced Settings -> Local Data folder permission aur disk space check karein.',
+    SyncFailureKind.fileMissing =>
+      'Attached photo/document file nahi mili. Kaise theek hoga: Student/Document khol kar file dubara attach karein.',
     SyncFailureKind.unknown =>
-      'Sync needs diagnosis. Pending data is retained.',
+      'Sync diagnosis zaroori hai. Kaise theek hoga: Sync & Backup Control Center -> Sync Now ya Queue -> Retry chalayein; pending data safe hai.',
   };
   Duration delay(int attempts, {double? jitter}) {
     final local = schoolRetryDelay(
