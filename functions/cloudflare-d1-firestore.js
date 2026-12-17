@@ -40,7 +40,7 @@ function createCloudflareD1Firestore({
   now = Date.now,
   legacyDb = null,
   hydrateFromLegacy = false,
-  cacheTtlMs = 20000,
+  cacheTtlMs = 60000,
   maxCacheEntries = 5000,
   snapshotPollMs = 30000,
 } = {}) {
@@ -50,9 +50,11 @@ function createCloudflareD1Firestore({
   }
   const d1Url = new URL('/d1-internal', endpoint);
 
-  // Bounded TTL read cache to minimize Cloudflare Worker requests.
+  // Bounded TTL read cache + singleflight dedup to minimize Cloudflare Worker requests.
   const docCache = new Map();
   const queryCache = new Map();
+  const inFlightDocs = new Map();
+  const inFlightQueries = new Map();
   const quotaBlockedPaths = new Set();
   let legacyBackoffUntil = 0;
 
@@ -178,18 +180,28 @@ function createCloudflareD1Firestore({
     if (!bypassCache) {
       const cached = cacheGet(docCache, cleanPath);
       if (cached) return cloneJson(cached);
+      const pending = inFlightDocs.get(cleanPath);
+      if (pending) return cloneJson(await pending);
     }
-    let res = await rpc({ command: 'get', path: cleanPath });
-    if (!res.exists && hydrateFromLegacy && legacyDb) {
-      const hydrated = await tryHydrateDoc(cleanPath);
-      if (hydrated.doc && hydrated.doc.exists) {
-        res = hydrated.doc;
-      } else if (hydrated.quotaBlocked) {
-        return cloneJson(res);
+    const work = (async () => {
+      let res = await rpc({ command: 'get', path: cleanPath });
+      if (!res.exists && hydrateFromLegacy && legacyDb) {
+        const hydrated = await tryHydrateDoc(cleanPath);
+        if (hydrated.doc && hydrated.doc.exists) {
+          res = hydrated.doc;
+        } else if (hydrated.quotaBlocked) {
+          return res;
+        }
       }
+      cacheSet(docCache, cleanPath, res);
+      return res;
+    })();
+    if (!bypassCache) inFlightDocs.set(cleanPath, work);
+    try {
+      return cloneJson(await work);
+    } finally {
+      if (inFlightDocs.get(cleanPath) === work) inFlightDocs.delete(cleanPath);
     }
-    cacheSet(docCache, cleanPath, res);
-    return cloneJson(res);
   }
 
   function makeDocSnapshot(docRef, row) {
@@ -227,22 +239,32 @@ function createCloudflareD1Firestore({
     if (!bypassCache) {
       const cached = cacheGet(queryCache, cacheKey);
       if (cached) return cloneJson(cached);
+      const pending = inFlightQueries.get(cacheKey);
+      if (pending) return cloneJson(await pending);
     }
-    let res = await rpc({
-      command: 'query',
-      collection: colPath,
-      wheres: state.wheres,
-      orderBys: state.orderBys,
-      startAfter: state.startAfter,
-      limit: state.limit,
-    });
-    if (Array.isArray(res.docs)) {
-      for (const d of res.docs) {
-        cacheSet(docCache, d.path, d);
+    const work = (async () => {
+      const res = await rpc({
+        command: 'query',
+        collection: colPath,
+        wheres: state.wheres,
+        orderBys: state.orderBys,
+        startAfter: state.startAfter,
+        limit: state.limit,
+      });
+      if (Array.isArray(res.docs)) {
+        for (const d of res.docs) {
+          cacheSet(docCache, d.path, d);
+        }
+        cacheSet(queryCache, cacheKey, res.docs);
       }
-      cacheSet(queryCache, cacheKey, res.docs);
+      return res.docs || [];
+    })();
+    if (!bypassCache) inFlightQueries.set(cacheKey, work);
+    try {
+      return cloneJson(await work);
+    } finally {
+      if (inFlightQueries.get(cacheKey) === work) inFlightQueries.delete(cacheKey);
     }
-    return cloneJson(res.docs || []);
   }
 
   function makeQuery(colPath, state = { wheres: [], orderBys: [], startAfter: null, limit: 0 }) {
