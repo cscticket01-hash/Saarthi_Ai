@@ -18892,9 +18892,13 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
     try {
       final data = await WindowsExternalConnections.load();
       final managed=await CentralSchoolCloud.saved();
-      if(managed['managed']==true){data['googleEmail']=managed['googleEmail']??'';data['googleScriptUrl']=managed['scriptUrl'];}
+      final managedReady = managed['managed'] == true && managed['storageReady'] == true;
+      if(managed['managed']==true){
+        data['googleEmail']=managedReady?(managed['googleEmail']??''):'';
+        data['googleScriptUrl']=managedReady?(managed['scriptUrl']??''):'';
+      }
       if (!mounted) return;
-      final loadedMode = managed['managed'] == true
+      final loadedMode = managedReady
           ? (managed['storageMode']?.toString().trim() ?? '')
           : '';
       setState(() {

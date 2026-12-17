@@ -59,10 +59,13 @@ Map<String, dynamic> managedSessionConfiguration(
       ).hasMatch(script)) {
     throw StateError('Saved school storage configuration is invalid.');
   }
+  final ready = session['storageReady'] == true;
+  final googleEmail = session['googleEmail']?.toString() ?? '';
   return {
-    'scriptUrl': session['storageReady'] == true ? script : '',
+    'scriptUrl': ready ? script : '',
     'storageReady': session['storageReady'],
-    if (storageMode.isNotEmpty) 'storageMode': storageMode,
+    'storageMode': ready ? storageMode : '',
+    'googleEmail': ready ? googleEmail : '',
   };
 }
 
