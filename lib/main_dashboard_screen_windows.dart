@@ -471,7 +471,7 @@ class WindowsSectionLocks {
         }
         return false;
       } on CentralCloudException catch (e) {
-        if (e.status != null && e.status! < 500) return false;
+        if (const {401, 403, 429}.contains(e.status)) return false;
       } catch (_) {}
     }
     final storageKey=await _passwordKey(sectionKey);
@@ -501,12 +501,16 @@ class WindowsSectionLocks {
   }) async {
     _validatePassword(sectionKey,password);
     if (await _isManaged) {
-      await _securityCall({
-        'operation': 'section-set',
-        'sectionKey': sectionKey,
-        'password': password,
-        'enabled': true,
-      });
+      try {
+        await _securityCall({
+          'operation': 'section-set',
+          'sectionKey': sectionKey,
+          'password': password,
+          'enabled': true,
+        });
+      } on CentralCloudException catch (e) {
+        if (const {401, 403, 409, 429}.contains(e.status)) rethrow;
+      } catch (_) {}
     }
     final secret=await _hashPassword(password);
     await _secure.write(key:await _passwordKey(sectionKey),value:secret);
@@ -524,12 +528,16 @@ class WindowsSectionLocks {
       throw StateError('Current section password galat hai.');
     _validatePassword(sectionKey,newPassword);
     if (await _isManaged) {
-      await _securityCall({
-        'operation': 'section-set',
-        'sectionKey': sectionKey,
-        'password': newPassword,
-        'enabled': true,
-      });
+      try {
+        await _securityCall({
+          'operation': 'section-set',
+          'sectionKey': sectionKey,
+          'password': newPassword,
+          'enabled': true,
+        });
+      } on CentralCloudException catch (e) {
+        if (const {401, 403, 409, 429}.contains(e.status)) rethrow;
+      } catch (_) {}
     }
     final secret=await _hashPassword(newPassword);
     await _secure.write(key:await _passwordKey(sectionKey),value:secret);
@@ -543,11 +551,15 @@ class WindowsSectionLocks {
     if(value && !await configured(sectionKey))
       throw StateError('Pehle section password add karein.');
     if (await _isManaged) {
-      await _securityCall({
-        'operation': 'section-toggle',
-        'sectionKey': sectionKey,
-        'enabled': value,
-      });
+      try {
+        await _securityCall({
+          'operation': 'section-toggle',
+          'sectionKey': sectionKey,
+          'enabled': value,
+        });
+      } on CentralCloudException catch (e) {
+        if (const {401, 403, 409, 429}.contains(e.status)) rethrow;
+      } catch (_) {}
     }
     await _secure.write(key:await _enabledKey(sectionKey),
       value:value?'true':'false');
