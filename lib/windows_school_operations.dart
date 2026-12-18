@@ -2177,16 +2177,17 @@ class _WindowsSupportScreenState extends State<WindowsSupportScreen> {
         ),
       ),
     ),
-      Positioned(top: 28, right: 28, child: AnimatedBuilder(
-        animation: _inbox,
-        builder: (context, _) { WindowsAppearance.watch(context); return  IconButton(
-          tooltip: 'Notifications',
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  DeveloperInboxScreen(inbox: _inbox); })),
-          icon: Badge(isLabelVisible: _inbox.unread > 0,
-            label: Text('${_inbox.unread}'), child: const Icon(Icons.notifications_outlined)),
-        ); },
-      )),
+      if (widget.inbox == null)
+        Positioned(top: 28, right: 28, child: AnimatedBuilder(
+          animation: _inbox,
+          builder: (context, _) { WindowsAppearance.watch(context); return  IconButton(
+            tooltip: 'Notifications',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  DeveloperInboxScreen(inbox: _inbox); })),
+            icon: Badge(isLabelVisible: _inbox.unread > 0,
+              label: Text('${_inbox.unread}'), child: const Icon(Icons.notifications_outlined)),
+          ); },
+        )),
     ]),
   ); }
 }

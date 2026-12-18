@@ -17,9 +17,13 @@ String deviceActivityLabel(Object? value) => value == 'recently_seen'
         : value == 'revoked'
             ? 'Revoked'
             : 'Activity unknown';
-String deviceTimeLabel(Object? value) => value is num && value > 0
-    ? DateTime.fromMillisecondsSinceEpoch(value.toInt()).toLocal().toString()
-    : 'Unknown';
+String deviceTimeLabel(Object? value) {
+  if (value is! num || value <= 0) return 'Unknown';
+  final dt = DateTime.fromMillisecondsSinceEpoch(value.toInt()).toLocal();
+  final d = '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+  final t = '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  return '$d $t';
+}
 
 /// Presentation order only: this installation's active device always appears
 /// first. Preserve the remaining server/cache order and the original row maps;
@@ -258,7 +262,7 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
       });
       await load(silent:true);
     } catch(e) {
-      if(mounted && session==ManagedSchoolSession.changed.value) setState(() { error=e.toString(); busy=false; revoking=false; verified=false; });
+      if(mounted && session==ManagedSchoolSession.changed.value) setState(() { error=e.toString().replaceFirst('Bad state: ', ''); busy=false; revoking=false; verified=false; });
     }
   }
   @override
@@ -279,7 +283,7 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
           const SizedBox(height:20),
           if(busy && !hasSnapshot) const LinearProgressIndicator(minHeight:2),
           if(hasSnapshot && !verified)  Padding(padding:EdgeInsets.only(bottom:10),child:Text('Saved device list • Activity not verified',style:TextStyle(fontFamily: 'Segoe UI', color:muted,fontSize:12))),
-          if (lastVerifiedAt != null) Text('Last verified: ${deviceTimeLabel(lastVerifiedAt)}'),
+          if (lastVerifiedAt != null) Text('Last verified: ${deviceTimeLabel(lastVerifiedAt)}', style: TextStyle(fontFamily: 'Segoe UI', color: muted, fontSize: 12)),
           if(error!=null) Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text(error!,style:TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Color(0xffffb4ab))))),
           Container(key:const ValueKey('device-directory-panel'),decoration:BoxDecoration(color:WindowsAppearance.background(const Color(0xff121f34)),borderRadius:BorderRadius.circular(16),border:Border.all(color:WindowsAppearance.outline(const Color(0xff26364f)))),
             child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -386,11 +390,11 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
                 }
                 return Column(children:[
                   if(!compact)  Padding(padding:EdgeInsets.symmetric(horizontal:20,vertical:12),child:Row(children:[
-                    Expanded(flex:4,child:Text('Device name',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:3,child:Text('Activity',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:Text('Last seen',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:Text('Connectivity',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),SizedBox(width:150,child:Text('Action',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),
+                    Expanded(flex:4,child:Text('Device name',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:3,child:Text('Activity',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:Text('Last seen',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:Text('Connectivity',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),SizedBox(width:195,child:Text('Action',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),
                   ])),
                   for(final row in devices) Container(key:ValueKey('device-${row['deviceIdentity']}'),padding:const EdgeInsets.symmetric(horizontal:20,vertical:14),decoration: BoxDecoration(border:Border(top:BorderSide(color:WindowsAppearance.outline(Color(0xff26364f))))),child:compact
                     ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[name(row),const SizedBox(height:12),activity(row),const SizedBox(height:6),Text('Last seen: ${lastSeen(row)}',style: TextStyle(fontFamily: 'Segoe UI', color:muted)),const SizedBox(height:8),Row(children:[Text('Connectivity: ',style:TextStyle(fontFamily:'Segoe UI',color:muted)),Expanded(child:connectivity(row))]),Align(alignment:Alignment.centerRight,child:action(row))])
-                    : Row(children:[Expanded(flex:4,child:Padding(padding:const EdgeInsets.only(right:16),child:name(row))),Expanded(flex:3,child:activity(row)),Expanded(flex:2,child:Text(lastSeen(row),style: TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:connectivity(row)),SizedBox(width:150,child:action(row))])),
+                    : Row(children:[Expanded(flex:4,child:Padding(padding:const EdgeInsets.only(right:16),child:name(row))),Expanded(flex:3,child:activity(row)),Expanded(flex:2,child:Text(lastSeen(row),style: TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:connectivity(row)),SizedBox(width:195,child:action(row))])),
                   if(devices.isEmpty) Padding(padding:const EdgeInsets.all(24),child:Text(busy ? 'Loading devices…' : 'No verified device list available.',style: TextStyle(fontFamily: 'Segoe UI', color:muted))),
                 ]);
               }),

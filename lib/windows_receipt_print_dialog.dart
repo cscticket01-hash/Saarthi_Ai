@@ -97,7 +97,7 @@ class _WindowsReceiptPrintDialogState extends State<WindowsReceiptPrintDialog>
   bool get locked => printing || savingPdf || openingSystemDialog;
   WindowsPrinterPaper? chosenStock;
   List<WindowsPrinterPaper> get stock {
-    final base = selected == null || selected == pdfDestination || widget.printers != null && widget.media == null
+    final base = selected == null || selected == pdfDestination || (widget.printers != null && widget.media == null) || (driverMedia.isEmpty && !loadingMedia)
       ? WindowsPrinterMedia.standard : driverMedia;
     final items = {for(final p in base)p.name:p};
     if(chosenStock!=null)items[paper]=chosenStock!;
@@ -109,7 +109,9 @@ class _WindowsReceiptPrintDialogState extends State<WindowsReceiptPrintDialog>
       final w=f.width<f.height?f.width:f.height, h=f.width<f.height?f.height:f.width;
       items['Original']=WindowsPrinterPaper('Original',w/PdfPageFormat.mm,h/PdfPageFormat.mm);
     }
-    if(!items.containsKey(paper)) items[paper]=WindowsPrinterMedia.standard.first;
+    if(!items.containsKey(paper)) {
+      items[paper] = WindowsPrinterPaper(paper, PdfPageFormat.a4.width / PdfPageFormat.mm, PdfPageFormat.a4.height / PdfPageFormat.mm);
+    }
     return items.values.toList();
   }
   bool get driverSupportsPaper {
@@ -303,7 +305,11 @@ class _WindowsReceiptPrintDialogState extends State<WindowsReceiptPrintDialog>
       }
       if (mounted) setState(() => message = '$submitted ${submitted == 1 ? 'copy' : 'copies'} sent to printer.');
     } catch (e) {
-      if (mounted) setState(() => message = '$submitted copies confirmed. Could not confirm the next copy. Check the printer before retrying.');
+      if (mounted) {
+        setState(() => message = submitted == 0
+            ? 'Print failed or was cancelled. Check the printer before retrying.'
+            : '$submitted copies confirmed. Could not confirm the next copy. Check the printer before retrying.');
+      }
     } finally {
       if (mounted) setState(() => printing = false);
     }
@@ -363,7 +369,7 @@ class _WindowsReceiptPrintDialogState extends State<WindowsReceiptPrintDialog>
     setState(() { savingPdf = true; message = ''; });
     try {
       final filename = widget.title.replaceAll(RegExp(r'[^a-zA-Z0-9._-]+'), '_');
-      final saved = await WindowsSavePdf.save(bytes, '${filename.isEmpty ? 'Receipt' : filename}.pdf');
+      final saved = await WindowsSavePdf.save(bytes, '${filename.isEmpty ? 'Document' : filename}.pdf');
       if (!mounted || !widget.isCurrent()) return;
       setState(() => message = saved == null ? '' : 'PDF saved to: $saved');
     } catch (e) {
@@ -459,11 +465,14 @@ class _WindowsReceiptPrintDialogState extends State<WindowsReceiptPrintDialog>
       width: (size.width - 32).clamp(280.0, 1200.0).toDouble(),
       height: (size.height - 32).clamp(300.0, 900.0).toDouble(),
       child: Column(children: [
-        ListTile(title: Text(widget.title), subtitle: Text(widget.subtitle),
-          trailing: IconButton(tooltip: 'Close receipt', onPressed: locked ? null : () => Navigator.pop(context), icon: const Icon(Icons.close))),
+        ListTile(
+          title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(widget.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: IconButton(tooltip: 'Close', onPressed: locked ? null : () => Navigator.pop(context), icon: const Icon(Icons.close)),
+        ),
         const Divider(height: 1),
         Expanded(child: FutureBuilder<Uint8List>(future: widget.receipt, builder: (context, snapshot) {
-          if (!widget.isCurrent()) return const Center(child: Text('School changed. Reopen receipt history.'));
+          if (!widget.isCurrent()) return const Center(child: Text('School changed. Reopen document.'));
           return FutureBuilder<Uint8List>(future:layout,builder:(context,output){
             final sourceFailed = snapshot.connectionState == ConnectionState.done && snapshot.hasError;
             final source = snapshot.connectionState == ConnectionState.done && !sourceFailed ? snapshot.data : null;
@@ -479,7 +488,7 @@ class _WindowsReceiptPrintDialogState extends State<WindowsReceiptPrintDialog>
                   icon:const Icon(Icons.refresh),label:const Text('Retry document')),
               ],
             ])):
-              output.hasError&&changing?Center(child:Text('Layout unavailable: ${output.error}')):
+              output.hasError&&changing?Center(child:Padding(padding:const EdgeInsets.all(16),child:Text('Layout unavailable: ${output.error}'.replaceFirst('FormatException: ', ''),textAlign:TextAlign.center))):
               printable==null?const Center(child:CircularProgressIndicator()):
               widget.previewBuilder?.call(printable)??FittedDocumentPreview(bytes:printable,
                 showPaperOutline:true,onPageFormat:changing?null:(format)=>acceptPageFormat(format,source!));

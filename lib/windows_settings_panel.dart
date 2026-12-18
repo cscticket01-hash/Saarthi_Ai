@@ -203,14 +203,16 @@ class _WindowsSettingsPanelState extends State<WindowsSettingsPanel> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
-                  controller: current,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Current Local Password',
+                if (WindowsLocalSecurity.configured) ...[
+                  TextField(
+                    controller: current,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Current Local Password',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
+                  const SizedBox(height: 10),
+                ],
                 TextField(
                   controller: id,
                   decoration: const InputDecoration(labelText: 'Local Admin ID'),
@@ -464,7 +466,7 @@ class _WindowsSettingsPanelState extends State<WindowsSettingsPanel> {
   }
 
   Widget _localLockCard() {
-    if(widget.lockRowOnly) return ListTile(leading:const Icon(Icons.lock),title:const Text('App Lock'),subtitle:Text(WindowsLocalSecurity.configured?'ON • local app-open password':'OFF • password not set'),trailing:Wrap(children:[TextButton(onPressed:_changeLock,child:const Text('Set / Change Password')),if(WindowsLocalSecurity.configured)TextButton(onPressed:()async{if(!await _unlock())return;await WindowsLocalSecurity.clearAppLock();await FirebaseAuth.instance.refreshLocalUser();if(mounted)setState((){});},child:const Text('Disable'))]));
+    if(widget.lockRowOnly) return Material(type: MaterialType.transparency, child: ListTile(leading:const Icon(Icons.lock),title:const Text('App Lock'),subtitle:Text(WindowsLocalSecurity.configured?'ON • local app-open password':'OFF • password not set'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[TextButton(onPressed:_changeLock,child:const Text('Set / Change Password')),if(WindowsLocalSecurity.configured)TextButton(onPressed:()async{if(!await _unlock())return;await WindowsLocalSecurity.clearAppLock();await FirebaseAuth.instance.refreshLocalUser();if(mounted)setState((){});},child:const Text('Disable'))])));
     return _panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -490,7 +492,7 @@ class _WindowsSettingsPanelState extends State<WindowsSettingsPanel> {
           ),
           const SizedBox(height: 4),
            Text(
-            'App kholne ka local password. School Login se alag hai.',
+            'Local password to open the app. Separate from School Login.',
             style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white38), fontSize: 10.5, height: 1.4),
           ),
           const SizedBox(height: 12),
@@ -499,10 +501,13 @@ class _WindowsSettingsPanelState extends State<WindowsSettingsPanel> {
             icon: const Icon(Icons.manage_accounts_rounded, size: 18),
             label: const Text('Set / Change App Lock'),
           ),
-          if(WindowsLocalSecurity.configured)TextButton(
-            onPressed:()async{if(!await _unlock())return;await WindowsLocalSecurity.clearAppLock();await FirebaseAuth.instance.refreshLocalUser();if(mounted)setState((){});},
-            child:const Text('Disable App Lock'),
-          ),
+          if(WindowsLocalSecurity.configured) ...[
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed:()async{if(!await _unlock())return;await WindowsLocalSecurity.clearAppLock();await FirebaseAuth.instance.refreshLocalUser();if(mounted)setState((){});},
+              child:const Text('Disable App Lock'),
+            ),
+          ],
         ],
       ),
     );
@@ -796,7 +801,7 @@ class _WindowsLocalStorageCardState extends State<WindowsLocalStorageCard> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: SelectableText(
-              _path.isEmpty ? 'Loading...' : _path,
+              _busy && _path.isEmpty ? 'Loading...' : (_path.isEmpty ? 'Not configured' : _path),
               style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white70), fontSize: 11.5),
             ),
           ),
@@ -1025,7 +1030,7 @@ class WindowsSyncStatusCard extends StatelessWidget {
         return WindowsSettingsCard(icon:Icons.sync_rounded, sync:true, success:success,
           title:'Sync',subtitle:'Sync Status • $label',
           content:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text('Last successful sync: ${engine.lastSuccessfulSync?.toLocal().toString()??'Not yet completed'}',
+            Text('Last successful sync: ${engine.lastSuccessfulSync == null ? 'Not yet completed' : '${engine.lastSuccessfulSync!.toLocal().year}-${engine.lastSuccessfulSync!.toLocal().month.toString().padLeft(2, '0')}-${engine.lastSuccessfulSync!.toLocal().day.toString().padLeft(2, '0')} ${engine.lastSuccessfulSync!.toLocal().hour.toString().padLeft(2, '0')}:${engine.lastSuccessfulSync!.toLocal().minute.toString().padLeft(2, '0')}'}',
               style: TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Color(0xFFB7C3DA)),fontSize:14,height:1.5)),
             const SizedBox(height:8),
             ValueListenableBuilder<String>(valueListenable:WindowsUiLanguage.changed,
@@ -1033,7 +1038,7 @@ class WindowsSyncStatusCard extends StatelessWidget {
                 text:WindowsUiLanguage.translate('Pending: '),
                 style: TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Color(0xFFB7C3DA)),fontSize:15),
                 children:[TextSpan(text:'$pending',style:TextStyle(fontFamily: 'Segoe UI', 
-                  color:pending==0?const Color(0xFF43DBAA):Colors.orangeAccent,fontWeight:FontWeight.w600))],
+                  color:WindowsAppearance.foreground(pending==0?const Color(0xFF43DBAA):Colors.orangeAccent),fontWeight:FontWeight.w600))],
               )); }),
             if(engine.lastError!=null)Padding(padding:const EdgeInsets.only(top:10),
               child:Text(idleScriptTimeout

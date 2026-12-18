@@ -495,7 +495,7 @@ Future<Uint8List> _renderWindowsReferenceDocument({
           86,
           236,
           251,
-          88,
+          106,
           table(
             [
               ['Name:', name],
@@ -506,8 +506,8 @@ Future<Uint8List> _renderWindowsReferenceDocument({
                       'roll'
                     ])}',
               ],
-              if (first(['studentUid', 'universalUid']).isNotEmpty)
-                ['Student UID:', first(['studentUid', 'universalUid'])],
+              if (first(['studentUid', 'universalUid'], '').isNotEmpty)
+                ['Student UID:', first(['studentUid', 'universalUid'], '')],
               [
                 'Phone:',
                 first(['parentContact', 'contact']),
@@ -537,12 +537,12 @@ Future<Uint8List> _renderWindowsReferenceDocument({
             font: 10,
           ),
         ),
-        at(86, 340, 460, 22, label("Item's Detail", size: 12, heavy: true)),
+        at(86, 346, 460, 22, label('Fee Details', size: 12, heavy: true)),
         at(
           86,
-          360,
+          366,
           460,
-          168,
+          162,
           table(
             rows,
             widths: [.4, 3, 1.2, 1.2],
@@ -577,11 +577,11 @@ Future<Uint8List> _renderWindowsReferenceDocument({
             rowHeight: 18.6,
           ),
         ),
-        if (seal != null) at(285, 638, 60, 48, asset(embeddedSeal, '')),
+        if (embeddedSeal != null) at(285, 638, 60, 48, asset(embeddedSeal, '')),
         at(
           86,
           625,
-          330,
+          195,
           22,
           label('Authorized Title and Signature', size: 12, heavy: true),
         ),

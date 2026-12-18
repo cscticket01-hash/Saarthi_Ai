@@ -89,10 +89,20 @@ class DocumentNameDialog extends StatefulWidget {
 
 class _DocumentNameDialogState extends State<DocumentNameDialog> {
   late final controller = TextEditingController(text: widget.current);
+  String? _error;
   @override
   void dispose() {
     controller.dispose();
     super.dispose();
+  }
+
+  void _submit() {
+    final name = controller.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Enter a document name.');
+      return;
+    }
+    Navigator.pop(context, name);
   }
 
   @override
@@ -102,8 +112,13 @@ class _DocumentNameDialogState extends State<DocumentNameDialog> {
           key: const ValueKey('document-name'),
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(
             hintText: 'Aadhaar Card / Birth Certificate / Marksheet',
+            errorText: _error,
           ),
         ),
         actions: [
@@ -114,10 +129,7 @@ class _DocumentNameDialogState extends State<DocumentNameDialog> {
           ),
           ElevatedButton(
             key: const ValueKey('document-name-continue'),
-            onPressed: () {
-              final name = controller.text.trim();
-              if (name.isNotEmpty) Navigator.pop(context, name);
-            },
+            onPressed: _submit,
             child: const Text('Continue'),
           ),
         ],
@@ -270,11 +282,13 @@ class _DocumentUploadDialogState extends State<DocumentUploadDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: Text('Preview: ${widget.name}'),
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return AlertDialog(
+        title: Text('Preview: ${widget.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
         content: SizedBox(
-          width: 700,
-          height: 520,
+          width: (size.width - 64).clamp(280.0, 700.0).toDouble(),
+          height: (size.height - 160).clamp(260.0, 520.0).toDouble(),
           child: Column(
             children: [
               OutlinedButton.icon(
@@ -288,13 +302,15 @@ class _DocumentUploadDialogState extends State<DocumentUploadDialog> {
                 const LinearProgressIndicator(),
               ],
               if (error != null)
-                Text(error!, style: const TextStyle(color: Colors.red)),
+                Text(error!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.red)),
               if (processed != null) ...[
                 Text(
                   selected!.mime == 'application/pdf'
                     ? '${selected!.name} • ${processed!['pageCount']} ${processed!['pageCount'] == 1 ? 'page' : 'pages'} • ${(processed!['optimized'] as Uint8List).length} bytes'
                     : '${selected!.name} • optimized ${(processed!['optimized'] as Uint8List).length} bytes • original ${selected!.bytes.length} bytes',
                   key: const ValueKey('document-preview-metrics'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 Text(selected!.mime == 'application/pdf'
                   ? (processed!['sourceRetained'] == true
@@ -389,4 +405,5 @@ class _DocumentUploadDialogState extends State<DocumentUploadDialog> {
           ),
         ],
       );
+  }
 }

@@ -521,7 +521,7 @@ class DeveloperInbox extends ChangeNotifier {
         changedRevisions.any((m) => !complaintExpired(m) && !isRead(m));
       if (!more) _soundBaselineEstablished = true;
       if (shouldSound) {
-        final player = playNotificationSound ?? (readPage == null && readComplaints == null ? (() => WindowsNotificationSound.play(70)) : null);
+        final player = playNotificationSound ?? (readPage == null && readComplaints == null ? WindowsNotificationSound.playIfEnabled : null);
         if (player != null) unawaited(_playQuietly(player));
       }
     } catch (e) {
@@ -627,17 +627,22 @@ class _DeveloperInboxScreenState extends State<DeveloperInboxScreen> {
                 if (inbox.error != null)
                   Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Text(inbox.error!),
+                    child: Text(
+                      inbox.error!,
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    ),
                   ),
                 Expanded(
                   child: visible.isEmpty && !(inbox.hasMore && _tab == 'announcement')
-                      ? Center(
-                          child: Text(
-                            inbox.busy
-                                ? 'Loading notifications…'
-                                : 'No notifications yet.',
-                          ),
-                        )
+                      ? (inbox.error != null && !inbox.busy
+                          ? const SizedBox.shrink()
+                          : Center(
+                              child: Text(
+                                inbox.busy
+                                    ? 'Loading notifications…'
+                                    : 'No notifications yet.',
+                              ),
+                            ))
                       : ListView.builder(
                           padding: const EdgeInsets.all(20),
                           itemCount: visible.length + 1,
@@ -687,8 +692,10 @@ class _DeveloperInboxScreenState extends State<DeveloperInboxScreen> {
                                     final reply = TextEditingController(
                                       text: m['schoolReply']?.toString() ?? '',
                                     );
-                                    String status =
-                                        m['status']?.toString() ?? 'open';
+                                    final rawStatus = m['status']?.toString() ?? 'open';
+                                    String status = const ['open', 'in_progress', 'resolved'].contains(rawStatus)
+                                        ? rawStatus
+                                        : 'open';
                                     bool saving = false;
                                     String? failure;
                                     await showDialog<void>(
@@ -696,10 +703,12 @@ class _DeveloperInboxScreenState extends State<DeveloperInboxScreen> {
                                       barrierDismissible: false,
                                       builder: (ctx) => StatefulBuilder(
                                         builder: (ctx, update) => AlertDialog(
-                                          title: Text(m['title'] as String),
-                                          content: SizedBox(
-                                            width: 520,
-                                            child: SingleChildScrollView(
+                                          title: Text(m['title']?.toString() ?? 'Complaint'),
+                                          content: ConstrainedBox(
+                                            constraints: const BoxConstraints(maxWidth: 520),
+                                            child: SizedBox(
+                                              width: double.maxFinite,
+                                              child: SingleChildScrollView(
                                               child: Column(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
@@ -744,6 +753,7 @@ class _DeveloperInboxScreenState extends State<DeveloperInboxScreen> {
                                                     Text(failure!),
                                                 ],
                                               ),
+                                            ),
                                             ),
                                           ),
                                           actions: [

@@ -67,7 +67,7 @@ class WindowsDocumentTemplates {
   // Retain old renderer indices/assets for already-issued cards and saved selections.
   static List<int> visibleCatalogIndices(String kind,List<String> names,
       {List<String> manifestIds=const [],int legacyCount=0})=>[
-    if(kind=='payslip') -1,
+    if(financialKind(kind)) -1,
     for(var i=0;i<names.length;i++)
       if(personKind(kind)
           ? i>=legacyCount && i-legacyCount<manifestIds.length &&
@@ -1300,10 +1300,13 @@ class WindowsDocumentTemplates {
     String printLabel = 'Print ID Card',
   }) => showDialog<void>(
     context: context,
-    builder: (ctx) { WindowsAppearance.watch(ctx); return  Dialog(
+    builder: (ctx) {
+      WindowsAppearance.watch(ctx);
+      final size = MediaQuery.sizeOf(ctx);
+      return Dialog(
       child: SizedBox(
-        width: 900,
-        height: 680,
+        width: (size.width - 32).clamp(280.0, 900.0).toDouble(),
+        height: (size.height - 32).clamp(300.0, 680.0).toDouble(),
         child: Column(
           children: [
             ListTile(
@@ -2144,8 +2147,8 @@ class _SchoolDocumentTemplatesScreenState
                     key:ValueKey('upload-template-'+_kind),
                     style:OutlinedButton.styleFrom(
                       foregroundColor:const Color(0xFFFBAE17),
-                      disabledForegroundColor:const Color(0xFFFBAE17),
-                      side:const BorderSide(color:Color(0xFFFBAE17)),
+                      disabledForegroundColor:const Color(0xFFFBAE17).withValues(alpha:0.45),
+                      side:BorderSide(color:(_loading||!_feature.canUpload)?const Color(0xFFFBAE17).withValues(alpha:0.45):const Color(0xFFFBAE17)),
                       shape:const StadiumBorder(),
                       padding:const EdgeInsets.symmetric(horizontal:14),
                       minimumSize:Size.zero,
@@ -2168,7 +2171,7 @@ class _SchoolDocumentTemplatesScreenState
                       mainAxisAlignment:MainAxisAlignment.center,
                       crossAxisAlignment:CrossAxisAlignment.center,children:[
                         Icon(_feature.canUpload?Icons.upload_file_outlined:Icons.lock_outline,
-                          size:18,color:const Color(0xFFFBAE17)),
+                          size:18,color:(_loading||!_feature.canUpload)?const Color(0xFFFBAE17).withValues(alpha:0.45):const Color(0xFFFBAE17)),
                         const SizedBox(width:8),
                         const Text('Upload Word / Excel template'),
                       ]),
@@ -2191,12 +2194,12 @@ class _SchoolDocumentTemplatesScreenState
           ],
           if (_loading && !WindowsDocumentTemplates.personKind(_kind)) const LinearProgressIndicator(),
           if(!_loading&&_catalogError==null&&WindowsDocumentTemplates.personKind(_kind)&&_visibleIndices.isEmpty)
-            const Text('No published website ID templates for this category are available.'),
+            const Text('No verified ID templates for this category are available.'),
           Expanded(
             child: GridView.builder(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 350,
-                mainAxisExtent: 360,
+                mainAxisExtent: 388,
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
               ),
@@ -2278,6 +2281,8 @@ class _SchoolDocumentTemplatesScreenState
                         ],
                         Text(
                           i < 0 ? 'Plain White' : _names[_kind]![i],
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 8),
@@ -2293,12 +2298,14 @@ class _SchoolDocumentTemplatesScreenState
                               : _kind.endsWith('Id')
                               ? 'Front | Back • each 85.6 × 54 mm'
                               : _uploadedPaperLabel(i) ?? 'Printable school document',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style:  TextStyle(fontFamily: 'Segoe UI', 
                             color: WindowsAppearance.foreground(Colors.white54),
                             fontSize: 12,
                           ),
                         ),
-
+                        const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,

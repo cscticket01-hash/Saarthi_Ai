@@ -177,7 +177,7 @@ class WindowsFeeSettingsLayout extends StatelessWidget {
       : Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Text('₹ ${row.amount.text.isEmpty ? '0' : row.amount.text}', style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white))));
     final cadence = SizedBox(width: 150, child: DropdownButtonFormField<String>(
       key: ValueKey('fee-billing-${row.id}'),
-      value: row.frequency,
+      value: const {'monthly', 'annual', 'once'}.contains(row.frequency) ? row.frequency : 'monthly',
       isExpanded: true,
       decoration: _input('Billing'),
       items: const [
@@ -191,12 +191,12 @@ class WindowsFeeSettingsLayout extends StatelessWidget {
     ));
     final action = SizedBox(width: 48, child: editing ? IconButton.outlined(key: ValueKey('delete-fee-${row.id}'),
       tooltip: 'Delete fee row ${index + 1}', onPressed: saving ? null : row.onDelete,
-      style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)), foregroundColor: WindowsAppearance.primary, side: BorderSide(color: WindowsAppearance.outline(Color(0xFFAF4054)))),
+      style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)), foregroundColor: WindowsAppearance.foreground(const Color(0xFFAF4054)), side: BorderSide(color: WindowsAppearance.outline(Color(0xFFAF4054)))),
       icon: const Icon(Icons.delete_outline)) : const SizedBox());
     if (!wide) return Container(padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(border: Border.all(color: WindowsAppearance.outline(_border)), borderRadius: BorderRadius.circular(10)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [name, const SizedBox(height: 10),
-        Row(children: [Expanded(child: amount), const SizedBox(width: 12), Expanded(child: cadence), const SizedBox(width: 12), action]) ]));
+        Row(children: [Expanded(child: amount), const SizedBox(width: 12), Expanded(child: cadence), if (editing) ...[const SizedBox(width: 12), action]]) ]));
     return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
       SizedBox(width: 44, child: Text('${index + 1}'.padLeft(2, '0'), style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.resolve(_muted)))),
       Expanded(flex: 7, child: name), const SizedBox(width: 20), Expanded(flex: 3, child: amount),

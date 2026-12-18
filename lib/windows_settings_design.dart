@@ -195,9 +195,7 @@ class WindowsSettingsButton extends StatelessWidget {
       style: OutlinedButton.styleFrom(
         foregroundColor: Theme.of(context).colorScheme.onSurface,
         backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-        disabledForegroundColor: WindowsAppearance.resolve(
-          const Color(0xFFADBBD4),
-        ),
+        disabledForegroundColor: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38),
         minimumSize: const Size(double.infinity, 40),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),

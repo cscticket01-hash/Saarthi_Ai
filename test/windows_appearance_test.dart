@@ -141,7 +141,7 @@ void main() {
             expect(find.byKey(const ValueKey('salary-history')),findsOneWidget);
             // Exercise the enabled bulk action as well as the initial disabled state.
             await tester.tap(find.byType(Checkbox).last);await tester.pumpAndSettle();
-            final actionFinder=find.ancestor(of:find.text('Record Selected Payments'),matching:find.byWidgetPredicate((w)=>w is FilledButton));
+            final actionFinder=find.ancestor(of:find.text('Pay Selected'),matching:find.byWidgetPredicate((w)=>w is FilledButton));
             final action=tester.widget<FilledButton>(actionFinder);
             expect(action.onPressed,isNotNull);
             final palette=Theme.of(tester.element(actionFinder)).colorScheme;

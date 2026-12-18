@@ -526,6 +526,19 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
               Expanded(child: Text(path.split(Platform.pathSeparator).last,
                 maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(_muted), fontSize: 11))),
+              IconButton(
+                tooltip: 'Remove image',
+                onPressed: _busy ? null : () => setState(() {
+                  if (slot == 0) {
+                    _logoPath = null;
+                  } else if (slot == 1) {
+                    _sealPath = null;
+                  } else {
+                    _signaturePath = null;
+                  }
+                }),
+                icon: Icon(Icons.close_rounded, size: 18, color: WindowsAppearance.foreground(_muted)),
+              ),
             ],
           ],
         ),
@@ -534,9 +547,7 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   );
 
   @override
-  Widget build(BuildContext context) {WindowsAppearance.watch(context); return Theme(
-    data: Theme.of(context),
-    child: Scaffold(
+  Widget build(BuildContext context) {WindowsAppearance.watch(context); return Scaffold(
       backgroundColor: WindowsAppearance.background(_background),
       body: SafeArea(
         child: Center(
@@ -620,6 +631,6 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
           ),
         ),
       ),
-    ),
-  ); }
+    );
+  }
 }

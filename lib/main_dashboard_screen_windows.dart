@@ -1,4 +1,5 @@
 import 'windows_person_fields.dart';
+import 'windows_notification_sound.dart';
 import 'notice_time.dart';
 import 'windows_notice_action_menu.dart';
 import 'windows_payment_confirmation.dart';
@@ -5858,7 +5859,7 @@ Future<void> _printIdCard() async {
             icon: Badge(isLabelVisible: _developerInbox.unread > 0,
               label: Text('${_developerInbox.unread}'), child: const Icon(Icons.notifications_outlined)),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => DeveloperInboxScreen(inbox: _developerInbox))),
+              builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return DeveloperInboxScreen(inbox: _developerInbox); })),
           )),
           // Settings icon opens the Settings screen directly.
           IconButton(
@@ -9961,6 +9962,8 @@ class SettingsScreen extends StatelessWidget {
       body: WindowsSettingsBody(children: [
         const WindowsAppUpdateCard(),
         const SizedBox(height: 12),
+        const WindowsNotificationSoundCard(),
+        const SizedBox(height: 12),
         const WindowsSyncStatusCard(),
         FutureBuilder<Map<String,dynamic>>(
           future:CentralSchoolCloud.saved(),
@@ -13299,7 +13302,7 @@ class _FeeCollectionSettingsScreenState
       if (head.isEmpty) { error = 'Enter a name for every fee row, or remove the empty row.'; }
       else if (head.length > 100) { error = 'Fee names must be 100 characters or fewer.'; }
       else if (!names.add(head.toLowerCase())) { error = 'Duplicate fee name: $head'; }
-      else if (amount == null || !amount.isFinite || amount < 0) { error = '$head ka amount valid nahi hai.'; }
+      else if (amount == null || !amount.isFinite || amount < 0) { error = 'Enter a valid amount for $head.'; }
       if (error != null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: WindowsAppearance.background(Colors.redAccent), content: Text(error)));
         return;
@@ -19810,6 +19813,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                       : () => _openAutoConnectPopup(),
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: WindowsAppearance.primary,
+                                    foregroundColor: WindowsAppearance.onPrimary,
                                     padding: const EdgeInsets.symmetric(vertical: 14),
                                   ),
                                   icon: _saving

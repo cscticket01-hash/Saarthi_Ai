@@ -110,7 +110,7 @@ class WindowsConnectionCenter {
     final localEnabled = await FirebaseFirestore.instance.localPersistenceEnabled();
 
     final snapshot = WindowsConnectionSnapshot(
-      firebaseLink: central.isNotEmpty ? 'central:${central['schoolId']}' : saved['firebaseLink']?.toString().trim() ?? '',
+      firebaseLink: central['managed'] == true && central['schoolId'] != null ? 'central:${central['schoolId']}' : saved['firebaseLink']?.toString().trim() ?? '',
       firebaseProjectId: firebaseStatus.projectId.trim(),
       firebaseAuthenticated: firebaseStatus.authenticated,
       googleScriptUrl: await WindowsExternalConnections.googleScriptUrl(),
@@ -132,7 +132,7 @@ class WindowsConnectionCenter {
 
     if (required && !snapshot.remoteReady) {
       throw StateError(
-        'Remote school connection ready nahi hai. Firebase + Google Drive dono connect/verify karein.',
+        'Remote school connection is not ready. Connect and verify both Firebase and Google Drive.',
       );
     }
 
@@ -146,7 +146,7 @@ class WindowsConnectionCenter {
 
     if (required && !snapshot.remoteReady) {
       throw StateError(
-        'Remote school connection ready nahi hai. Firebase + Google Drive dono connect/verify karein.',
+        'Remote school connection is not ready. Connect and verify both Firebase and Google Drive.',
       );
     }
 

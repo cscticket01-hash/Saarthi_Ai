@@ -446,8 +446,10 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     ),
                     TextField(
                       controller: department,
-                      decoration: const InputDecoration(
-                        labelText: 'Designation (enter manually)',
+                      decoration: InputDecoration(
+                        labelText: OtherStaffDirectory.categoryFor({'role': role}) == 'Other staff'
+                            ? 'Designation *'
+                            : 'Designation (optional)',
                       ),
                     ),
                     TextField(
@@ -625,7 +627,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                             });
                         }
                       },
-                child: Text(saving ? 'Saving…' : 'Save locally'),
+                child: Text(saving ? 'Saving…' : 'Save'),
               ),
             ],
           ),
@@ -633,7 +635,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
       ),
     );
     await Future<void>.delayed(const Duration(milliseconds: 250));
-    for (final c in [name, employee, department, mobile, joining, birth, address, country, state, district, contractEnd, basic, allowance, recurringDeduction, incrementValue, firstIncrement]) c.dispose();
+    for (final c in [name, employee, department, mobile, email, joining, birth, address, country, state, district, contractEnd, basic, allowance, recurringDeduction, incrementValue, firstIncrement]) c.dispose();
     if (changed == true && mounted) await _load();
   }
 
@@ -687,7 +689,11 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                         ],
                       ),
                     ),
-                    if (error != null) Text(error!),
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        child: Text(error!, style: TextStyle(color: WindowsAppearance.foreground(Colors.redAccent))),
+                      ),
                     Expanded(
                       child: ListView(
                         children: [
@@ -712,7 +718,8 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                               title: Text(person['name']?.toString() ?? ''),
                               subtitle: Text([
                                 person['employeeId'] ?? person['id'],
-                                person['designation'] ?? '',
+                                if ((person['designation']?.toString().trim() ?? '').isNotEmpty)
+                                  person['designation'].toString().trim(),
                                 person['active'] == false ? 'Inactive' : 'Active',
                                 if (_uidLabel(person).isNotEmpty) _uidLabel(person),
                               ].join(' • ')),

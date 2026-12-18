@@ -43,8 +43,11 @@ class _DeveloperNotificationPanelState
   @override
   void didUpdateWidget(covariant DeveloperNotificationPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_audience != 'all' && !widget.schools.any((s) => s['id'] == _audience))
+    if (_audience != 'all' && !widget.schools.any((s) => s['id']?.toString() == _audience)) {
       _audience = '';
+      _cfMessages = null;
+      _cfLoading = false;
+    }
   }
 
   Future<void> _compose() async {
@@ -227,10 +230,11 @@ class _DeveloperNotificationPanelState
           const DropdownMenuItem(value: '', child: Text('Select school')),
           const DropdownMenuItem(value: 'all', child: Text('All schools')),
           for (final s in widget.schools)
-            DropdownMenuItem(
-              value: s['id'] as String,
-              child: Text('${s['name'] ?? s['id']} (${s['id']})'),
-            ),
+            if ((s['id']?.toString() ?? '').isNotEmpty)
+              DropdownMenuItem(
+                value: s['id']!.toString(),
+                child: Text('${s['name'] ?? s['id']} (${s['id']})'),
+              ),
         ],
         onChanged: (v) {
           if (v != null) {

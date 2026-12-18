@@ -78,8 +78,8 @@ class WindowsAppearance {
     brandRevision = value['revision'];
     if (changedVisuals) {
       _foregroundCache.clear();
-      brand.value = nextColor;
       mode.value = presetMode;
+      brand.value = nextColor;
       changes.value++;
     }
     if (persist) WindowsAppearance.persist().catchError((Object _) {});

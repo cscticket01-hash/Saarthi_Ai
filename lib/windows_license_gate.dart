@@ -192,7 +192,9 @@ class _WindowsLicenseGateState extends State<WindowsLicenseGate> {
           _skipped = false;
         });
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) {
+        setState(() => _error = '$e'.replaceFirst('Bad state: ', '').replaceFirst('FormatException: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -265,19 +267,23 @@ class _WindowsLicenseGateState extends State<WindowsLicenseGate> {
               const SizedBox(height: 20),
               TextField(
                 controller: _key,
+                enabled: !_busy,
+                onSubmitted: (_) => _activate(),
                 decoration: const InputDecoration(
                   labelText: 'School license key',
                   border: OutlineInputBorder(),
                 ),
               ),
-              if (_error != null)
+              if (_error != null) ...[
+                const SizedBox(height: 8),
                 Text(_error!, style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent))),
+              ],
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: _busy ? null : _activate,
                 child: Text(_busy ? 'Verifying…' : 'Activate / Verify license'),
               ),
-              ...[
+              if (!_showActivation) ...[
                 const SizedBox(height: 6),
                 TextButton(
                   key: const ValueKey('license-skip-button'),
@@ -306,14 +312,18 @@ class _WindowsLicenseGateState extends State<WindowsLicenseGate> {
       if (showFirstRun) return _licenseScreen(s: s, blocking: true);
       // Skip grants local app access independently of the licence/trial state.
       // Keep verification strict: only a valid licence can remove the warning.
-      _entered = true;
+      if (!_entered) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_entered) setState(() => _entered = true);
+        });
+      }
       final activating = _showActivation;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           WindowsTrialBanner(
             state: s,
-            licenseSkipped: !licensed,
+            licenseSkipped: _skipped && !licensed,
             onActivate: () => setState(() => _showActivation = true),
           ),
           Expanded(

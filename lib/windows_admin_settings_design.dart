@@ -180,7 +180,7 @@ class WindowsAdminSettingsLayout extends StatelessWidget {
         ])),
       ]),
       const SizedBox(height: 16),
-      if (title == 'Admin Profile') ...[ Divider(color: WindowsAppearance.foreground(Color(0xFF24405A)), height: 1), const SizedBox(height: 18)],
+      if (title == 'Admin Profile') ...[ Divider(color: WindowsAppearance.outline(Color(0xFF24405A)), height: 1), const SizedBox(height: 18)],
       child,
     ]),
   );

@@ -357,46 +357,66 @@ class _WindowsStartupFlowState extends State<WindowsStartupFlow> {
     if (_chooseFresh)
       return Scaffold(
         body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Set up this Windows installation'),
-              FilledButton(
-                onPressed: () => openCleanInstallRestore(context),
-                child: const Text('Restore Existing School'),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Set up this Windows installation', textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () {
+                      try {
+                        openCleanInstallRestore(context);
+                      } catch (_) {}
+                    },
+                    child: const Text('Restore Existing School'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => _prepare(skipRestoreChoice: true),
+                    child: const Text('Continue school setup'),
+                  ),
+                ],
               ),
-              TextButton(
-                onPressed: () => _prepare(skipRestoreChoice: true),
-                child: const Text('Continue school setup'),
-              ),
-            ],
+            ),
           ),
         ),
       );
     if (_restoreError != null)
       return Scaffold(
         body: Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(_restoreError!),
-                FilledButton(
-                  onPressed: _prepare,
-                  child: const Text('Retry school profile restore'),
-                ),
-                if (_managed) TextButton(
-                  onPressed: _activateIssuedLicence,
-                  child: const Text('Activate already-issued school licence'),
-                ),
-                TextButton(
-                  onPressed: () async {
-                    await ManagedSchoolSession.logout();
-                  },
-                  child: const Text('Sign out and choose school account'),
-                ),
-              ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_restoreError!.replaceFirst('Bad state: ', '').replaceFirst('FormatException: ', ''), textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: _prepare,
+                    child: const Text('Retry school profile restore'),
+                  ),
+                  if (_managed) ...[
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: _activateIssuedLicence,
+                      child: const Text('Activate already-issued school licence'),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () async {
+                      await ManagedSchoolSession.logout();
+                    },
+                    child: const Text('Sign out and choose school account'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -456,7 +476,7 @@ class _WindowsStartupGateState extends State<WindowsStartupGate> {
   bool _locked = false;
   String? _error;
   String _schoolName = '';
-  bool _success = false, _unlocking = false;
+  bool _success = false, _unlocking = false, _obscure = true;
 
   @override
   void initState() {
@@ -507,7 +527,7 @@ class _WindowsStartupGateState extends State<WindowsStartupGate> {
       setState(() {
         _loading = false;
         _locked = true;
-        _error = 'App Password load nahi ho paya. App restart karein.';
+        _error = 'Could not load App Lock password. Please restart the app.';
       });
     }
   }
@@ -628,75 +648,84 @@ class _WindowsStartupGateState extends State<WindowsStartupGate> {
     return Scaffold(
       backgroundColor: WindowsAppearance.background(const Color(0xFF0B141A)),
       body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
-          child: Card(
-            color: WindowsAppearance.background(const Color(0xFF172229)),
-            child: Padding(
-              padding: const EdgeInsets.all(26),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Icon(
-                    Icons.lock_rounded,
-                    color: WindowsAppearance.foreground(Color(0xFF00D9A5)),
-                    size: 42,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    _schoolName.isEmpty ? 'Vidya Saarthi' : _schoolName,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontFamily: 'Segoe UI', 
-                      color: WindowsAppearance.foreground(Colors.white),
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 430),
+            child: Card(
+              color: WindowsAppearance.background(const Color(0xFF172229)),
+              child: Padding(
+                padding: const EdgeInsets.all(26),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Icon(
+                      Icons.lock_rounded,
+                      color: WindowsAppearance.foreground(Color(0xFF00D9A5)),
+                      size: 42,
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'App Lock • Enter your saved local password.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontFamily: 'Segoe UI', 
-                      color: WindowsAppearance.foreground(Colors.white60),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  TextField(
-                    controller: _password,
-                    enabled: !_unlocking,
-                    autofocus: true,
-                    obscureText: true,
-                    onSubmitted: (_) => _unlock(),
-                    style: TextStyle(fontFamily: 'Segoe UI', 
-                      color: WindowsAppearance.foreground(Colors.white),
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'App Lock Password',
-                      errorText: _error,
-                      prefixIcon: const Icon(Icons.password_rounded),
-                      filled: true,
-                      fillColor: WindowsAppearance.background(
-                        const Color(0xFF0F191F),
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
+                    const SizedBox(height: 12),
+                    Text(
+                      _schoolName.isEmpty ? 'Vidya Saarthi' : _schoolName,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontFamily: 'Segoe UI', 
+                        color: WindowsAppearance.foreground(Colors.white),
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: _unlocking?null:_unlock,
-                    icon: _unlocking?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.login_rounded),
-                    label: const Text('Unlock App'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: WindowsAppearance.primary,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    const SizedBox(height: 6),
+                    Text(
+                      'App Lock • Enter your saved local password.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontFamily: 'Segoe UI', 
+                        color: WindowsAppearance.foreground(Colors.white60),
+                      ),
                     ),
-                  ),
-                  TextButton(onPressed: _unlocking ? null : _forgotPassword, child: const Text('Forgot Password?')),
-                ],
+                    const SizedBox(height: 20),
+                    TextField(
+                      controller: _password,
+                      enabled: !_unlocking,
+                      autofocus: true,
+                      obscureText: _obscure,
+                      onSubmitted: (_) => _unlock(),
+                      style: TextStyle(fontFamily: 'Segoe UI', 
+                        color: WindowsAppearance.foreground(Colors.white),
+                      ),
+                      decoration: InputDecoration(
+                        labelText: 'App Lock Password',
+                        errorText: _error,
+                        prefixIcon: const Icon(Icons.password_rounded),
+                        suffixIcon: IconButton(
+                          tooltip: _obscure ? 'Show password' : 'Hide password',
+                          onPressed: () => setState(() => _obscure = !_obscure),
+                          icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility),
+                        ),
+                        filled: true,
+                        fillColor: WindowsAppearance.background(
+                          const Color(0xFF0F191F),
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: _unlocking?null:_unlock,
+                      icon: _unlocking?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.login_rounded),
+                      label: const Text('Unlock App'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: WindowsAppearance.primary,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextButton(onPressed: _unlocking ? null : _forgotPassword, child: const Text('Forgot Password?')),
+                  ],
+                ),
               ),
             ),
           ),
@@ -819,10 +848,11 @@ class _WindowsLocalLoginScreenState extends State<WindowsLocalLoginScreen> {
     return _LocalAuthShell(
       title: 'Vidya Saarthi',
       subtitle: 'LOCAL ADMIN LOGIN',
-      description: 'Local ID/Password se Windows app unlock karein. Firebase connection alag rahega.',
+      description: 'Sign in with your local Admin ID and Password to unlock the Windows app.',
       children: [
         TextField(
           controller: _adminId,
+          enabled: !_busy,
           decoration: const InputDecoration(
             labelText: 'Local Admin ID',
             prefixIcon: Icon(Icons.person_outline_rounded),
@@ -831,6 +861,7 @@ class _WindowsLocalLoginScreenState extends State<WindowsLocalLoginScreen> {
         const SizedBox(height: 12),
         TextField(
           controller: _password,
+          enabled: !_busy,
           obscureText: _obscure,
           onSubmitted: (_) => _login(),
           decoration: InputDecoration(
@@ -936,10 +967,11 @@ class _WindowsFirstRunSecuritySetupState
     return _LocalAuthShell(
       title: 'Vidya Saarthi',
       subtitle: 'CREATE APP LOCK',
-      description: 'App Lock password banana zaroori hai. 1 hour ki inactivity ke baad isi password se app unlock hoga.',
+      description: 'Create an App Lock password. After 1 hour of inactivity, this password will be required to unlock the app.',
       children: [
         TextField(
           controller: _password,
+          enabled: !_busy,
           obscureText: _obscure,
           decoration: InputDecoration(
               labelText: 'App Lock Password',
@@ -953,6 +985,7 @@ class _WindowsFirstRunSecuritySetupState
         const SizedBox(height: 12),
         TextField(
           controller: _confirm,
+          enabled: !_busy,
           obscureText: _obscure,
           onSubmitted: (_) => _save(),
           decoration: const InputDecoration(
@@ -1009,9 +1042,11 @@ class _LocalAuthShell extends StatelessWidget {
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: Container(
-            width: 500,
-            padding: const EdgeInsets.all(30),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(30),
             decoration: BoxDecoration(
               color: WindowsAppearance.background(const Color(0xFF0A1E26)),
               borderRadius: BorderRadius.circular(26),
@@ -1073,6 +1108,7 @@ class _LocalAuthShell extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

@@ -186,73 +186,92 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
       final trialAvailable = engine.trialAvailable;
       return Scaffold(
         body: Center(
-          child: SizedBox(
-            width: 430,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('School ${s['schoolId']} • ${s['status']}'),
-                Text(renewalRequired
-                    ? 'Licence expired. Ask the developer to renew the existing key, then check renewed access. Your saved school data remains intact.'
-                    : trialAvailable
-                        ? 'Use your school licence key, or skip to continue the five-day free trial.'
-                        : 'School access needs verification or a valid licence. Enter a new key only if the developer replaced it.'),
-                if (renewalRequired)
-                  FilledButton.icon(
-                    key: const ValueKey('check-renewed-school-licence'),
-                    onPressed: () { unawaited(engine.verify()); },
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Check renewed licence'),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 430),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('School ${s['schoolId']} • ${s['status']}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 10),
+                  Text(
+                    renewalRequired
+                        ? 'Licence expired. Ask the developer to renew the existing key, then check renewed access. Your saved school data remains intact.'
+                        : trialAvailable
+                            ? 'Use your school licence key, or continue the five-day free trial.'
+                            : 'School access needs verification or a valid licence. Enter a new key only if the developer replaced it.',
+                    textAlign: TextAlign.center,
                   ),
-                if (s['status'] != 'blocked' &&
-                    s['status'] != 'auth_required') ...[
-                  TextField(
-                    controller: licence,
-                    decoration: InputDecoration(
-                      labelText: renewalRequired ? 'Replacement key (only if newly issued)' : 'School licence key',
+                  const SizedBox(height: 16),
+                  if (renewalRequired) ...[
+                    FilledButton.icon(
+                      key: const ValueKey('check-renewed-school-licence'),
+                      onPressed: () { unawaited(engine.verify()); },
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Check renewed licence'),
                     ),
-                  ),
-                  FilledButton(
-                    onPressed: _activatingLicence ? null : () async {
-                      if (_activatingLicence) return;
-                      setState(() { _activatingLicence = true; error = null; });
-                      try {
-                        await WindowsLicenseStore.save(licence.text);
+                    const SizedBox(height: 12),
+                  ],
+                  if (s['status'] != 'blocked' &&
+                      s['status'] != 'auth_required') ...[
+                    TextField(
+                      controller: licence,
+                      enabled: !_activatingLicence,
+                      decoration: InputDecoration(
+                        labelText: renewalRequired ? 'Replacement key (only if newly issued)' : 'School licence key',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _activatingLicence ? null : () async {
+                        if (_activatingLicence) return;
+                        setState(() { _activatingLicence = true; error = null; });
+                        try {
+                          await WindowsLicenseStore.save(licence.text);
+                          if (!mounted) return;
+                          licence.clear();
+                          await engine.verify();
+                        } catch (e) {
+                          if (mounted) setState(() => error = '$e'.replaceFirst('Bad state: ', '').replaceFirst('FormatException: ', ''));
+                        } finally {
+                          if (mounted) setState(() => _activatingLicence = false);
+                        }
+                      },
+                      child: Text(_activatingLicence ? 'Verifying licence...' : 'Verify licence'),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (trialAvailable) ...[
+                    FilledButton(
+                      onPressed: _continuingTrial ? null : () async {
+                        setState(() { _continuingTrial = true; error = null; });
+                        final accepted = await engine.continueTrial();
                         if (!mounted) return;
-                        licence.clear();
-                        await engine.verify();
-                      } catch (e) {
-                        if (mounted) setState(() => error = '$e');
-                      } finally {
-                        if (mounted) setState(() => _activatingLicence = false);
-                      }
-                    },
-                    child: Text(_activatingLicence ? 'Verifying licence...' : 'Verify licence'),
+                        setState(() {
+                          _continuingTrial = false;
+                          if (accepted) {
+                            error = null;
+                          } else {
+                            error = engine.accessProblem;
+                          }
+                        });
+                      },
+                      child: Text(_continuingTrial ? 'Verifying trial...' : 'Continue 5-day trial'),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (error != null) ...[
+                    Text(error!, textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                    const SizedBox(height: 8),
+                  ],
+                  TextButton(
+                    onPressed: ManagedSchoolSession.logout,
+                    child: const Text('Sign out'),
                   ),
                 ],
-                if (trialAvailable)
-                  FilledButton(
-                    onPressed: _continuingTrial ? null : () async {
-                      setState(() { _continuingTrial = true; error = null; });
-                      final accepted = await engine.continueTrial();
-                      if (!mounted) return;
-                      setState(() {
-                        _continuingTrial = false;
-                        if (accepted) {
-                          error = null;
-                        } else {
-                          error = engine.accessProblem;
-                        }
-                      });
-                    },
-                    child: Text(_continuingTrial ? 'Verifying trial...' : 'Skip'),
-                  ),
-                if (error != null) Text(error!),
-                TextButton(
-                  onPressed: ManagedSchoolSession.logout,
-                  child: const Text('Sign out'),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -280,6 +299,10 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
                     style: TextStyle(color: Colors.white))),
                   OutlinedButton(
                     onPressed: engine.verifyNow,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white54),
+                    ),
                     child: const Text('Verify online'),
                   ),
                 ]),
@@ -287,25 +310,30 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
             ),
           ),
         if (s['status'] == 'trial')
-          Material(
-            color: WindowsAppearance.background(Colors.red.shade900),
-            child: ListTile(
-              title: Text(
-                'Five-day trial • Ends ${DateTime.fromMillisecondsSinceEpoch((s['expiresAt'] as num).toInt()).toLocal()}',
-              ),
-              onTap: () => showDialog<void>(
-                context: context,
-                builder: (ctx) => Dialog(
-                  child: SizedBox(
-                    width: 650,
-                    child: SingleChildScrollView(
-                      child: WindowsLicenseSettingsPanel(),
+          Builder(builder: (context) {
+            final end = DateTime.fromMillisecondsSinceEpoch((s['expiresAt'] as num).toInt()).toLocal();
+            final date = '${end.day.toString().padLeft(2, '0')}/${end.month.toString().padLeft(2, '0')}/${end.year}';
+            return Material(
+              color: WindowsAppearance.background(Colors.red.shade900),
+              child: ListTile(
+                title: Text(
+                  'Five-day trial • Ends $date',
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                ),
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (ctx) => Dialog(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 650),
+                      child: SingleChildScrollView(
+                        child: WindowsLicenseSettingsPanel(),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          }),
         Expanded(
           child: FocusScope(
             canRequestFocus: !readOnly,
@@ -348,16 +376,19 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
     appBar: AppBar(title: const Text('Vidya Saarthi • School Login')),
     body: Center(
       child: SingleChildScrollView(
-        child: SizedBox(
-          width: 430,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 430),
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Use the school account created by your developer.'),
+                const Text('Use the school account created by your developer.', textAlign: TextAlign.center),
+                const SizedBox(height: 16),
                 TextField(
                   controller: email,
+                  enabled: !busy,
                   autocorrect: false,
                   enableSuggestions: false,
                   enableIMEPersonalizedLearning: false,
@@ -366,13 +397,28 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
                     labelText: 'School login email',
                   ),
                 ),
+                const SizedBox(height: 12),
                 TextField(
                   controller: password,
+                  enabled: !busy,
                   obscureText: !showPassword,
                   enableSuggestions: false,
                   autocorrect: false,
                   enableIMEPersonalizedLearning: false,
                   keyboardType: TextInputType.visiblePassword,
+                  onSubmitted: (_) async {
+                    if (busy) return;
+                    setState(() { busy = true; error = null; });
+                    try {
+                      await ManagedSchoolSession.login(email.text, password.text);
+                      password.clear();
+                      await WindowsSyncEngine.instance.activateCurrentConnections(allowPairing: false);
+                    } catch (e) {
+                      if (mounted) setState(() => error = '$e'.replaceFirst('Bad state: ', '').replaceFirst('FormatException: ', ''));
+                    } finally {
+                      if (mounted) setState(() => busy = false);
+                    }
+                  },
                   // WIN-001: keep the active Windows text-input composition
                   // and caret stable; visibility is the only UI state here.
                   // The controller already owns password editing changes.
@@ -396,13 +442,16 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
                     ),
                   ),
                 ),
-                if ((error ?? widget.error) != null)
-                  Text(error ?? widget.error ?? ''),
+                const SizedBox(height: 14),
+                if ((error ?? widget.error) != null) ...[
+                  Text(error ?? widget.error ?? '', textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  const SizedBox(height: 10),
+                ],
                 FilledButton(
                   onPressed: busy
                       ? null
                       : () async {
-                          setState(() => busy = true);
+                          setState(() { busy = true; error = null; });
                           try {
                             await ManagedSchoolSession.login(
                               email.text,
@@ -414,7 +463,7 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
                                   allowPairing: false,
                                 );
                           } catch (e) {
-                            if (mounted) setState(() => error = '$e');
+                            if (mounted) setState(() => error = '$e'.replaceFirst('Bad state: ', '').replaceFirst('FormatException: ', ''));
                           } finally {
                             if (mounted) setState(() => busy = false);
                           }
