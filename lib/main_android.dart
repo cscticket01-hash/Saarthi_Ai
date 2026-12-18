@@ -365,6 +365,18 @@ Future<void> _installMobileAndroidUpdate(
         !uri.path.startsWith('/cscticket01-hash/Saarthi_Ai/releases/download/')) {
       throw StateError('Invalid update download address.');
     }
+    final dir = await getTemporaryDirectory();
+    final cachedFile = File('${dir.path}/vidya-saarthi-update-$available.apk');
+    final expectedHash = (u['sha256'] ?? '').toString().trim().toLowerCase();
+    bool alreadyDownloaded = false;
+    if (await cachedFile.exists()) {
+      if (expectedHash.isNotEmpty) {
+        final digest = sha256.convert(await cachedFile.readAsBytes()).toString().toLowerCase();
+        alreadyDownloaded = digest == expectedHash;
+      } else {
+        alreadyDownloaded = await cachedFile.length() > 0;
+      }
+    }
     if (!context.mounted) return;
     final yes = await showDialog<bool>(
       context: context,
@@ -382,30 +394,39 @@ Future<void> _installMobileAndroidUpdate(
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Download'),
+            child: Text(alreadyDownloaded ? 'Install Now' : 'Download'),
           ),
         ],
       ),
     );
     if (yes != true) return;
-    final dir = await getTemporaryDirectory();
     androidUpdateTransfer.value = null;
-    final file = await downloadAndroidUpdate(
-      Map<String, dynamic>.from(u),
-      File('${dir.path}/vidya-saarthi-update.apk'),
-      onProgress: (bytes, total) {
-        androidUpdateTransfer.value = AndroidUpdateTransfer(bytes, total);
-      },
-    );
-    final completed = androidUpdateTransfer.value;
-    if (completed != null) {
-      androidUpdateTransfer.value = AndroidUpdateTransfer(
-        completed.received,
-        completed.total,
-        verified: true,
+    final File file;
+    if (alreadyDownloaded) {
+      final size = await cachedFile.length();
+      androidUpdateTransfer.value = AndroidUpdateTransfer(size, size, verified: true);
+      file = cachedFile;
+    } else {
+      file = await downloadAndroidUpdate(
+        Map<String, dynamic>.from(u),
+        cachedFile,
+        onProgress: (bytes, total) {
+          androidUpdateTransfer.value = AndroidUpdateTransfer(bytes, total);
+        },
       );
+      final completed = androidUpdateTransfer.value;
+      if (completed != null) {
+        androidUpdateTransfer.value = AndroidUpdateTransfer(
+          completed.received,
+          completed.total,
+          verified: true,
+        );
+      }
     }
-    await OpenFilex.open(file.path);
+    await OpenFilex.open(
+      file.path,
+      type: 'application/vnd.android.package-archive',
+    );
   } catch (e) {
     if (context.mounted) {
       ScaffoldMessenger.of(
