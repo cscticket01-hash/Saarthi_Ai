@@ -173,9 +173,6 @@ class SyncRecoveryDecision {
         review: true,
         independentRecords: true,
       );
-    if (status == 429 || code == 'SCRIPT_QUOTA_EXCEEDED') {
-      return const SyncRecoveryDecision(SyncFailureKind.quota, retry: true);
-    }
     if (timedOut || code == 'SCRIPT_TIMEOUT' || status == 504) {
       return const SyncRecoveryDecision(SyncFailureKind.timeout, retry: true);
     }

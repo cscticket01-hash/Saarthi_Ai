@@ -379,7 +379,7 @@ function createOAuthDriveStorage({
     collectionCache.set(`${schoolId}:${rootFolderId}:${state.collection}`, entry);
   }
 
-  async function writeRecord(token, schoolId, rootFolderId, b) {
+  async function writeRecord(token, schoolId, rootFolderId, b, options = {}) {
     const collection = b.collection;
     if (!validRecordId(b.id)) {
       throw storageError('Invalid record ID', 'SCRIPT_INVALID_SYNC_OPERATION', 400);
@@ -451,12 +451,15 @@ function createOAuthDriveStorage({
         record: nextPayload,
       };
     }
-    await saveCollectionStore(token, schoolId, rootFolderId, entry);
+    if (!options.deferSave) {
+      await saveCollectionStore(token, schoolId, rootFolderId, entry);
+    }
     return {
       syncProtocol: 2,
       recordRevision,
       collectionRevision: state.collectionRevision,
       record: nextPayload,
+      _entry: options.deferSave ? entry : undefined,
     };
   }
 
@@ -944,14 +947,30 @@ function createOAuthDriveStorage({
           if (action === 'managed_records_batch') {
             const ops = Array.isArray(body.operations) ? body.operations : [];
             const acknowledgements = [];
+            const dirtyEntries = new Map();
             for (const op of ops) {
               try {
-                const res = await writeRecord(token, schoolId, activeRootId, op);
-                acknowledgements.push({ operationId: op.operationId, success: true, ...res });
+                const res = await writeRecord(token, schoolId, activeRootId, op, { deferSave: true });
+                const { _entry, ...ack } = res;
+                if (_entry) dirtyEntries.set(op.collection, _entry);
+                acknowledgements.push({ operationId: op.operationId, collection: op.collection, success: true, ...ack });
               } catch (err) {
-                acknowledgements.push({ operationId: op.operationId, success: false, code: err.code || 'SCRIPT_OPERATION_FAILED' });
+                acknowledgements.push({ operationId: op.operationId, collection: op.collection, success: false, code: err.code || 'SCRIPT_OPERATION_FAILED' });
               }
             }
+            for (const [col, entry] of dirtyEntries.entries()) {
+              try {
+                await saveCollectionStore(token, schoolId, activeRootId, entry);
+              } catch (err) {
+                collectionCache.delete(`${schoolId}:${col}`);
+                for (let i = 0; i < acknowledgements.length; i++) {
+                  if (acknowledgements[i].collection === col && acknowledgements[i].success) {
+                    acknowledgements[i] = { operationId: acknowledgements[i].operationId, success: false, code: err.code || 'SCRIPT_OPERATION_FAILED' };
+                  }
+                }
+              }
+            }
+            for (const ack of acknowledgements) delete ack.collection;
             return { success: true, schoolId, syncProtocol: 2, recordWriteBatchVersion: 1, acknowledgements };
           }
           if (action === 'managed_delta') {

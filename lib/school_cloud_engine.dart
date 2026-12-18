@@ -277,7 +277,7 @@ class SchoolCloudEngine extends ChangeNotifier {
           ? Duration(minutes: _failures == 0 ? 60 : (_failures == 1 ? 1 : _failures == 2 ? 2 : 5))
           : Duration(minutes: _failures == 0 ? 15 : (1 << _failures.clamp(0,5)));
         if (_lastVerifyAttempt == null || _clock().difference(_lastVerifyAttempt!) >= due) unawaited(verify());
-        else if(canOpen && !_presenceRunning && (_lastPresence==null || _clock().difference(_lastPresence!)>=const Duration(seconds:60))) {
+        else if(canOpen && !_presenceRunning && (_lastPresence==null || _clock().difference(_lastPresence!)>=const Duration(seconds:180))) {
           _presenceRunning=true;_lastPresence=_clock();
           unawaited(_keepPresence().whenComplete(()=>_presenceRunning=false));
         }

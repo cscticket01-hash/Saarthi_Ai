@@ -848,16 +848,18 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
   }
   if(action==='developer/managed/monitor'){const started=now();const [metrics,cloudflare]=await Promise.all([monitor(),cloudflareMonitor()]);return {success:true,projectId,responseMs:now()-started,measuredAt:now(),metrics,cloudflare};}
   if(action==='developer/managed/platform/dashboard'){
-   const mapSnap=(snap)=>snap.docs.map(d=>({id:d.id,...(d.data()||{})}));
-   const [schools,summaries,licenses,trials,receipts,complaints]=await Promise.all([
-    db.collection('platform_schools').get().then(mapSnap),
-    db.collection('platform_school_summaries').get().then(mapSnap),
-    db.collection('platform_licenses').get().then(mapSnap),
-    db.collection('platform_school_trials').get().then(mapSnap),
-    db.collection('platform_licence_receipts').get().then(mapSnap),
-    db.collection('platform_complaints').get().then(mapSnap),
-   ]);
-   return {success:true,backend:db.isCloudflareD1?'cloudflare_d1':'firestore',schools,summaries,licenses,trials,receipts,complaints};
+   return cachedRead(developerViews,'platform:dashboard',async()=>{
+    const mapSnap=(snap)=>snap.docs.map(d=>({id:d.id,...(d.data()||{})}));
+    const [schools,summaries,licenses,trials,receipts,complaints]=await Promise.all([
+     db.collection('platform_schools').get().then(mapSnap),
+     db.collection('platform_school_summaries').get().then(mapSnap),
+     db.collection('platform_licenses').get().then(mapSnap),
+     db.collection('platform_school_trials').get().then(mapSnap),
+     db.collection('platform_licence_receipts').get().then(mapSnap),
+     db.collection('platform_complaints').get().then(mapSnap),
+    ]);
+    return {success:true,backend:db.isCloudflareD1?'cloudflare_d1':'firestore',schools,summaries,licenses,trials,receipts,complaints};
+   });
   }
   if(action==='developer/managed/notifications/list'){
    const audience=typeof b.audience==='string'&&b.audience.trim()?b.audience.trim():'all';

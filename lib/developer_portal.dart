@@ -415,7 +415,7 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
             },
           );
     });
-    _timer = Timer.periodic(const Duration(seconds: 60), (_) {
+    _timer = Timer.periodic(const Duration(seconds: 120), (_) {
       if (mounted) _load(silent: true);
     });
   }
