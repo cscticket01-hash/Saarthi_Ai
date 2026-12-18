@@ -166,7 +166,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
               'name':p['name']??p['studentName']??p['teacherName']??d.id,
               'studentClass':p['class']??p['studentClass'],
               'section':p['section'],'rollNo':p['rollNo'],
-              'displayId':p['uid']??p['studentUid']??p['teacherId']??d.id,
+              'displayId':p['uid']??p['studentUid']??p['teacherId']??(rosterRole=='student'?p['rollNo']:null)??d.id,
               'date':schoolDateKey(day),'role':rosterRole,'_localUnrecorded':true,
             });
           }
@@ -474,7 +474,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
   Future<void> _reviewHalfDay(Map<String,dynamic> row,String decision) async {
     if(_correctionSaving||!_sameProfile||!['approved','rejected'].contains(decision)||
         row['shortScanInterval']!=true)return;
-    final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
+    final rowRole=_value(row,'role');
+    final role=rowRole.isNotEmpty?rowRole:_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
     if(personId.isEmpty||date.isEmpty)return;
     setState(()=>_correctionSaving=true);
     final note=TextEditingController();
@@ -678,7 +679,8 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     final reasonController=TextEditingController();
     var busy=false;
     try{
-      final role=_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
+      final rowRole=_value(row,'role');
+      final role=rowRole.isNotEmpty?rowRole:_role,date=_value(row,'date'),personId=attendanceReportIdentity(row);
       if(personId.isEmpty||date!=attendanceDay(DateTime.now()))
         throw StateError('Select today’s school day and verify the person identity.');
       if(row['_approvedLeave']!=null||row['_leaveReview']==true)
@@ -1085,9 +1087,11 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     return '$name · ${r['markedByKind']=='proxy'?'Proxy':'Class Teacher'}';
   }
   List<Map<String,dynamic>> get _visibleRecords => _filterRecords(_displayRows);
-  List<Map<String,dynamic>> _filterRecords(List<Map<String,dynamic>> rows) => rows.where((r) {
-    return (_search.isEmpty || ['name','studentClass','section','rollNo','personId','documentId','displayId']
-      .any((key) => _value(r,key).toLowerCase().contains(_search))) &&
+  List<Map<String,dynamic>> _filterRecords(List<Map<String,dynamic>> rows) {
+    final q = _liveDashboard && _liveSearch.isNotEmpty ? _liveSearch : _search;
+    return rows.where((r) {
+    return (q.isEmpty || ['name','studentClass','section','rollNo','personId','documentId','displayId']
+      .any((key) => _value(r,key).toLowerCase().contains(q))) &&
       (_classFilter.isEmpty || _value(r,'studentClass') == _classFilter) &&
       (_sectionFilter.isEmpty || _value(r,'section') == _sectionFilter) &&
       (_statusFilter.isEmpty || _rowStatus(r) == _statusFilter) &&
@@ -1097,6 +1101,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     final byDate = _value(b,'date').compareTo(_value(a,'date'));
     return byDate != 0 ? byDate : _value(a,'name').toLowerCase().compareTo(_value(b,'name').toLowerCase());
   });
+  }
 
   void _changePeriod(String period) {
     if (period == _period) return;
@@ -1727,7 +1732,15 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
                     ? (pendingStatus == 'present' ? 'Present' : pendingStatus == 'absent' ? 'Absent' : pendingStatus == 'leave' ? 'Leave' : 'Status pending')
                     : _rowStatus(r);
                 final markedTime = _time(r['markedAt']);
-                final markedAt = markedTime == '—' ? '—' : (r['date']?.toString() ?? schoolDateKey(_day)) + ' ' + markedTime;
+                final checkInTime = _time(r['entryCapturedAt'] ?? r['checkIn']);
+                final checkOutTime = _time(r['exitCapturedAt'] ?? r['checkOut']);
+                final qrTimes = [
+                  if (checkInTime != '—') 'In: $checkInTime',
+                  if (checkOutTime != '—') 'Out: $checkOutTime',
+                ].join(' • ');
+                final markedAt = markedTime != '—'
+                    ? '${r['date']?.toString() ?? schoolDateKey(_day)} $markedTime'
+                    : (qrTimes.isNotEmpty ? qrTimes : '—');
                 final sync = rowSyncStatus(r);
                 return DataRow(cells: [
                   DataCell(Text(r['name']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis)),
@@ -1954,7 +1967,9 @@ class _WindowsSupportScreenState extends State<WindowsSupportScreen> {
   Future<void> _resolveRecentTicket(Map<String,dynamic> ticket) async {
     if (_resolvingTicket != null || !_support.current || ticket['status'] == 'resolved') return;
     if (!await confirmSupportResolution(context) || !mounted || _resolvingTicket != null) return;
-    setState(() => _resolvingTicket = ticket['id'] as String);
+    final id = ticket['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+    setState(() => _resolvingTicket = id);
     try {
       final row = await _support.markResolved(ticket);
       if (!mounted || !_support.current) return;

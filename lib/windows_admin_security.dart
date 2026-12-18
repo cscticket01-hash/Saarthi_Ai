@@ -494,7 +494,20 @@ Future<String?> requestWindowsAdminApproval(
         const Text('Enter the separate Admin Password to authorize this action.'),
         const SizedBox(height:12),
         TextField(controller:controller,obscureText:true,enabled:!working,
-          onSubmitted:(_) {},
+          onSubmitted:(_) async {
+            if (working) return;
+            update(() {working=true;error=null;});
+            try {
+              final grant=await WindowsAdminSecurity.approve(
+                password:controller.text,scope:scope,target:target);
+              if(dialog.mounted) Navigator.pop(dialog,grant);
+            } catch (e) {
+              if(dialog.mounted) update(() {
+                working=false;
+                error=e.toString().replaceFirst('Bad state: ', '');
+              });
+            }
+          },
           decoration:InputDecoration(labelText:'Admin Password',errorText:error)),
       ]),
       actions:[
@@ -574,8 +587,9 @@ class _WindowsAdminPasswordCardState extends State<WindowsAdminPasswordCard> {
       }
       _current.clear();_next.clear();_confirm.clear();
       if(mounted)setState(() { _busy=false;_configured=true;_recover=false;_message='Admin Password updated. Reopen Admin Panel to unlock again.'; });
-    } catch (_) {
-      if(mounted)setState(() { _busy=false;_message='Password update failed. Check your credentials and connection.'; });
+    } catch (e) {
+      final msg = e.toString().replaceFirst('Bad state: ', '').trim();
+      if(mounted)setState(() { _busy=false;_message=msg.isEmpty ? 'Password update failed. Check your credentials and connection.' : msg; });
     }
   }
   @override

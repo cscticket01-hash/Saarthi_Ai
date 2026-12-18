@@ -1594,17 +1594,18 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       }
     }
     final recordedDays = _attendance
-        .where((r) => r['checkIn'] is num && (r['checkIn'] as num) > 0 &&
+        .where((r) => ((r['checkIn'] is num && (r['checkIn'] as num) > 0) ||
+            (r['entryCapturedAt'] is num && (r['entryCapturedAt'] as num) > 0)) &&
           r['date'] is String && (r['date'] as String).startsWith('$_monthKey-') &&
           (r['date'] as String).compareTo(todayKey) <= 0)
         .map((r) => r['date'] as String).toSet();
     workingDays.removeAll(approvedLeaveDays.difference(recordedDays));
     final working = workingDays.length, present = recordedDays.length;
     final onWorkingDays = recordedDays.intersection(workingDays).length;
-    final halfDayDays = _attendance.where((r)=>r['halfDayVerified']==true&&r['halfDayDecision']=='approved'&&r['date'] is String&&(r['date'] as String).startsWith('$_monthKey-')).map((r)=>r['date'] as String).toSet();
+    final halfDayDays = _attendance.where((r)=>r['halfDayVerified']==true&&r['halfDayDecision']=='approved'&&r['date'] is String&&(r['date'] as String).startsWith('$_monthKey-')&&(r['date'] as String).compareTo(todayKey)<=0).map((r)=>r['date'] as String).toSet();
     final halfDayCredit = halfDayDays.intersection(workingDays).length * 0.5;
     final attendanceCredit = onWorkingDays - halfDayCredit;
-    final verifiedAbsentDays = _attendance.where((r)=>r['verifiedAbsent']==true&&r['date'] is String&&(r['date'] as String).startsWith('$_monthKey-')).map((r)=>r['date'] as String).toSet().length;
+    final verifiedAbsentDays = _attendance.where((r)=>r['verifiedAbsent']==true&&r['date'] is String&&(r['date'] as String).startsWith('$_monthKey-')&&(r['date'] as String).compareTo(todayKey)<=0).map((r)=>r['date'] as String).toSet().length;
     final policy = _s.dashboard['attendanceStatus'];
     final schoolOpen = policy is Map && policy['day'] == todayKey && policy['open'] is bool
         ? policy['open'] as bool : _open(today);
@@ -2519,13 +2520,22 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           const Text('Salary details have not been added by your school yet.'),
         ),
       ..._list(_data['salary']).map(
-        (r) => _card(
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text('INR ${r['amount'] ?? r['netSalary'] ?? r['paidAmount'] ?? 0}'),
-            subtitle: Text('${r['month'] ?? ''} • ${r['status'] ?? 'Pending'}'),
-          ),
-        ),
+        (r) {
+          final netVal = r['amount'] ?? r['netSalary'] ?? r['paidAmount'] ??
+              (r['netPaise'] is num ? ((r['netPaise'] as num) / 100).round() : 0);
+          final paidPaise = r['paidPaise'] is num ? (r['paidPaise'] as num).toInt() : null;
+          final netPaise = r['netPaise'] is num ? (r['netPaise'] as num).toInt() : null;
+          final paidText = paidPaise != null && netPaise != null && paidPaise < netPaise
+              ? ' • Paid: INR ${(paidPaise / 100).round()} • Balance: INR ${((netPaise - paidPaise) / 100).round()}'
+              : '';
+          return _card(
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('INR $netVal'),
+              subtitle: Text('${r['month'] ?? ''} • ${r['status'] ?? 'Pending'}$paidText'),
+            ),
+          );
+        },
       ),
     ],
   );

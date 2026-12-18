@@ -2278,10 +2278,12 @@ class _LocalSchoolDatabase {
               final key = base64Url.encode(utf8.encode('${operation.collection}\\n${operation.documentId}')).replaceAll('=', '');
               final intent = queue[key] as Map;
               final snapshots = collections.putIfAbsent('_windows_local_deletions',()=> <String,dynamic>{}) as Map;
+              final deletedAtMs = DateTime.now().millisecondsSinceEpoch;
               snapshots[intent['operationId']] = {
                 'version':1,'schoolId':_activeIdentity['schoolSyncId'] ?? '',
                 'collection':operation.collection,'documentId':operation.documentId,
-                'operationId':intent['operationId'],'deletedAt':DateTime.now().millisecondsSinceEpoch,
+                'operationId':intent['operationId'],'deletedAt':deletedAtMs,
+                'recoverUntil':deletedAtMs + const Duration(days: 30).inMilliseconds,
                 'snapshot':deletedSnapshot,'cloudDeletionVerified':false,
               };
               if(operation.collection=='students_directory') {

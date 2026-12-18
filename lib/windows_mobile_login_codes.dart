@@ -28,7 +28,9 @@ class _WindowsMobileLoginCodesState extends State<WindowsMobileLoginCodes> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -37,11 +39,16 @@ class _WindowsMobileLoginCodesState extends State<WindowsMobileLoginCodes> {
     super.dispose();
   }
 
-  int _seconds(Map<String, dynamic> row) =>
-      (((row['expiresAt'] as num).toInt() -
-                  DateTime.now().millisecondsSinceEpoch) /
-              1000)
-          .ceil();
+  int _seconds(Map<String, dynamic> row) {
+    final exp = row['expiresAt'];
+    if (exp is! num) return 0;
+    return ((exp.toInt() - DateTime.now().millisecondsSinceEpoch) / 1000).ceil();
+  }
+
+  String _shortRef(Map<String, dynamic> row) {
+    final raw = (row['requestId'] ?? '').toString();
+    return raw.length >= 8 ? raw.substring(0, 8) : raw;
+  }
 
   Future<void> _reveal(Map<String, dynamic> row) async {
     final confirmed = await showDialog<bool>(
@@ -74,7 +81,7 @@ class _WindowsMobileLoginCodesState extends State<WindowsMobileLoginCodes> {
         },
       );
       if (!mounted) return;
-      final reference = row['requestId'].toString().substring(0, 8);
+      final reference = _shortRef(row);
       final codeText = result['code'].toString();
       await showDialog<void>(
         context: context,
@@ -142,7 +149,7 @@ class _WindowsMobileLoginCodesState extends State<WindowsMobileLoginCodes> {
           itemCount: active.length,
           itemBuilder: (context, index) {
             final row = active[index];
-            final reference = row['requestId'].toString().substring(0, 8);
+            final reference = _shortRef(row);
             return ListTile(
               title: Text(row['displayName'].toString()),
               subtitle: Text(

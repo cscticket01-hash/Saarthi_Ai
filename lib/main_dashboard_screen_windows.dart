@@ -417,6 +417,32 @@ class WindowsSectionLocks {
     return ManagedSchoolSession.call('managed/admin/security', body);
   }
 
+  static Future<Map<String, ({bool configured, bool enabled})>> allStatuses(List<String> keys) async {
+    final result = <String, ({bool configured, bool enabled})>{};
+    if (await _isManaged) {
+      try {
+        final res = await _securityCall({'operation': 'section-status'});
+        final sections = res['sections'];
+        if (res['success'] == true) {
+          for (final key in keys) {
+            final entry = sections is Map ? sections[key] : null;
+            final cfg = entry is Map && entry['configured'] == true;
+            final on = cfg && entry['enabled'] == true;
+            result[key] = (configured: cfg, enabled: on);
+            await _secure.write(key: await _enabledKey(key), value: on ? 'true' : 'false');
+          }
+          return result;
+        }
+      } catch (_) {}
+    }
+    for (final key in keys) {
+      final cfg = await configured(key);
+      final on = cfg && ((await _secure.read(key: await _enabledKey(key))) ?? 'true') == 'true';
+      result[key] = (configured: cfg, enabled: on);
+    }
+    return result;
+  }
+
   static Future<bool> configured(String sectionKey) async {
     if (await _isManaged) {
       try {
@@ -1907,8 +1933,12 @@ Future<void> _windowsConfirmLogout(BuildContext context) async {
       FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Logout'))]); });
   if (confirmed != true) return;
   _clearPortalSession();
-  await WindowsLocalSession.logout();
-  await FirebaseAuth.instance.signOut();
+  try {
+    await WindowsLocalSession.logout();
+  } catch (_) {}
+  try {
+    await FirebaseAuth.instance.signOut();
+  } catch (_) {}
   if (context.mounted) Navigator.of(context).pushNamedAndRemoveUntil('/local-login', (_) => false);
 }
 
@@ -5218,6 +5248,7 @@ void _handleLoginBack(bool didPop) {
     try {
       await FirebaseFirestore.instance.collection('school_notices').doc(id).delete();
       if (!mounted) return;
+      if (_editingNoticeId == id) _cancelNoticeEdit();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: WindowsAppearance.background(Colors.redAccent), content: Text('Notice delete ho gaya!')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: WindowsAppearance.background(Colors.redAccent), content: Text('Delete error: $e')));
@@ -5373,9 +5404,11 @@ Future<Map<String, dynamic>> _getIdCardStudentData() async {
       ? 'Student Name'
       : _nameController.text.trim();
 
-  final roll = _rollController.text.trim().isEmpty
-      ? '01'
+  final rawRoll = _rollController.text.trim().isEmpty
+      ? '1'
       : _rollController.text.trim();
+  final normalizedRoll = _normalizeDirectoryRoll(rawRoll);
+  final roll = normalizedRoll.isEmpty ? rawRoll : normalizedRoll;
 
   final contact = _parentContactController.text.trim().isEmpty
       ? 'Not Available'
@@ -7770,6 +7803,9 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
         values[index] /= counts[index];
       }
     }
+    if (values.every((v) => v == 0) && average > 0) {
+      values[_selectedMonth.clamp(0, 11)] = average;
+    }
     return values;
   }
 
@@ -8345,6 +8381,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
 
     if (!mounted) return;
     await _loadAcademicYearSettingsAndAnalytics();
+    if (!mounted) return;
     setState(() {});
   }
 
@@ -8618,7 +8655,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
               title: 'Total Students',
               value: '${data.totalStudents}',
               subtitle: 'Live student records',
-              trend: _trend(data.admissionsByMonth),
+              trend: '—',
               icon: Icons.groups_rounded,
               color: WindowsAppearance.foreground(const Color(0xFF00D9D0)),
             ),
@@ -9983,7 +10020,6 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchLinkedAccount();
     _loadAcademicYearSettings();
   }
 
@@ -10541,7 +10577,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
           backgroundColor: WindowsAppearance.background(Colors.redAccent),
           content: Text(
             e.code == 'wrong-password' || e.code == 'invalid-credential'
-                ? 'App Lock Password galat hai.'
+                ? 'Admin Panel Password galat hai.'
                 : 'Admin verification failed: ${e.message ?? e.code}',
           ),
         ),
@@ -13799,6 +13835,9 @@ errorBuilder: (
                                   FieldValue.delete();
                             }
 
+                            if (FirebaseFirestore.instance.activeProfileId != _directoryProfile) {
+                              throw StateError('School changed. Reopen the directory.');
+                            }
                             await WindowsLocalFirestoreSyncControl.runDirectorySave(() => FirebaseFirestore
                                 .instance
                                 .collection(
@@ -13823,9 +13862,11 @@ errorBuilder: (
                               ),
                             );
                           } catch (e) {
-                            setDialogState(
-                              () => saving = false,
-                            );
+                            if (ctx.mounted) {
+                              setDialogState(
+                                () => saving = false,
+                              );
+                            }
 
                             if (!mounted) return;
 
@@ -14530,6 +14571,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                               await FirebaseFirestore.instance
                                   .collection('teachers_directory')
                                   .get();
+                          if (!mounted || !ctx.mounted) return;
 
                           final duplicatePhone =
                               existingTeachers.docs.any((teacherDoc) {
@@ -14759,6 +14801,9 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                   FieldValue.delete();
                             }
 
+                            if (FirebaseFirestore.instance.activeProfileId != _directoryProfile) {
+                              throw StateError('School changed. Reopen the directory.');
+                            }
                             await WindowsLocalFirestoreSyncControl.runDirectorySave(() => FirebaseFirestore
                                 .instance
                                 .collection(
@@ -14783,9 +14828,11 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                               ),
                             );
                           } catch (e) {
-                            setDialogState(
-                              () => saving = false,
-                            );
+                            if (ctx.mounted) {
+                              setDialogState(
+                                () => saving = false,
+                              );
+                            }
 
                             if (!mounted) return;
 
@@ -15061,14 +15108,16 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                               true,
                             );
                           } catch (_) {
-                            setDialogState(
-                              () {
-                                deleting =
-                                    false;
-                                errorText =
-                                    'Galat Admin Password!';
-                              },
-                            );
+                            if (ctx.mounted) {
+                              setDialogState(
+                                () {
+                                  deleting =
+                                      false;
+                                  errorText =
+                                      'Galat Admin Password!';
+                                },
+                              );
+                            }
                           }
                         },
                   icon: deleting
@@ -15132,6 +15181,9 @@ errorBuilder: (_, __, ___) => _teacherFallback(
         );
       }
 
+      if (FirebaseFirestore.instance.activeProfileId != _directoryProfile) {
+        throw StateError('School changed. Reopen the directory.');
+      }
       await FirebaseFirestore.instance
           .collection('teachers_directory')
           .doc(docId)
@@ -17422,7 +17474,9 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                             final alreadyExists = (await studentRef.get()).exists;
 
                             if (alreadyExists) {
-                              setDlgState(() => isSaving = false);
+                              if (dialogContext.mounted) {
+                                setDlgState(() => isSaving = false);
+                              }
 
                               if (!mounted) return;
 
@@ -17906,7 +17960,9 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                               target:'students_directory/$docId');
                             if(ctx.mounted) Navigator.pop(ctx,true);
                           } catch (e) {
-                            setDialogState(() { isLoading = false; errorMessage = 'Galat Admin Password!'; });
+                            if (ctx.mounted) {
+                              setDialogState(() { isLoading = false; errorMessage = 'Galat Admin Password!'; });
+                            }
                           }
                         },
                   child: isLoading
@@ -18075,7 +18131,8 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     final existingPhotoUrl = data['photoUrl']?.toString().trim() ?? '';
     Uint8List? selectedPhotoBytes;
     String selectedPhotoMimeType = 'image/jpeg';
-    String hostelFacility = data['hostelFacility']?.toString() ?? 'No';
+    final rawHostel = (data['hostelFacility']?.toString().trim() ?? '').toLowerCase();
+    String hostelFacility = rawHostel == 'yes' ? 'Yes' : 'No';
     bool saving = false;
 
     showDialog(
@@ -18466,8 +18523,10 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                   ),
                                 );
                               } catch (e) {
+                                if (ctx.mounted) {
+                                  setDialogState(() => saving = false);
+                                }
                                 if (!mounted) return;
-                                setDialogState(() => saving = false);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     backgroundColor: WindowsAppearance.background(Colors.redAccent),
@@ -19104,7 +19163,9 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
       _editingDrive = false;
       _autoEditUri = null;
     });
-    unawaited(_verifyDrive(_linkedScript ?? ''));
+    if ((_linkedScript ?? '').isNotEmpty || _storageMode == 'oauth_drive') {
+      unawaited(_verifyDrive(_linkedScript ?? ''));
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
@@ -19445,7 +19506,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
         final result=await ManagedSchoolSession.call('managed/storage/connect',{'scriptUrl':url,if(adminApprovalToken!=null)'adminApprovalToken':adminApprovalToken,if(_editingDrive)'replace':true,if(_editingDrive)'expectedScriptUrl':_linkedScript});
         if(result['googleEmail'] is String) await CentralSchoolCloud.updateSession(managed['schoolId'],{'googleEmail':result['googleEmail']},expectedUid:managed['uid']);
         connectedEmail=result['googleEmail']?.toString()??'';
-        await CentralSchoolCloud.updateSession(managed['schoolId'],{'scriptUrl':url},expectedUid:managed['uid']);
+        await CentralSchoolCloud.updateSession(managed['schoolId'],{'scriptUrl':url,'storageReady':true,'storageMode':'apps_script'},expectedUid:managed['uid']);
         await WindowsSyncEngine.instance.activateCurrentConnections(allowPairing:false);
       }else{
         await WindowsAdminSecurity.consumeApproval(
@@ -19458,6 +19519,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
         _linkedGmail = connectedEmail;
         _editingDrive=false;
         _linkedScript = url;
+        _storageMode = 'apps_script';
         _saving = false;
       });
       unawaited(
@@ -20423,11 +20485,12 @@ class _WindowsSectionPasswordLocksPanelState
     final enabled = <String, bool>{};
 
     try {
-      for (final definition in _windowsSectionLockDefinitions) {
-        configured[definition.key] =
-            await WindowsSectionLocks.configured(definition.key);
-        enabled[definition.key] =
-            await WindowsSectionLocks.enabled(definition.key);
+      final statuses = await WindowsSectionLocks.allStatuses(
+        _windowsSectionLockDefinitions.map((d) => d.key).toList(),
+      );
+      for (final entry in statuses.entries) {
+        configured[entry.key] = entry.value.configured;
+        enabled[entry.key] = entry.value.enabled;
       }
     } catch (e) {
       debugPrint('Section lock settings load warning: $e');
@@ -21316,7 +21379,7 @@ class _AdvancedStudentUidSettingsPanelState
           backgroundColor: WindowsAppearance.background(Colors.redAccent),
           content: Text(
             e.code == 'wrong-password' || e.code == 'invalid-credential'
-                ? 'App Lock Password galat hai.'
+                ? 'Admin Panel Password galat hai.'
                 : 'Admin verification failed: ${e.message ?? e.code}',
           ),
         ),
@@ -24681,6 +24744,7 @@ class _ExamMarksEntryScreenState
   Future<void> _enterMarks(
       QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
     final student = await SchoolPersonIdentity.ensure('students_directory',doc.id);
+    if (!mounted) return;
     final existing = _resultFor(doc.id);
     final existingMarks = existing?['marks'] is Map
         ? Map<String, dynamic>.from(existing!['marks'] as Map)
@@ -24863,10 +24927,12 @@ class _ExamMarksEntryScreenState
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx, true);
                       } catch (e) {
-                        setDialogState(() {
-                          saving = false;
-                          dialogError = 'Save error: $e';
-                        });
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            dialogError = 'Save error: $e';
+                          });
+                        }
                       }
                     },
               icon: saving
@@ -25443,7 +25509,7 @@ class _WindowsSchoolExpensesScreenState extends State<WindowsSchoolExpensesScree
                                     Text('${e['category'] ?? 'General'} • ${e['dateText'] ?? ''}${(e['paidTo']?.toString().trim().isNotEmpty ?? false) ? ' • ${e['paidTo']}' : ''}', style: TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Colors.white38),fontSize:10.5)),
                                     if (e['note']?.toString().trim().isNotEmpty == true) Text(e['note'].toString(), style: TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Colors.white54),fontSize:10.5)),
                                   ])),
-                                  Text('₹${(double.tryParse(e['amount']?.toString() ?? '') ?? 0).toStringAsFixed(2)}', style:TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Colors.amberAccent),fontSize:16,fontWeight:FontWeight.w900)),
+                                  Text('₹${(windowsExpensePaise(e) / 100).toStringAsFixed(2)}', style:TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Colors.amberAccent),fontSize:16,fontWeight:FontWeight.w900)),
                                   const SizedBox(width: 12),
                                   OutlinedButton.icon(
                                     key: ValueKey('expense-receipt-${e['expenseId'] ?? index}'),

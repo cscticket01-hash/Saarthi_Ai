@@ -1471,57 +1471,10 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
           label: const Text('Auto Sync (Interval)'),
         ),
       ),
-      OutlinedButton(
-        onPressed: () => _jump(_backupKey),
-        child: const Text('Measured Status'),
-      ),
-      OutlinedButton(
-        onPressed: active
-            ? null
-            : () => _tool(() => _binaryAction('inventory')),
-        child: const Text('Check / continue file inventory'),
-      ),
-      OutlinedButton(
-        onPressed: active ? null : () => _tool(() => _binaryAction('restart')),
-        child: const Text('Restart file inventory check'),
-      ),
-      OutlinedButton(
-        onPressed: active ? null : _administratorBinaryRetry,
-        child: const Text('Review capped file retry'),
-      ),
-      OutlinedButton(
-        onPressed: active ? null : () => _tool(() => _binaryAction('inspect')),
-        child: const Text('Verify local file bytes'),
-      ),
-      OutlinedButton(
-        onPressed: active ? null : () => _tool(() => _binaryAction('repair')),
-        child: const Text('Recover next missing file'),
-      ),
-      OutlinedButton(
-        onPressed: active ? null : () => _tool(engine.reportCurrentSyncMonitor),
-        child: const Text('Report current measured sync status'),
-      ),
-      OutlinedButton(
-        onPressed: active
-            ? null
-            : () => _tool(() => openCleanInstallRestore(context)),
-        child: const Text('Restore Existing School — fresh install only'),
-      ),
-      OutlinedButton(
+      OutlinedButton.icon(
         onPressed: busy ? null : () => _tool(_checkCloudHealth),
-        child: const Text('Check Cloud Health'),
-      ),
-      OutlinedButton(
-        onPressed: active ? null : () => _tool(_verifyStudentRecords),
-        child: const Text('Verify student cloud records'),
-      ),
-      OutlinedButton(
-        onPressed: busy ? null : () => _tool(_storageDetails),
-        child: const Text('Local Storage Details'),
-      ),
-      OutlinedButton(
-        onPressed: busy ? null : () => _tool(_cloudStorageDetails),
-        child: const Text('School Drive Usage'),
+        icon: const Icon(Icons.cloud_done_outlined),
+        label: const Text('Check Cloud Health'),
       ),
       OutlinedButton(
         onPressed: active ? null : () => _tool(_exportDiagnostics),
@@ -1530,71 +1483,66 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
       OutlinedButton(
         onPressed: active
             ? null
-            : () => _run(
-                widget.backupRequest ??
-                    () async {
-                      throw StateError(
-                        'Secure school backup export is unavailable in this build.',
+            : () => _tool(() => openCleanInstallRestore(context)),
+        child: const Text('Restore Existing School — fresh install only'),
+      ),
+      MenuAnchor(
+        menuChildren: [
+          MenuItemButton(onPressed: () => _jump(_statusKey), child: const Text('Measured Status')),
+          MenuItemButton(onPressed: active ? null : () => _tool(() => _binaryAction('inventory')), child: const Text('Check / continue file inventory')),
+          MenuItemButton(onPressed: active ? null : () => _tool(() => _binaryAction('restart')), child: const Text('Restart file inventory check')),
+          MenuItemButton(onPressed: active ? null : _administratorBinaryRetry, child: const Text('Review capped file retry')),
+          MenuItemButton(onPressed: active ? null : () => _tool(() => _binaryAction('inspect')), child: const Text('Verify local file bytes')),
+          MenuItemButton(onPressed: active ? null : () => _tool(() => _binaryAction('repair')), child: const Text('Recover next missing file')),
+          MenuItemButton(onPressed: active ? null : () => _tool(engine.reportCurrentSyncMonitor), child: const Text('Report current measured sync status')),
+          MenuItemButton(onPressed: active ? null : () => _tool(_verifyStudentRecords), child: const Text('Verify student cloud records')),
+          MenuItemButton(onPressed: busy ? null : () => _tool(_storageDetails), child: const Text('Local Storage Details')),
+          MenuItemButton(onPressed: busy ? null : () => _tool(_cloudStorageDetails), child: const Text('School Drive Usage')),
+          MenuItemButton(onPressed: active ? null : () => _tool(_exportDiagnostics), child: const Text('Export Sanitized Report')),
+          MenuItemButton(onPressed: active ? null : () => _tool(_restoreRehearsal), child: const Text('Verify Backup Restore')),
+          MenuItemButton(
+            onPressed: active
+                ? null
+                : () => _tool(() async {
+                    final ok = await WindowsLocalStorage.healthCheck();
+                    if (mounted)
+                      setState(
+                        () => localHealth = ok
+                            ? 'Integrity/read-write check passed'
+                            : 'Check failed — retained for diagnosis',
                       );
-                    },
-              ),
-        child: const Text('Backup School Data'),
-      ),
-      OutlinedButton(
-        onPressed: active ? null : () => _tool(_restoreRehearsal),
-        child: const Text('Verify Backup Restore'),
-      ),
-      if (db.activeProfileIdentity['schoolSyncId'] ==
-          'vs-db8afb01a3be46a983c8284714d06e5d')
-        OutlinedButton(
-          onPressed: active ? null : () => _tool(_cloudRecordBackup),
-          child: const Text('TEST Cloud Record Backup'),
+                  }),
+            child: const Text('Local Data Health'),
+          ),
+          MenuItemButton(
+            onPressed: active
+                ? null
+                : () => _tool(() async {
+                    final report = await engine.safeQueueDiagnostics();
+                    if (mounted && db.activeProfileId == origin)
+                      setState(() => diagnostics = report);
+                  }),
+            child: const Text('Diagnostic Report'),
+          ),
+          if (db.activeProfileIdentity['schoolSyncId'] == 'vs-db8afb01a3be46a983c8284714d06e5d')
+            MenuItemButton(onPressed: active ? null : () => _tool(_cloudRecordBackup), child: const Text('TEST Cloud Record Backup')),
+          if (db.activeProfileIdentity['schoolSyncId'] == 'vs-db8afb01a3be46a983c8284714d06e5d')
+            MenuItemButton(
+              onPressed: active
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return const WindowsDisasterRehearsal(); },
+                      ),
+                    ),
+              child: const Text('TEST Disaster Recovery'),
+            ),
+        ],
+        builder: (menuContext, controller, child) => OutlinedButton.icon(
+          onPressed: () => controller.isOpen ? controller.close() : controller.open(),
+          icon: const Icon(Icons.tune),
+          label: const Text('Advanced Tools'),
         ),
-      if (db.activeProfileIdentity['schoolSyncId'] ==
-          'vs-db8afb01a3be46a983c8284714d06e5d')
-        OutlinedButton(
-          onPressed: active
-              ? null
-              : () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  const WindowsDisasterRehearsal(); },
-                  ),
-                ),
-          child: const Text('TEST Disaster Recovery'),
-        ),
-      OutlinedButton(
-        onPressed: active
-            ? null
-            : () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  const WindowsRecycleBin(); },
-                ),
-              ),
-        child: const Text('Recycle Bin'),
-      ),
-      OutlinedButton(
-        onPressed: active
-            ? null
-            : () => _tool(() async {
-                final ok = await WindowsLocalStorage.healthCheck();
-                if (mounted)
-                  setState(
-                    () => localHealth = ok
-                        ? 'Integrity/read-write check passed'
-                        : 'Check failed — retained for diagnosis',
-                  );
-              }),
-        child: const Text('Local Data Health'),
-      ),
-      OutlinedButton(
-        onPressed: active
-            ? null
-            : () => _tool(() async {
-                final report = await engine.safeQueueDiagnostics();
-                if (mounted && db.activeProfileId == origin)
-                  setState(() => diagnostics = report);
-              }),
-        child: const Text('Diagnostic Report'),
       ),
     ],
   );
@@ -2411,30 +2359,7 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
                   return ListView(
                     key: _overviewKey,
                     padding: const EdgeInsets.all(inset),
-                    physics: overview ? const NeverScrollableScrollPhysics() : null,
-                    children: overview
-                        ? [
-                            SizedBox(
-                              height: (constraints.maxHeight - 2 * inset).clamp(0.0, double.infinity).toDouble(),
-                              // Keep the dashboard at its natural font/icon scale.
-                              // At short heights, paint only the visible viewport;
-                              // widening or growing the window reveals the same UI.
-                              child: ClipRect(
-                                key: const ValueKey('sync-overview-viewport'),
-                                child: OverflowBox(
-                                  alignment: Alignment.topCenter,
-                                  minHeight: 0,
-                                  maxHeight: double.infinity,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                                    children: pageChildren,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ]
-                        : pageChildren,
+                    children: pageChildren,
                   );
                 },
               ),

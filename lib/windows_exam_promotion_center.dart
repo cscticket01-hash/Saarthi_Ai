@@ -115,7 +115,11 @@ class _PromotionPanelState extends State<WindowsExamPromotionCenter> {
   }
 
   Future<void> _apply(String decision) async {
-    if (_working || _loading || !_sameSchool || widget.exam == null || !_isFinal) return;
+    if (_working || _loading || !_sameSchool || widget.exam == null) return;
+    if (!_isFinal) {
+      _notice('Only a Final Examination can approve student promotion or retention.');
+      return;
+    }
     final approvedExam = Map<String, dynamic>.from(widget.exam!);
     final approvedExamId = _examId;
     final chosen = _students.where((student) {
@@ -448,13 +452,13 @@ class _PromotionPanelState extends State<WindowsExamPromotionCenter> {
         const SizedBox(height:9),
         if(_working) const LinearProgressIndicator(),
         Wrap(spacing:7,runSpacing:6,children:[
-          FilledButton.icon(onPressed:(_working||_loading)?null:()=>_apply('PASS'),
+          FilledButton.icon(onPressed:(_working||_loading||!_isFinal)?null:()=>_apply('PASS'),
             icon:const Icon(Icons.check_circle_outline,size:17),
             label:const Text('Approve Promotion'),
             style:FilledButton.styleFrom(
               backgroundColor:WindowsAppearance.primary,
               foregroundColor:WindowsAppearance.onPrimary)),
-          OutlinedButton.icon(onPressed:(_working||_loading)?null:()=>_apply('FAIL'),
+          OutlinedButton.icon(onPressed:(_working||_loading||!_isFinal)?null:()=>_apply('FAIL'),
             icon:const Icon(Icons.person_off_outlined,size:17),
             label:const Text('Retain Selected')),
           OutlinedButton.icon(onPressed:(_working||_loading)?null:_preview,

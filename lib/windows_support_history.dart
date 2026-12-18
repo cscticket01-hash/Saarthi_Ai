@@ -351,7 +351,7 @@ class _WindowsComplaintHistoryState extends State<WindowsComplaintHistory> {
       final page = await client.page(cursor: more ? cursor : null);
       if (!mounted) return;
       setState(() {
-        if (!more && page['cursor'] == null) rows.clear();
+        if (!more) rows.clear();
         for (final r in page['rows'] as List<Map<String,dynamic>>) rows[r['id'] as String] = r;
         cursor = page['cursor'] as String?;
         error = null;

@@ -31,7 +31,7 @@ class _WindowsRecycleBinState extends State<WindowsRecycleBin> {
   List<Map<String, dynamic>> entries = [];
   List<Map<String, dynamic>> localEntries = [];
   bool localVerified = false;
-  static const categories = ['students_directory','teachers_directory','documents','fee_payments','fee_ledger','teacher_salary','school_expenses','attendance_records','school_notices','school_calendar','exam_results'];
+  static const categories = ['students_directory','teachers_directory','documents','fee_payments','fee_ledger','teacher_salary','school_expenses','attendance_records','school_notices','school_calendar','exams','exam_center_results','exam_results'];
   @override
   void initState() {
     super.initState();
@@ -117,8 +117,9 @@ class _WindowsRecycleBinState extends State<WindowsRecycleBin> {
       final result=await call(body);
       if(result['restored']!=true || result['syncProtocol']!=2 || result['recordRevision'] is! String || (result['recordRevision'] as String).isEmpty || result['recordRevision']==row['deletedRevision']) throw StateError('Durable restore ACK required');
       await intent.set({'state':'verified','recordRevision':result['recordRevision'],'verifiedAt':DateTime.now().millisecondsSinceEpoch},SetOptions(merge:true));
-      if(mounted)setState(() {row['status']='restored'; message='Cloud restore verified. Refresh Sync to reconcile the authorized local view; pending local edits remain protected.';});
+      if(mounted)setState(() {row['status']='restored'; message='Cloud restore verified. Refresh Sync to reconcile the local view.';});
       unawaited(WindowsSyncEngine.instance.requestSync());
+      unawaited(_load());
     } catch (_) {
       if(mounted)setState(()=>message='Restore not verified. Snapshot and any pending intent are retained; review conflicts or retry the same item.');
     } finally {if(mounted)setState(()=>busy=false);}
@@ -146,32 +147,44 @@ class _WindowsRecycleBinState extends State<WindowsRecycleBin> {
   Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('Protected Recycle Bin')),
     body:ListView(padding:const EdgeInsets.all(24),children:[
-      const Text('24-hour restore eligibility is enforced by the server. Financial/audit evidence is retained. This page never permanently purges records.'),
-      const Text('Permanent Delete is unavailable: this server protocol provides no administrator-authorized retention-safe purge. Pending operations, snapshots and financial/document evidence are protected.'),
+      const Text('Deleted records stay recoverable for 30 days. Select a category below to view or restore deleted items.'),
+      const SizedBox(height: 8),
       DropdownButton<String>(value:collection,items:[for(final c in categories)DropdownMenuItem(value:c,child:Text(c))],onChanged:busy?null:(value){if(value!=null){setState(() {collection=value;entries=[];});unawaited(_load());}}),
-      Wrap(spacing:12,children:[OutlinedButton(onPressed:busy?null:()=>_load(),child:const Text('Refresh verified inventory')),if(partial)OutlinedButton(onPressed:busy?null:()=>_load(more:true),child:const Text('Load more'))]),
-      if(busy)const LinearProgressIndicator(),if(message.isNotEmpty)SelectableText(message),
-      const Text('Retained offline deletion snapshots',style:TextStyle(fontFamily: 'Segoe UI', fontSize:20)),
-      Text(localVerified && db.activeProfileId==origin ? '${localEntries.length} retained snapshots in this school/category.' : 'Local snapshot inventory unverified.'),
-      const Text('These are retained local evidence, not a verified restore or proof of a current server restore window. Offline administrator requests preserve deletion ordering; pending views are not cloud success. Original deletion intents, financial evidence and file bytes are retained.'),
-      if(db.activeProfileId==origin)for(final row in localEntries)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('Local snapshot: ${(row['snapshot'] as Map)['name'] ?? row['documentId']}'),
-        Text('School: $school • Category: ${row['collection']}\nDevice deletion time: ${stamp(row['deletedAt'])}\nDeleted by: ${row['deletedBy'] ?? 'Unknown'}\nRecovery deadline: ${stamp(row['recoverUntil'])} (server confirmation required)\nEligibility: ${row['cloudDeletionVerified'] == true ? 'Stored delete ACK; restore still requires current server authorization' : 'Pending / Unknown — delete ACK not verified'}\nRestore: ${row['restoreState'] ?? 'Not requested'}\nOriginal deletion identity retained • ${row['cloudDeletionVerified']==true && row['deletedRevision'] is String ? 'Stored verified deletion receipt linked' : 'Cloud deletion ACK not verified'}'),
-        Wrap(spacing:12,runSpacing:8,children:[
-          TextButton(onPressed:busy||!localVerified?null:()=>restoreLocal(row),child:const Text('Restore offline')),
-          const Tooltip(message:'Retention-safe server purge unavailable; pending data and financial/document evidence retained',
-            child:TextButton(onPressed:null,child:Text('Permanent Delete'))),
-        ]),]))),
-      const Divider(),
-      Text(verified ? 'Cloud deletion inventory verified; ${entries.length} entries loaded${partial ? ' (more available)' : ''}.' : 'Cloud deletion inventory unverified.'),
-      if(verified && entries.isEmpty)const Text('No recycle entries in the selected category. This does not verify other categories.'),
+      Wrap(spacing:12,children:[OutlinedButton(onPressed:busy?null:()=>_load(),child:const Text('Refresh Recycle Bin')),if(partial)OutlinedButton(onPressed:busy?null:()=>_load(more:true),child:const Text('Load more'))]),
+      if(busy)const LinearProgressIndicator(),if(message.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:SelectableText(message)),
+      const SizedBox(height: 12),
+      const Text('Offline Deletion Snapshots',style:TextStyle(fontFamily: 'Segoe UI', fontSize:18,fontWeight:FontWeight.w600)),
+      Text(localVerified && db.activeProfileId==origin ? '${localEntries.length} local snapshot(s) in $collection.' : 'Local snapshot inventory unverified.'),
+      if(db.activeProfileId==origin)for(final row in localEntries) ...[
+        Builder(builder: (_) {
+          final snap = row['snapshot'] as Map;
+          final title = snap['name'] ?? snap['studentName'] ?? snap['teacherName'] ?? snap['title'] ?? snap['receiptNo'] ?? row['documentId'];
+          final restoreState = row['restoreState']?.toString();
+          final alreadyRequested = restoreState == 'verified' || restoreState == 'pending';
+          return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('$title',style:const TextStyle(fontWeight:FontWeight.bold)),
+            const SizedBox(height: 4),
+            Text('Category: ${row['collection']} • Deleted: ${stamp(row['deletedAt'])}\nRecovery deadline: ${stamp(row['recoverUntil'])}\nStatus: ${restoreState ?? 'Not requested'}'),
+            const SizedBox(height: 8),
+            FilledButton.tonal(
+              onPressed: busy || !localVerified || alreadyRequested ? null : () => restoreLocal(row),
+              child: Text(restoreState == 'verified' ? 'Restored' : restoreState == 'pending' ? 'Restore queued' : 'Restore offline'),
+            ),
+          ])));
+        }),
+      ],
+      const Divider(height: 28),
+      Text(verified ? 'Cloud Recycle Bin (${entries.length} items${partial ? ', more available' : ''})' : 'Cloud Recycle Bin unverified.'),
+      if(verified && entries.isEmpty)const Padding(padding:EdgeInsets.only(top:8),child:Text('No deleted items in this category.')),
       for(final row in entries)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('${row['name'] ?? row['id']} • ${row['collection']}'),
-        Text('School: $school\nDeleted: ${stamp(row['deletedAt'])}\nDeleted by: ${row['deletedBy'] ?? 'Unknown'}\nRecovery deadline: ${stamp(row['recoverUntil'])}\nCloud deletion revision verified; original delete operation ACK: Unknown\nRestore eligibility: ${row['status']} • remaining: ${remaining(row)>0 ? '${(remaining(row)/60000).ceil()} minutes' : 'Restore window unavailable/expired'}'),
-        Wrap(spacing:12,runSpacing:8,children:[
-          TextButton(onPressed:busy||!verified||row['status']!='recoverable'||remaining(row)<=0 ? null : ()=>restore(row),child:const Text('Restore')),
-          const Tooltip(message:'Retention-safe server purge unavailable; pending data and financial/document evidence retained',
-            child:TextButton(onPressed:null,child:Text('Permanent Delete'))),
-        ]),]))),
+        Text('${row['name'] ?? row['id']} • ${row['collection']}',style:const TextStyle(fontWeight:FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text('Deleted: ${stamp(row['deletedAt'])} • By: ${row['deletedBy'] ?? 'Unknown'}\nRecovery deadline: ${stamp(row['recoverUntil'])}\nEligibility: ${row['status']} • ${remaining(row)>0 ? '${(remaining(row)/60000).ceil()} min remaining' : 'Expired'}'),
+        const SizedBox(height: 8),
+        FilledButton.tonal(
+          onPressed: busy || !verified || row['status'] != 'recoverable' || remaining(row) <= 0 ? null : () => restore(row),
+          child: const Text('Restore'),
+        ),
+      ]))),
     ]));
 }

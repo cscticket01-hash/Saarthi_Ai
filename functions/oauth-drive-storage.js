@@ -1321,7 +1321,71 @@ function createOAuthDriveStorage({
             return { success: true, schoolId, quota: about.storageQuota || {} };
           }
           if (action === 'managed_recycle') {
-            return { success: true, schoolId, items: [] };
+            const op = String(b.operation || 'list');
+            const serverNow = Date.now();
+            if (op === 'list') {
+              const col = String(b.collection || 'students_directory');
+              const entry = await loadCollectionStore(token, schoolId, activeRootId, col);
+              const rawEntries = [];
+              for (const [id, rec] of Object.entries(entry.state.records || {})) {
+                if (!rec || rec._syncDeleted !== true) continue;
+                const deletedAt = typeof rec.deletedAt === 'number' ? rec.deletedAt : (typeof rec.updatedAt === 'number' ? rec.updatedAt : serverNow);
+                const recoverUntil = deletedAt + 30 * 86400000;
+                rawEntries.push({
+                  collection: col,
+                  id: String(id),
+                  fileId: `${col}::${id}`,
+                  name: rec.name || rec.studentName || rec.teacherName || rec.title || rec.receiptNo || String(id),
+                  deletedRevision: String(rec._syncRevision || `deleted-${deletedAt}`),
+                  deletedAt,
+                  deletedBy: rec.deletedBy || rec.updatedBy || 'School Admin',
+                  recoverUntil,
+                  status: recoverUntil > serverNow ? 'recoverable' : 'expired',
+                });
+              }
+              rawEntries.sort((a, b2) => b2.deletedAt - a.deletedAt);
+              const limited = rawEntries.slice(0, 25);
+              return {
+                success: true,
+                schoolId,
+                recycleVersion: 1,
+                serverNow,
+                partial: rawEntries.length > 25,
+                nextAfter: rawEntries.length > 25 ? limited[limited.length - 1].id : null,
+                entries: limited,
+              };
+            }
+            if (op === 'restore') {
+              const fileId = String(b.fileId || '');
+              const sep = fileId.indexOf('::');
+              if (sep <= 0) throw storageError('Invalid recycle target', 'RECYCLE_INVALID_TARGET', 400);
+              const col = fileId.slice(0, sep);
+              const id = fileId.slice(sep + 2);
+              const entry = await loadCollectionStore(token, schoolId, activeRootId, col);
+              const rec = entry.state.records[id];
+              if (!rec || rec._syncDeleted !== true) {
+                throw storageError('Deleted record not found in Recycle Bin', 'RECYCLE_NOT_FOUND', 404);
+              }
+              const newRev = `rev-${serverNow}-${Math.random().toString(36).slice(2, 8)}`;
+              delete rec._syncDeleted;
+              delete rec._syncDeletedOwner;
+              rec.deleted = false;
+              rec._syncRevision = newRev;
+              rec._syncRecycleRestoreId = String(b.operationId || '');
+              rec.updatedAt = serverNow;
+              entry.state.collectionRevision = newRev;
+              await saveCollectionStore(token, schoolId, activeRootId, entry);
+              return {
+                success: true,
+                schoolId,
+                restored: true,
+                syncProtocol: 2,
+                collection: col,
+                id,
+                recordRevision: newRev,
+              };
+            }
+            return { success: true, schoolId, entries: [] };
           }
           if (action === 'managed_view') {
             const viewMap = [

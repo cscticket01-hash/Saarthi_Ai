@@ -98,7 +98,7 @@ class WindowsUpdateService {
 
   static Future<WindowsUpdateInfo> check() async {
     final uri = Uri.parse(
-      'https://api.github.com/repos/$_owner/$_repo/releases?per_page=30',
+      'https://api.github.com/repos/$_owner/$_repo/releases?per_page=100',
     );
 
     final client = HttpClient()
@@ -183,7 +183,9 @@ class WindowsUpdateService {
       state.value = WindowsUpdateRuntimeState(
         phase: WindowsUpdatePhase.error,
         update: state.value.update,
-        message: e.toString().replaceFirst('Bad state: ', ''),
+        message: e is TimeoutException
+            ? 'Update check timed out. Internet check karke dubara try karein.'
+            : e.toString().replaceFirst('Bad state: ', ''),
       );
       rethrow;
     }
@@ -274,11 +276,23 @@ class WindowsUpdateService {
       );
 
       await launchInstaller(installer);
+      state.value = WindowsUpdateRuntimeState(
+        phase: WindowsUpdatePhase.upToDate,
+        update: update,
+        progress: 1,
+        message: 'Installer started. App close ho raha hai...',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      exit(0);
     } catch (e) {
       state.value = WindowsUpdateRuntimeState(
         phase: WindowsUpdatePhase.error,
         update: update,
-        message: 'Update error: $e',
+        message: e is TimeoutException
+            ? 'Update download timed out. Dubara try karein.'
+            : e is SocketException
+                ? 'Internet connection lost. Update dubara try karein.'
+                : e.toString().replaceFirst('Bad state: ', ''),
       );
       rethrow;
     }

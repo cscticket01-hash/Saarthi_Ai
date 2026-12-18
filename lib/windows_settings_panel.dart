@@ -464,7 +464,7 @@ class _WindowsSettingsPanelState extends State<WindowsSettingsPanel> {
   }
 
   Widget _localLockCard() {
-    if(widget.lockRowOnly) return ListTile(leading:const Icon(Icons.lock),title:const Text('App Lock'),subtitle:Text(WindowsLocalSecurity.configured?'ON • local app-open password':'OFF • password not set'),trailing:Wrap(children:[TextButton(onPressed:_changeLock,child:const Text('Set / Change Password')),if(WindowsLocalSecurity.configured)TextButton(onPressed:()async{if(!await _unlock())return;await WindowsLocalSecurity.clearAppLock();if(mounted)setState((){});},child:const Text('Disable'))]));
+    if(widget.lockRowOnly) return ListTile(leading:const Icon(Icons.lock),title:const Text('App Lock'),subtitle:Text(WindowsLocalSecurity.configured?'ON • local app-open password':'OFF • password not set'),trailing:Wrap(children:[TextButton(onPressed:_changeLock,child:const Text('Set / Change Password')),if(WindowsLocalSecurity.configured)TextButton(onPressed:()async{if(!await _unlock())return;await WindowsLocalSecurity.clearAppLock();await FirebaseAuth.instance.refreshLocalUser();if(mounted)setState((){});},child:const Text('Disable'))]));
     return _panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -895,6 +895,23 @@ class WindowsAppUpdateCard extends StatelessWidget {
                     ),
                   ],
                 ]),
+                const SizedBox(height: 10),
+              ],
+              if (update?.updateAvailable == true && update!.releaseNotes.trim().isNotEmpty) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: WindowsAppearance.background(Colors.white.withValues(alpha: 0.05)),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    update.releaseNotes.trim(),
+                    maxLines: 5,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white70), fontSize: 13),
+                  ),
+                ),
                 const SizedBox(height: 10),
               ],
               if (state.downloading || state.launching) ...[

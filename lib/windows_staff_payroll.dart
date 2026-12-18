@@ -143,6 +143,7 @@ class StaffPayroll {
     final snapshot=await FirebaseFirestore.instance.collection('attendance_records')
         .where('personId',isEqualTo:stable).get();
     _sameSchool(profile);
+    final today = DateTime.now().toIso8601String().substring(0, 10);
     return {
       for(final doc in snapshot.docs)
         if(doc.data()['_syncDeleted']!=true&&doc.data()['deleted']!=true&&
@@ -150,7 +151,8 @@ class StaffPayroll {
           (absent ? doc.data()['verifiedAbsent']==true :
             doc.data()['checkIn'] is num&&(doc.data()['checkIn'] as num).isFinite&&
             (doc.data()['checkIn'] as num)>0)&&
-          _validAttendanceDate(doc.data()['date'],month))
+          _validAttendanceDate(doc.data()['date'],month)&&
+          (!absent||doc.data()['date'].toString().compareTo(today)<0))
           doc.data()['date'].toString()
     };
   }
@@ -1200,9 +1202,12 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     }else if(((row['bonusPaise'] as num?)?.toInt()??0)>0){
       addRow(bonusRows,name:'Existing bonus',amount:StaffPayroll.format((row['bonusPaise'] as num).toInt()));
     }
-    for(final item in (row['additionalAllowanceItems'] as List? ?? []).whereType<Map>()){
-      addRow(allowanceRows,name:item['name']?.toString()??'Allowance',
+    final storedAllowances=(row['additionalAllowanceItems'] as List? ?? []).whereType<Map>().toList();
+    if(storedAllowances.isNotEmpty){
+      for(final item in storedAllowances)addRow(allowanceRows,name:item['name']?.toString()??'Allowance',
         amount:StaffPayroll.format((item['amountPaise'] as num?)?.toInt()??0));
+    }else if(((row['additionalAllowancePaise'] as num?)?.toInt()??0)>0){
+      addRow(allowanceRows,name:'Existing allowance',amount:StaffPayroll.format((row['additionalAllowancePaise'] as num).toInt()));
     }
     var mode='Bank transfer',date=DateTime.now(),amountManuallyEdited=false;
     final paymentId='payment:${SchoolPersonIdentity.newGeneration()}';
@@ -1471,8 +1476,8 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
         }
         final content = ['Name,Employee ID,Role,Month,Basic,Allowances,Bonus,Overtime,Deductions,Net,Paid,Balance,Status',
           for (final r in rows) [r['name'],r['employeeId']??r['teacherId']??r['staffId'],r['role'],r['month'],
-            StaffPayroll.format((r['basicPaise'] as num?)?.toInt() ?? 0),
-            StaffPayroll.format((r['allowancePaise'] as num?)?.toInt() ?? 0),
+            StaffPayroll.format(((r['approvedBasePaise'] ?? r['basicPaise']) as num?)?.toInt() ?? 0),
+            StaffPayroll.format((((r['allowancePaise'] as num?)?.toInt() ?? 0) + ((r['additionalAllowancePaise'] as num?)?.toInt() ?? 0))),
             StaffPayroll.format((r['bonusPaise'] as num?)?.toInt() ?? 0),
             StaffPayroll.format((r['overtimePaise'] as num?)?.toInt() ?? 0),
             StaffPayroll.format((r['deductionPaise'] as num?)?.toInt() ?? 0),
@@ -1804,15 +1809,25 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
               if(day!=null&&mounted)_changeMonth(day);
             }),
             IconButton(tooltip:'Next month',onPressed:()=>_changeMonth(DateTime(_month.year,_month.month+1)),icon:Icon(Icons.chevron_right)),
-            FilledButton.icon(onPressed:_staff.isEmpty||_monthClosed?null:_calculatePayroll,icon:Icon(Icons.calculate_outlined),label:Text('Calculate Payroll')),
-            OutlinedButton.icon(onPressed:_working||_staff.isEmpty||_monthClosed?null:_generateMonth,icon:Icon(Icons.playlist_add),label:Text('Generate Monthly Salary')),
-            OutlinedButton.icon(onPressed:_working?null:_toggleMonth,icon:Icon(_monthClosed?Icons.lock_open:Icons.lock),label:Text(_monthClosed?'Reopen Payroll Month':'Close Payroll Month')),
-            FilledButton.icon(style:FilledButton.styleFrom(backgroundColor: WindowsAppearance.primary, foregroundColor: WindowsAppearance.onPrimary),onPressed:_selected.isEmpty?null:_paySelected,icon:Icon(Icons.done_all),label:Text('Record Selected Payments')),
-            OutlinedButton.icon(onPressed:_working?null:_legacyReview,icon:Icon(Icons.fact_check_outlined),label:Text('Legacy Salary Review')),
-            if(WindowsPayrollRecoveryPilot.enabled)OutlinedButton.icon(onPressed:_working?null:_recoveryVerification,icon:Icon(Icons.fact_check),label:Text('TEST Recovery Verification')),
-            OutlinedButton.icon(onPressed:_working?null:_bulkVerification,icon:Icon(Icons.fact_check),label:Text('Bulk Verification')),
+            OutlinedButton.icon(onPressed:_working||_staff.isEmpty||_monthClosed?null:_generateMonth,icon:Icon(Icons.playlist_add),label:Text('Generate Salary')),
+            FilledButton.icon(style:FilledButton.styleFrom(backgroundColor: WindowsAppearance.primary, foregroundColor: WindowsAppearance.onPrimary),onPressed:_selected.isEmpty?null:_paySelected,icon:Icon(Icons.done_all),label:Text('Pay Selected')),
+            OutlinedButton.icon(onPressed:_working?null:_toggleMonth,icon:Icon(_monthClosed?Icons.lock_open:Icons.lock),label:Text(_monthClosed?'Reopen Month':'Close Month')),
             OutlinedButton.icon(key: const ValueKey('salary-history'), onPressed:()=>_history(),icon:Icon(Icons.history),label:Text('Payment History')),
             OutlinedButton.icon(onPressed:_working?null:()=>_output(csv:true),icon:Icon(Icons.download_outlined),label:Text('Export CSV')),
+            PopupMenuButton<String>(
+              tooltip: 'More tools',
+              onSelected: (v) {
+                if (v == 'legacy' && !_working) _legacyReview();
+                if (v == 'recovery' && !_working) _recoveryVerification();
+                if (v == 'bulk' && !_working) _bulkVerification();
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'legacy', enabled: !_working, child: const Text('Legacy Salary Review')),
+                if (WindowsPayrollRecoveryPilot.enabled)
+                  PopupMenuItem(value: 'recovery', enabled: !_working, child: const Text('TEST Recovery Verification')),
+                PopupMenuItem(value: 'bulk', enabled: !_working, child: const Text('Bulk Verification')),
+              ],
+            ),
 
           ]),SizedBox(height:18),
           Wrap(spacing:12,runSpacing:12,children:[
@@ -1852,13 +1867,12 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
             SizedBox(width:320,child:TextField(onChanged:(v)=>setState(()=>_search=v),decoration:const InputDecoration(hintText:'Search by name, ID or department...',prefixIcon:Icon(Icons.search)))),
           ]),SizedBox(height:16),
           if(people.isEmpty) Padding(padding:EdgeInsets.all(30),child:Text('No staff found. Add teachers in Teachers and non-teaching staff in Other Staff.')),
-          Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:Card(child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
+          Card(child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
             headingRowColor:WidgetStateProperty.all(WindowsAppearance.resolve(const Color(0xff172c42))),columnSpacing:14,dataRowMinHeight:64,dataRowMaxHeight:76,
             columns:[for(final label in ['Name / Employee ID','Role / Department','Attendance','Basic Pay','Allowances','Deductions','Net Salary','Status','Action'])DataColumn(label:Text(label))],
             rows:[for(final person in people)_tableRow(person,rows)],
-          )))),if(constraints.maxWidth>=1350)...[SizedBox(width:14),SizedBox(width:270,child:_monthSummary(net,paid,deductions,paidCount,rows.length))]]),
-          if(constraints.maxWidth<1350)_monthSummary(net,paid,deductions,paidCount,rows.length),
-          for(final row in rows.where((r)=>!_staff.any((s)=>s['id']==r['staffId'])))
+          ))),
+          for(final row in rows.where((r)=>!_staff.any((s)=>StaffPayroll._matchesEmployee(r,s))))
             Card(child:ListTile(title:Text('${row['name'] ?? row['teacherId'] ?? 'Previous staff'} • ₹${StaffPayroll.format(StaffPayroll.total(row))}'),subtitle:Text('${row['status'] ?? 'Previous record'} • Balance ₹${StaffPayroll.format(StaffPayroll.total(row)-StaffPayroll.paid(row))}'),trailing:Wrap(spacing:8,children:[
               if(row['netPaise'] is num && StaffPayroll.paid(row)<StaffPayroll.total(row)) TextButton(onPressed:()=>_payment(row),child:Text('Record payment')),
               if(StaffPayroll.paid(row)>0) TextButton(onPressed:()=>_correctPayment(row),child:Text('Modify payment')),
@@ -1883,20 +1897,29 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     SizedBox(height:10),Text('Pending Amount: ₹${StaffPayroll.format(net-paid)}',style:TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.orangeAccent))),
   ])));
   DataRow _tableRow(Map<String,dynamic> person,List<Map<String,dynamic>> rows) {
-    final row=rows.where((r)=>r['staffId']==person['id']).firstOrNull;
-    String amount(String key)=>row==null?'—':'₹${StaffPayroll.format((row[key] as num?)?.toInt()??0)}';
+    final row=rows.where((r)=>StaffPayroll._matchesEmployee(r,person)).firstOrNull;
+    String amountVal(int paise)=>row==null?'—':'₹${StaffPayroll.format(paise)}';
+    final basicPaise=row==null?0:((row['approvedBasePaise']??row['basicPaise']) as num?)?.toInt()??0;
+    final allowancesPaise=row==null?0:(((row['allowancePaise'] as num?)?.toInt()??0)+((row['additionalAllowancePaise'] as num?)?.toInt()??0)+((row['bonusPaise'] as num?)?.toInt()??0)+((row['overtimePaise'] as num?)?.toInt()??0));
+    final deductionPaise=row==null?0:(row['deductionPaise'] as num?)?.toInt()??0;
     final status=row?['status']?.toString()??'Not set';
     final color=status=='Paid'?Colors.green:Colors.orange;
+    final canPay=row!=null&&row['salaryLocked']!=true&&StaffPayroll.paid(row)<StaffPayroll.total(row);
     return DataRow(selected:_selected.contains(person['id']),onSelectChanged:(value)=>setState((){if(value==true)_selected.add(person['id'].toString());else _selected.remove(person['id']);}),cells:[
       DataCell(Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(person['name'].toString(),style:TextStyle(fontFamily: 'Segoe UI', fontWeight:FontWeight.bold)),Text((person['employeeId']??person['teacherId']??person['id']).toString(),style: TextStyle(fontFamily: 'Segoe UI', fontSize:11,color:WindowsAppearance.foreground(Colors.white54)))])),
       DataCell(Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(StaffPayroll.displayCategory(person)),Text(OtherStaffDirectory.suggestedDesignation(person),style: TextStyle(fontFamily: 'Segoe UI', fontSize:11,color:WindowsAppearance.foreground(Colors.white54)))])),
       DataCell(Tooltip(message:'Read-only verified attendance summary. Missing scans are not treated as absence.',child:Text(row?['attendanceSummary']?.toString()??'—'))),
-      DataCell(Text(amount('basicPaise'))),DataCell(Text(amount('allowancePaise'))),DataCell(Text(amount('deductionPaise'))),DataCell(Text(row==null?'—':'₹${StaffPayroll.format(StaffPayroll.total(row))}')),
+      DataCell(Text(amountVal(basicPaise))),DataCell(Text(amountVal(allowancesPaise))),DataCell(Text(amountVal(deductionPaise))),DataCell(Text(row==null?'—':'₹${StaffPayroll.format(StaffPayroll.total(row))}')),
       DataCell(Chip(label:Text(row?['salaryLocked']==true?'$status • Locked':status),backgroundColor:color.withValues(alpha:.2))),
       DataCell(Row(children:[
         if(row==null)TextButton(onPressed:_monthClosed?null:()=>_salary(person,null),child:Text('Set salary'))
-        else FilledButton.tonal(onPressed:_working?null:()=>_output(row:row),child:Text('View Payslip')),
+        else ...[
+          if(canPay)FilledButton.tonal(onPressed:_working?null:()=>_payment(row),child:Text('Pay')),
+          if(canPay)const SizedBox(width:6),
+          TextButton(onPressed:_working?null:()=>_output(row:row),child:Text('View Payslip')),
+        ],
         PopupMenuButton<String>(tooltip:'Salary actions',onSelected:(action){
+          if(action=='payslip'&&row!=null)_output(row:row);
           if(action=='edit')_salary(person,row);
           if(action=='structure')_editStructure(person);
           if(action=='advance')_advance(person);
@@ -1908,13 +1931,14 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           if(action=='reverse'&&row!=null)_correctPayment(row,reverse:true);
           if(action=='history'&&row!=null)_history(row);
         },itemBuilder:(_)=>[
-          PopupMenuItem(value:'edit',enabled:!_monthClosed,child:Text(row==null?'Set salary':'Edit salary')),
+          if(row!=null)const PopupMenuItem(value:'payslip',child:Text('View Payslip')),
+          PopupMenuItem(value:'edit',enabled:!_monthClosed&&row?['salaryLocked']!=true,child:Text(row==null?'Set salary':'Edit salary')),
           const PopupMenuItem(value:'structure',child:Text('Salary Structure • Admin Password')),
           const PopupMenuItem(value:'advance',child:Text('Advance / Loan Ledger • Admin Password')),
           if(WindowsPayrollRecoveryPilot.enabled&&row!=null)PopupMenuItem(value:'recovery',enabled:!_monthClosed&&row['salaryLocked']!=true,child:const Text('TEST Advance Recovery • Admin Password')),
           PopupMenuItem(value:'leave',enabled:!_monthClosed,child:const Text('Approve Staff Leave • Admin Password')),
           if(row!=null)PopupMenuItem(value:'lock',child:Text(row['salaryLocked']==true?'Reopen Salary • Admin Password':'Approve & Lock Salary')),
-          if(row!=null&&StaffPayroll.paid(row)<StaffPayroll.total(row))const PopupMenuItem(value:'pay',child:Text('Record payment')),
+          if(canPay)const PopupMenuItem(value:'pay',child:Text('Record payment')),
           if(row!=null&&StaffPayroll.paid(row)>0)const PopupMenuItem(value:'correct',child:Text('Modify Payment • Admin Password')),
           if(row!=null&&StaffPayroll.paid(row)>0)const PopupMenuItem(value:'reverse',child:Text('Reverse Payment • Admin Password')),
           if(row!=null)const PopupMenuItem(value:'history',child:Text('Payment history')),

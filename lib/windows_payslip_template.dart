@@ -33,7 +33,8 @@ Future<Uint8List> renderWindowsPayslip(Map<String,dynamic> row,{String schoolNam
       if((row['id']?.toString()??'').isNotEmpty)pw.Text('Payslip record: ${row['id']}',style:const pw.TextStyle(fontSize:8)),
       table([['Employee','Salary period'],['${row['name']??''}','${row['month']??''}'],['Role: ${row['role']??''}','Employee: ${row['employeeId']??row['teacherId']??row['staffId']??''}']]),
       pw.SizedBox(height:20),table([['Earnings / deductions','Amount'],
-        ['Basic pay',money(amount('basicPaise'))],['Allowances',money(amount('allowancePaise'))],['Bonus',money(amount('bonusPaise'))],
+        ['Basic pay',money(row['approvedBasePaise'] is num ? (row['approvedBasePaise'] as num).toInt() : amount('basicPaise'))],
+        ['Allowances',money(amount('allowancePaise')+amount('additionalAllowancePaise'))],['Bonus',money(amount('bonusPaise'))],
         ['Overtime',money(amount('overtimePaise'))],['Deductions',money(amount('deductionPaise'))],['NET SALARY',money(net)]]),
       pw.SizedBox(height:16),table([['Payment summary','Amount'],['Paid',money(paid)],['Balance',money(net-paid)],['Status','${row['status']??'Pending'}']]),
       if ((row['payments'] as List? ?? []).isNotEmpty) ...[

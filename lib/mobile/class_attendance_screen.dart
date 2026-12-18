@@ -62,21 +62,25 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
   final Map<String,String> _marks={};
   String? _error;
   bool _loading=true,_saving=false,_rosterVerified=false,_allowPop=false,_leaving=false;
+  final _searchController = TextEditingController();
   String _search='',_notice='';
   Future<void> _draftWrite=Future<void>.value();
   late final SchoolLink? _origin;
   bool get _current=>mounted&&identical(_origin,widget.session.link)&&
     widget.session.classAttendanceAssignments.any((a)=>a['classId']==widget.classId);
   @override void initState(){super.initState();_origin=widget.session.link;_load();}
+  @override void dispose(){_searchController.dispose();super.dispose();}
   Future<void> _load() async {
     // Finish queued local draft writes before reading the durable snapshot.
     await _draftWrite.catchError((_) {});
+    if(!mounted)return;
     setState((){_loading=true;_error=null;_notice='';_rosterVerified=false;});
     try{
       final roster=await widget.session.classAttendanceRoster(widget.classId);
       if(!_current)return;
       if(roster['submissionState']!=null&&roster['submissionState']!='staging'){
         try{await widget.session.clearClassAttendanceDraft(roster);}catch(_){}
+        if(!_current)return;
         setState(() {
           _roster=null; _students=[]; _marks.clear();
           _error='This class already has an accepted submission. Check with the school administrator.';
@@ -149,7 +153,7 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
       if(!_current)throw StateError('Class permission changed.');
       final at=DateTime.now().millisecondsSinceEpoch;
       await widget.session.saveClassAttendance(_roster!,[
-        for(final p in _students)[p['documentId'] as String,p['personId'] as String,_marks[p['documentId']]!],
+        for(final p in _students)[p['documentId']?.toString() ?? '',p['personId']?.toString() ?? '',_marks[p['documentId']?.toString() ?? '']!],
       ],{'latitude':position.latitude,'longitude':position.longitude,'accuracy':position.accuracy},at);
       try{await widget.session.clearClassAttendanceDraft(_roster!);}catch(_){}
       if(mounted){
@@ -182,12 +186,13 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
         ])),
         Row(mainAxisAlignment:MainAxisAlignment.center,children:[
           TextButton(onPressed:!valid||_saving?null:(){setState((){
-            for(final p in _students){_marks[p['documentId'] as String]='present';}
+            for(final p in _students){final docId=p['documentId']?.toString()??'';if(docId.isNotEmpty)_marks[docId]='present';}
           });_persistDraftSafely();},child:const Text('Mark entire class present')),
           TextButton(onPressed:!valid||_saving?null:(){setState(_marks.clear);_persistDraftSafely();},child:const Text('Clear')),
         ]),
         Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
           child:TextField(
+            controller:_searchController,
             decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search name / roll / ID'),
             onChanged:(value)=>setState(()=>_search=value),
           )),
