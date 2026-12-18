@@ -495,7 +495,7 @@ Future<Uint8List> _renderWindowsReferenceDocument({
           86,
           236,
           251,
-          106,
+          102,
           table(
             [
               ['Name:', name],
@@ -537,12 +537,12 @@ Future<Uint8List> _renderWindowsReferenceDocument({
             font: 10,
           ),
         ),
-        at(86, 346, 460, 22, label('Fee Details', size: 12, heavy: true)),
+        at(86, 340, 460, 22, label('Fee Details', size: 12, heavy: true)),
         at(
           86,
-          366,
+          360,
           460,
-          162,
+          168,
           table(
             rows,
             widths: [.4, 3, 1.2, 1.2],
