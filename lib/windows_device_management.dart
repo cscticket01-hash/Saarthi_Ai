@@ -11,7 +11,11 @@ import 'windows_connect/windows_network_connection.dart';
 
 String deviceActivityLabel(Object? value) => value == 'recently_seen'
     ? 'Recently active (online status not confirmed)'
-    : value == 'revoked' ? 'Revoked' : 'Activity unknown';
+    : value == 'blocked'
+        ? 'Blocked'
+        : value == 'revoked'
+            ? 'Revoked'
+            : 'Activity unknown';
 String deviceTimeLabel(Object? value) => value is num && value > 0
     ? DateTime.fromMillisecondsSinceEpoch(value.toInt()).toLocal().toString()
     : 'Unknown';
@@ -45,7 +49,7 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
   bool busy = false, verified = false, revoking=false;
   int readGeneration=0;
   Timer? refreshTimer, activityTimer;
-  String? cacheScope, pendingRevoke;
+  String? cacheScope, pendingRevoke, pendingActionKind;
   int? lastVerifiedAt;
   int deviceLimit = 5;
   bool hasSnapshot=false, canRevoke=false;
@@ -102,10 +106,12 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
       if(!mounted || session!=ManagedSchoolSession.changed.value) return;
       final cachedVerified = scope == null ? null : await WindowsDeviceDirectoryCache.lastVerified(scope);
       final pending = scope == null ? null : await WindowsDeviceDirectoryCache.pendingRevoke(scope);
+      final pendingKind = scope == null || pending == null ? null : await WindowsDeviceDirectoryCache.pendingActionType(scope);
       if (!mounted || session != ManagedSchoolSession.changed.value) return;
       if(cached.isNotEmpty) setState(() {
         lastVerifiedAt = cachedVerified;
         pendingRevoke = pending;
+        pendingActionKind = pendingKind;
         devices=deviceDirectoryCurrentFirst(cached); hasSnapshot=true;
         current=cached.singleWhere((r)=>r['current']==true && r['status']=='active')['deviceIdentity'] as String;
       });
@@ -123,7 +129,7 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
   void sessionChanged() {
     if (!mounted) return;
     readGeneration++;
-    setState(() { busy=false; revoking=false; devices = []; current = null; localConnectionType = null; verified = false; hasSnapshot=false; cacheScope=null; pendingRevoke=null; lastVerifiedAt=null; });
+    setState(() { busy=false; revoking=false; devices = []; current = null; localConnectionType = null; verified = false; hasSnapshot=false; cacheScope=null; pendingRevoke=null; pendingActionKind=null; lastVerifiedAt=null; });
     // A response from the previous session must never populate this page.
     Navigator.of(context).maybePop();
   }
@@ -182,27 +188,45 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
       }
     } finally { if (mounted && generation==readGeneration) setState(() => busy = false); }
   }
-  Future<void> revoke(Map<String,dynamic> row) async {
+  Future<void> revoke(Map<String,dynamic> row, {String mode = 'revoke'}) async {
     final identity = row['deviceIdentity'];
     final session = ManagedSchoolSession.changed.value;
-    if (revoking || row['status'] != 'active' || identity == current || identity is! String || !identityPattern.hasMatch(identity)) return;
+    if (revoking || identity == current || identity is! String || !identityPattern.hasMatch(identity)) return;
+    if (mode == 'revoke' && row['status'] != 'active') return;
+    if (mode == 'block' && !['active', 'revoked'].contains(row['status'])) return;
+    if (mode == 'unblock' && row['status'] != 'blocked') return;
     final queueOnly = !verified;
     if (queueOnly ? cacheScope == null || pendingRevoke != null : !canRevoke) return;
-    final approved = await showDialog<bool>(context: context, builder: (context) { WindowsAppearance.watch(context); return  AlertDialog(
-      title: Text(queueOnly ? 'Queue device removal?' : 'Revoke this PC?'),
-      content: Text(queueOnly
-        ? 'Queue removal for ${row['name'] ?? 'PC'}. Confirm with Admin Password when this PC reconnects.'
-        : '${row['name'] ?? 'PC'} will lose online school access. An offline PC receives this change when it reconnects; its existing offline authorization policy still applies. Local records will remain preserved.'),
+    final actionTitle = mode == 'block'
+        ? (queueOnly ? 'Queue device block?' : 'Block this PC?')
+        : mode == 'unblock'
+            ? (queueOnly ? 'Queue device unblock?' : 'Unblock this PC?')
+            : (queueOnly ? 'Queue device removal?' : 'Revoke this PC?');
+    final actionBody = mode == 'block'
+        ? (queueOnly
+            ? 'Queue permanent block for ${row['name'] ?? 'PC'}. Confirm with Admin Password when this PC reconnects.'
+            : '${row['name'] ?? 'PC'} will be blocked from online access and cannot sign back in until unblocked. Local records remain preserved.')
+        : mode == 'unblock'
+            ? (queueOnly
+                ? 'Queue unblock for ${row['name'] ?? 'PC'}. Confirm with Admin Password when this PC reconnects.'
+                : '${row['name'] ?? 'PC'} will be allowed to sign in again with fresh school credentials.')
+            : (queueOnly
+                ? 'Queue removal for ${row['name'] ?? 'PC'}. Confirm with Admin Password when this PC reconnects.'
+                : '${row['name'] ?? 'PC'} will lose online school access. An offline PC receives this change when it reconnects; its existing offline authorization policy still applies. Local records will remain preserved.');
+    final confirmLabel = mode == 'block' ? 'Block' : mode == 'unblock' ? 'Unblock' : 'Revoke';
+    final approved = await showDialog<bool>(context: context, builder: (context) { WindowsAppearance.watch(context); return AlertDialog(
+      title: Text(actionTitle),
+      content: Text(actionBody),
       actions: [TextButton(onPressed: () => Navigator.pop(context,false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(context,true), child: const Text('Revoke'))],
+        FilledButton(onPressed: () => Navigator.pop(context,true), child: Text(confirmLabel))],
     ); });
     if (approved != true || !mounted || session != ManagedSchoolSession.changed.value || revoking || identity==current) return;
     if (queueOnly) {
       final scope = cacheScope;
       if (scope == null || pendingRevoke != null) return;
       try {
-        await WindowsDeviceDirectoryCache.setPendingRevoke(scope, identity);
-        if (mounted && session == ManagedSchoolSession.changed.value) setState(() => pendingRevoke = identity);
+        await WindowsDeviceDirectoryCache.setPendingRevoke(scope, identity, action: mode);
+        if (mounted && session == ManagedSchoolSession.changed.value) setState(() { pendingRevoke = identity; pendingActionKind = mode; });
       } catch (failure) {
         if (mounted && session == ManagedSchoolSession.changed.value) setState(() => error = failure.toString());
       }
@@ -216,10 +240,12 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
     readGeneration++; // A prior list response cannot undo this mutation.
     setState(() { busy = true; revoking=true; error = null; });
     try {
-      final result = await request('managed/device/revoke', {'targetDeviceIdentity':identity,'adminApprovalToken':token});
+      final endpoint = mode == 'block' ? 'managed/device/block' : mode == 'unblock' ? 'managed/device/unblock' : 'managed/device/revoke';
+      final expectedStatus = mode == 'block' ? 'blocked' : 'revoked';
+      final result = await request(endpoint, {'targetDeviceIdentity':identity,'adminApprovalToken':token});
       if (result['success'] != true || result['device'] is! Map ||
-          result['device']['deviceIdentity'] != identity || result['device']['status'] != 'revoked') {
-        throw StateError('Revocation not verified. Refresh before retrying.');
+          result['device']['deviceIdentity'] != identity || result['device']['status'] != expectedStatus) {
+        throw StateError('Device update not verified. Refresh before retrying.');
       }
       if (!mounted || session != ManagedSchoolSession.changed.value) return;
       if (pendingRevoke == identity && cacheScope != null) {
@@ -227,7 +253,7 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
       }
       if (!mounted || session != ManagedSchoolSession.changed.value) return;
       setState(() { busy = false; revoking=false; verified = false;
-        if (pendingRevoke == identity) pendingRevoke = null;
+        if (pendingRevoke == identity) { pendingRevoke = null; pendingActionKind = null; }
       });
       await load(silent:true);
     } catch(e) {
@@ -265,8 +291,8 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
                   if(row['deviceIdentity']==current) Container(margin:const EdgeInsets.only(left:8),padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),decoration:BoxDecoration(color:WindowsAppearance.background(const Color(0xff233d64)),borderRadius:BorderRadius.circular(6)),child:Text('This PC',style:TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Color(0xffa6caff)),fontSize:11))),
                 ]);
                 Widget activity(Map<String,dynamic> row) => Row(children:[
-                  Icon(Icons.circle,key:ValueKey('activity-${row['deviceIdentity']}'),size:8,color:recentlyActive(row)?WindowsAppearance.foreground(const Color(0xff6ed6aa)):muted),
-                  const SizedBox(width:8),Expanded(child:Text(recentlyActive(row)?'Recently active':row['status']=='revoked'?'Revoked':'Activity unknown',style:TextStyle(fontFamily: 'Segoe UI', color:recentlyActive(row)?WindowsAppearance.foreground(const Color(0xff6ed6aa)):muted))),
+                  Icon(Icons.circle,key:ValueKey('activity-${row['deviceIdentity']}'),size:8,color:recentlyActive(row)?WindowsAppearance.foreground(const Color(0xff6ed6aa)):row['status']=='blocked'?WindowsAppearance.foreground(const Color(0xffffb4ab)):muted),
+                  const SizedBox(width:8),Expanded(child:Text(recentlyActive(row)?'Recently active':row['status']=='blocked'?'Blocked':row['status']=='revoked'?'Revoked':'Activity unknown',style:TextStyle(fontFamily: 'Segoe UI', color:recentlyActive(row)?WindowsAppearance.foreground(const Color(0xff6ed6aa)):row['status']=='blocked'?WindowsAppearance.foreground(const Color(0xffffb4ab)):muted))),
                 ]);
                 Widget connectivity(Map<String,dynamic> row) {
                   // A Wi-Fi/LAN adapter label is not a live connection.
@@ -309,17 +335,61 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
                     ]),
                   );
                 }
-                Widget action(Map<String,dynamic> row) => row['status']=='active' && row['deviceIdentity']!=current
-                  ? Tooltip(message:verified&&!canRevoke?'Removal unavailable until verified device-access setup is completed.':'Remove this authorized PC (target may be offline).',
-                      child:TextButton(onPressed:revoking || (verified ? !canRevoke : cacheScope == null || pendingRevoke != null) ? null:()=>revoke(row),child:Text(pendingRevoke == row['deviceIdentity'] ? (verified ? 'Confirm removal' : 'Removal queued') : verified ? 'Remove' : 'Queue removal')))
-                  :  Text('—',style:TextStyle(fontFamily: 'Segoe UI', color:muted));
+                Widget action(Map<String,dynamic> row) {
+                  if (row['deviceIdentity'] == current) {
+                    return Text('—', style: TextStyle(fontFamily: 'Segoe UI', color: muted));
+                  }
+                  final disabled = revoking || (verified ? !canRevoke : cacheScope == null || pendingRevoke != null);
+                  final isPending = pendingRevoke == row['deviceIdentity'];
+                  final pKind = isPending ? (pendingActionKind ?? 'revoke') : null;
+                  if (row['status'] == 'blocked') {
+                    return Tooltip(
+                      message: verified && !canRevoke ? 'Unblock unavailable until verified device-access setup is completed.' : 'Unblock this PC so it can sign in again.',
+                      child: TextButton(
+                        onPressed: disabled ? null : () => revoke(row, mode: 'unblock'),
+                        child: Text(isPending && pKind == 'unblock' ? (verified ? 'Confirm unblock' : 'Unblock queued') : verified ? 'Unblock' : 'Queue unblock'),
+                      ),
+                    );
+                  }
+                  if (row['status'] == 'revoked') {
+                    return Tooltip(
+                      message: verified && !canRevoke ? 'Block unavailable until verified device-access setup is completed.' : 'Block this PC permanently until unblocked.',
+                      child: TextButton(
+                        onPressed: disabled ? null : () => revoke(row, mode: 'block'),
+                        child: Text(isPending && pKind == 'block' ? (verified ? 'Confirm block' : 'Block queued') : verified ? 'Block' : 'Queue block'),
+                      ),
+                    );
+                  }
+                  if (row['status'] == 'active') {
+                    return Wrap(
+                      spacing: 4,
+                      children: [
+                        Tooltip(
+                          message: verified && !canRevoke ? 'Removal unavailable until verified device-access setup is completed.' : 'Remove this authorized PC (target may be offline).',
+                          child: TextButton(
+                            onPressed: disabled ? null : () => revoke(row, mode: 'revoke'),
+                            child: Text(isPending && pKind == 'revoke' ? (verified ? 'Confirm removal' : 'Removal queued') : verified ? 'Remove' : 'Queue removal'),
+                          ),
+                        ),
+                        Tooltip(
+                          message: verified && !canRevoke ? 'Block unavailable until verified device-access setup is completed.' : 'Block this PC so it cannot sign back in.',
+                          child: TextButton(
+                            onPressed: disabled ? null : () => revoke(row, mode: 'block'),
+                            child: Text(isPending && pKind == 'block' ? (verified ? 'Confirm block' : 'Block queued') : 'Block'),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  return Text('—', style: TextStyle(fontFamily: 'Segoe UI', color: muted));
+                }
                 return Column(children:[
                   if(!compact)  Padding(padding:EdgeInsets.symmetric(horizontal:20,vertical:12),child:Row(children:[
-                    Expanded(flex:4,child:Text('Device name',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:3,child:Text('Activity',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:Text('Last seen',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:Text('Connectivity',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),SizedBox(width:80,child:Text('Action',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),
+                    Expanded(flex:4,child:Text('Device name',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:3,child:Text('Activity',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:Text('Last seen',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:Text('Connectivity',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),SizedBox(width:150,child:Text('Action',style:TextStyle(fontFamily: 'Segoe UI', color:muted))),
                   ])),
                   for(final row in devices) Container(key:ValueKey('device-${row['deviceIdentity']}'),padding:const EdgeInsets.symmetric(horizontal:20,vertical:14),decoration: BoxDecoration(border:Border(top:BorderSide(color:WindowsAppearance.outline(Color(0xff26364f))))),child:compact
                     ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[name(row),const SizedBox(height:12),activity(row),const SizedBox(height:6),Text('Last seen: ${lastSeen(row)}',style: TextStyle(fontFamily: 'Segoe UI', color:muted)),const SizedBox(height:8),Row(children:[Text('Connectivity: ',style:TextStyle(fontFamily:'Segoe UI',color:muted)),Expanded(child:connectivity(row))]),Align(alignment:Alignment.centerRight,child:action(row))])
-                    : Row(children:[Expanded(flex:4,child:Padding(padding:const EdgeInsets.only(right:16),child:name(row))),Expanded(flex:3,child:activity(row)),Expanded(flex:2,child:Text(lastSeen(row),style: TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:connectivity(row)),SizedBox(width:80,child:action(row))])),
+                    : Row(children:[Expanded(flex:4,child:Padding(padding:const EdgeInsets.only(right:16),child:name(row))),Expanded(flex:3,child:activity(row)),Expanded(flex:2,child:Text(lastSeen(row),style: TextStyle(fontFamily: 'Segoe UI', color:muted))),Expanded(flex:2,child:connectivity(row)),SizedBox(width:150,child:action(row))])),
                   if(devices.isEmpty) Padding(padding:const EdgeInsets.all(24),child:Text(busy ? 'Loading devices…' : 'No verified device list available.',style: TextStyle(fontFamily: 'Segoe UI', color:muted))),
                 ]);
               }),

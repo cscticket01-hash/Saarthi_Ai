@@ -20,7 +20,7 @@ class WindowsDeviceDirectoryCache {
       if(item is! Map) throw const FormatException('Invalid device response.');
       final row=Map<String,dynamic>.from(item),id=row['deviceIdentity'],seen=row['lastSeenAt'];
       if(id is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(id) || !ids.add(id) ||
-          !['active','revoked'].contains(row['status']) || seen is! int || seen<=0 ||
+          !['active','revoked','blocked'].contains(row['status']) || seen is! int || seen<=0 ||
           seen>8640000000000000 || row['name'] is! String || (row['name'] as String).length>100) {
         throw const FormatException('Invalid device response.');
       }
@@ -57,12 +57,22 @@ class WindowsDeviceDirectoryCache {
   }
   static Future<String?> pendingRevoke(String scope) async =>
       (await SharedPreferences.getInstance()).getString('${_key(scope)}_revoke');
-  static Future<void> setPendingRevoke(String scope, String? identity) async {
+  static Future<void> setPendingRevoke(String scope, String? identity, {String action = 'revoke'}) async {
     final prefs = await SharedPreferences.getInstance();
     final key = '${_key(scope)}_revoke';
-    final saved = identity == null ? await prefs.remove(key) : await prefs.setString(key, identity);
-    if (!saved) throw StateError('Could not save the pending revoke request.');
+    final actionKey = '${_key(scope)}_revoke_action';
+    if (identity == null) {
+      final saved = await prefs.remove(key);
+      await prefs.remove(actionKey);
+      if (!saved) throw StateError('Could not save the pending revoke request.');
+    } else {
+      final saved = await prefs.setString(key, identity);
+      await prefs.setString(actionKey, action);
+      if (!saved) throw StateError('Could not save the pending revoke request.');
+    }
   }
+  static Future<String> pendingActionType(String scope) async =>
+      (await SharedPreferences.getInstance()).getString('${_key(scope)}_revoke_action') ?? 'revoke';
 
   static Future<void> write(String scope,List<Map<String,dynamic>> rows, {int? verifiedAt}) async {
     final safe=validate(rows);

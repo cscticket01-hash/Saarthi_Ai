@@ -23,8 +23,8 @@ function createManagedDeviceRegistry({store,schoolId,now=Date.now,requireFreshAu
  function secret(value){if(typeof value!=='string'||! /^[A-Za-z0-9_-]{43}$/.test(value))deny(400,'INVALID_DEVICE_CREDENTIAL');return digest(schoolId+'\n'+value);}
  function prune(state,t){if(state.schoolId!==schoolId||state.schemaVersion!==1||!state.devices||Array.isArray(state.devices))deny(403,'FOREIGN_DEVICE_REGISTRY');
   const devices={};for(const [id,row] of Object.entries(state.devices)){
-   if(row.schoolId!==schoolId||row.deviceIdentity!==id||!['active','revoked'].includes(row.status))deny(403,'FOREIGN_DEVICE_REGISTRY');
-   if(row.status==='active'||row.revokedAt>t-DAY)devices[id]={...row};
+   if(row.schoolId!==schoolId||row.deviceIdentity!==id||!['active','revoked','blocked'].includes(row.status))deny(403,'FOREIGN_DEVICE_REGISTRY');
+   if(row.status==='active'||row.status==='blocked'||row.revokedAt>t-DAY)devices[id]={...row};
   }const next={...state,devices};
   // Lossless adoption of the earlier foundation's explicit retired hashes.
   for(const [credential,id] of Object.entries(state.revokedCredentials||{})){
@@ -37,9 +37,9 @@ function createManagedDeviceRegistry({store,schoolId,now=Date.now,requireFreshAu
  // Optional display hint; not an access-control input.
  function connectionMetadata(value,t){return value==='WiFi'||value==='LAN' ? {connectionType:value,connectionSeenAt:t}:{};}
  function safe(row,t){return {deviceIdentity:row.deviceIdentity,name:row.name,os:row.os,type:row.type,status:row.status,
-  generationHash:digest(row.credentialHash+'\n'+row.authorizedAt),authorizedAt:row.authorizedAt,lastSeenAt:row.lastSeenAt,connectionType:row.connectionType||'Unknown',connectionSeenAt:row.connectionSeenAt||null,...(row.status==='revoked'?{revokedAt:row.revokedAt}:{}),
+  generationHash:digest(row.credentialHash+'\n'+row.authorizedAt),authorizedAt:row.authorizedAt,lastSeenAt:row.lastSeenAt,connectionType:row.connectionType||'Unknown',connectionSeenAt:row.connectionSeenAt||null,...(row.status==='revoked'?{revokedAt:row.revokedAt}:{}),...(row.status==='blocked'?{blockedAt:row.blockedAt}:{}),
   // Absence of a recent heartbeat is not proof that the PC is offline.
-  activity:row.status==='active'?(t>=row.lastSeenAt&&t-row.lastSeenAt<=120000?'recently_seen':'unknown'):'revoked'};}
+  activity:row.status==='active'?(t>=row.lastSeenAt&&t-row.lastSeenAt<=120000?'recently_seen':'unknown'):row.status};}
  async function transact(work){const t=now();if(!Number.isSafeInteger(t)||t<0)throw new Error('Invalid server clock');
   return store.transaction(schoolId,async existing=>work(prune(existing||{schemaVersion:1,schoolId,devices:{}},t),t));}
  function audit(auth,id,event,t){return {eventId:randomUUID(),schoolId,deviceIdentity:id,actorHash:digest(auth.uid),event,at:t};}
@@ -48,6 +48,7 @@ function createManagedDeviceRegistry({store,schoolId,now=Date.now,requireFreshAu
    const name=String(input.name||'Windows PC').trim(),os=String(input.os||'Windows').trim();
    if(!name||name.length>100||os.length>80||/[\x00-\x1f]/.test(name+os))deny(400,'INVALID_DEVICE_METADATA');
    return transact((state,t)=>{const old=state.devices[id];
+    if(old?.status==='blocked')deny(403,'DEVICE_BLOCKED');
     if(old?.status==='active'){if(!equal(old.credentialHash,credential))deny(409,'DEVICE_CREDENTIAL_CONFLICT');
      if(existingSessionEnrollment){if(t-old.lastSeenAt>=60000)old.lastSeenAt=t;
       if(input.name!==undefined)old.name=name;if(input.os!==undefined)old.os=os;}
@@ -78,6 +79,24 @@ function createManagedDeviceRegistry({store,schoolId,now=Date.now,requireFreshAu
    return transact((state,t)=>{valid(state,current,proof);const row=state.devices[target];
     if(!row)deny(404,'DEVICE_NOT_FOUND');if(row.status==='revoked')return {state,result:{...safe(row,t),duplicate:true}};
     state.revokedCredentialFilter=filterAdd(state.revokedCredentialFilter,row.credentialHash);state.revokedDeviceFilter=filterAdd(state.revokedDeviceFilter,target);row.status='revoked';row.revokedAt=t;return {state,audit:audit(auth,target,'revoked',t),result:{...safe(row,t),duplicate:false}};
+   });},
+  async block(auth,{currentDeviceId,currentCredential,targetDeviceId,targetDeviceIdentity}){actor(auth);
+   if((targetDeviceId!==undefined)===(targetDeviceIdentity!==undefined))deny(400,'INVALID_DEVICE_TARGET');
+   if(targetDeviceIdentity!==undefined&&!/^[a-f0-9]{64}$/.test(targetDeviceIdentity))deny(400,'INVALID_DEVICE_TARGET');
+   const current=device(currentDeviceId),target=targetDeviceIdentity||device(targetDeviceId),proof=secret(currentCredential);
+   if(current===target)deny(409,'CURRENT_DEVICE_PROTECTED');
+   return transact((state,t)=>{valid(state,current,proof);const row=state.devices[target];
+    if(!row)deny(404,'DEVICE_NOT_FOUND');if(row.status==='blocked')return {state,result:{...safe(row,t),duplicate:true}};
+    state.revokedCredentialFilter=filterAdd(state.revokedCredentialFilter,row.credentialHash);state.revokedDeviceFilter=filterAdd(state.revokedDeviceFilter,target);row.status='blocked';row.blockedAt=t;return {state,audit:audit(auth,target,'blocked',t),result:{...safe(row,t),duplicate:false}};
+   });},
+  async unblock(auth,{currentDeviceId,currentCredential,targetDeviceId,targetDeviceIdentity}){actor(auth);
+   if((targetDeviceId!==undefined)===(targetDeviceIdentity!==undefined))deny(400,'INVALID_DEVICE_TARGET');
+   if(targetDeviceIdentity!==undefined&&!/^[a-f0-9]{64}$/.test(targetDeviceIdentity))deny(400,'INVALID_DEVICE_TARGET');
+   const current=device(currentDeviceId),target=targetDeviceIdentity||device(targetDeviceId),proof=secret(currentCredential);
+   if(current===target)deny(409,'CURRENT_DEVICE_PROTECTED');
+   return transact((state,t)=>{valid(state,current,proof);const row=state.devices[target];
+    if(!row)deny(404,'DEVICE_NOT_FOUND');if(row.status!=='blocked')return {state,result:{...safe(row,t),duplicate:true}};
+    row.status='revoked';row.revokedAt=t;return {state,audit:audit(auth,target,'unblocked',t),result:{...safe(row,t),duplicate:false}};
    });},
   async list(auth){actor(auth);return transact((state,t)=>({state,result:Object.values(state.devices).map(row=>safe(row,t))}));}
  };

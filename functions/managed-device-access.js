@@ -56,7 +56,7 @@ function createManagedDeviceAccess({store,enforced=false,managementEnabled=false
   if(entitlement?.allowed!==true||Number(entitlement.expiresAt)<=now())reject(403,'DEVICE_ENTITLEMENT_EXPIRED');
   const enrollmentOnly=!enforced&&!managementEnabled;
   if(enrollmentOnly&&action==='managed/device/register'&&body.deviceManagementProtocol!==2)reject(503,'DEVICE_ROLLOUT_DISABLED');
-  if(enrollmentOnly&&action==='managed/device/revoke')reject(503,'DEVICE_ENFORCEMENT_REQUIRED');
+  if(enrollmentOnly&&['managed/device/revoke','managed/device/block','managed/device/unblock'].includes(action))reject(503,'DEVICE_ENFORCEMENT_REQUIRED');
   const mode=enforced?'enforced':enrollmentOnly?'enrollment':'managed';
   const access=device=>enforced?{deviceEnforced:true,...lease(auth,device,entitlement)}:{deviceManaged:true,deviceEnforced:false,...(enrollmentOnly?{deviceEnrollmentOnly:true}:{}),device};
   const proof={deviceId:header(req,'x-vidya-device-id'),credential:header(req,'x-vidya-device-credential')};
@@ -76,6 +76,16 @@ function createManagedDeviceAccess({store,enforced=false,managementEnabled=false
   if(action==='managed/device/revoke'){
    if(authorizeRevoke)await authorizeRevoke(auth,body);
    const target=await registry.revoke(auth,{currentDeviceId:proof.deviceId,currentCredential:proof.credential,targetDeviceIdentity:body.targetDeviceIdentity});
+   return {handled:true,mode,result:{success:true,schoolId:auth.schoolId,device:target}};
+  }
+  if(action==='managed/device/block'){
+   if(authorizeRevoke)await authorizeRevoke(auth,body);
+   const target=await registry.block(auth,{currentDeviceId:proof.deviceId,currentCredential:proof.credential,targetDeviceIdentity:body.targetDeviceIdentity});
+   return {handled:true,mode,result:{success:true,schoolId:auth.schoolId,device:target}};
+  }
+  if(action==='managed/device/unblock'){
+   if(authorizeRevoke)await authorizeRevoke(auth,body);
+   const target=await registry.unblock(auth,{currentDeviceId:proof.deviceId,currentCredential:proof.credential,targetDeviceIdentity:body.targetDeviceIdentity});
    return {handled:true,mode,result:{success:true,schoolId:auth.schoolId,device:target}};
   }
   if(isDeviceAction)reject(400,'UNKNOWN_DEVICE_ACTION');
