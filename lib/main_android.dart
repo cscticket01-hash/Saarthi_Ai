@@ -226,7 +226,9 @@ class _QrScannerState extends State<_QrScanner> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => LiquidGlassBackdrop(
+    saarthiMobile: true,
+    child: Scaffold(
     appBar: AppBar(title: const Text('Scan school ID card')),
     body: Column(
       children: [
@@ -327,6 +329,7 @@ class _QrScannerState extends State<_QrScanner> {
           ),
       ],
     ),
+  ),
   );
 }
 
@@ -667,7 +670,9 @@ class _SchoolLoginState extends State<_SchoolLogin> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => LiquidGlassBackdrop(
+    saarthiMobile: true,
+    child: Scaffold(
     body: SafeArea(
       child: Column(
         children: [
@@ -879,6 +884,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
         ],
       ),
     ),
+  ),
   );
 }
 
@@ -1093,13 +1099,14 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   }
 
   Future<void> _logout() async {
-    await _s.logout();
-    if (mounted)
+    if (mounted) {
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (_) => const _SchoolLogin()),
         (_) => false,
       );
+    }
+    await _s.logout();
     // External messaging shutdown must not block navigation.
     unawaited(SchoolMessaging.stop().timeout(const Duration(seconds: 4))
       .catchError((Object _) {}));
@@ -1427,10 +1434,10 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                   ),
                   Text(
                     _teacher
-                        ? 'Teacher ID: ${_s.person['teacherId']}'
+                        ? 'Teacher ID: ${_s.person['teacherId'] ?? _s.person['personId'] ?? _s.person['id'] ?? '—'}'
                         : _staff
-                            ? 'Employee ID: ${_s.person['employeeId']}'
-                            : 'Roll: ${_s.person['rollNo']}',
+                            ? 'Employee ID: ${_s.person['employeeId'] ?? _s.person['staffId'] ?? _s.person['personId'] ?? _s.person['id'] ?? '—'}'
+                            : 'Roll: ${_s.person['rollNo'] ?? '—'}',
                     style: const TextStyle(color: Colors.white54),
                   ),
                 ],
@@ -2296,7 +2303,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
             Text(notice['title']?.toString() ?? 'School notice',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
-            Text(notice['description']?.toString() ?? notice['message']?.toString() ?? ''),
+            Text(notice['description']?.toString() ?? notice['message']?.toString() ?? notice['body']?.toString() ?? ''),
             const SizedBox(height: 8),
             Text(noticeDateLabel(notice), style: const TextStyle(color: Colors.white54, fontSize: 11)),
           ])),
@@ -2515,50 +2522,55 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         (r) => _card(
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text('INR ${r['amount'] ?? 0}'),
+            title: Text('INR ${r['amount'] ?? r['netSalary'] ?? r['paidAmount'] ?? 0}'),
             subtitle: Text('${r['month'] ?? ''} • ${r['status'] ?? 'Pending'}'),
           ),
         ),
       ),
     ],
   );
-  Widget _calendar() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _heading('School calendar', 'Open days, holidays and school closures'),
-      if (_s.link?.role == 'student') _studentLeavePanel(),
-      _card(
-        CalendarDatePicker(
-          initialDate: _selectedDay,
-          firstDate: DateTime(2020),
-          lastDate: DateTime(2100),
-          onDateChanged: (d) => setState(() => _selectedDay = d),
+  Widget _calendar() => StatefulBuilder(
+    builder: (context, setLocalState) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _heading('School calendar', 'Open days, holidays and school closures'),
+        if (_s.link?.role == 'student') _studentLeavePanel(),
+        _card(
+          CalendarDatePicker(
+            initialDate: _selectedDay,
+            firstDate: DateTime(2020),
+            lastDate: DateTime(2100),
+            onDateChanged: (d) {
+              setState(() => _selectedDay = d);
+              setLocalState(() {});
+            },
+          ),
         ),
-      ),
-      _card(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _day(_selectedDay),
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _open(_selectedDay) ? 'School open' : 'School closed',
-              style: TextStyle(
-                color: _open(_selectedDay)
-                    ? Colors.tealAccent
-                    : Colors.orangeAccent,
+        _card(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _day(_selectedDay),
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
-            ),
-            ..._list(_data['calendar'])
-                .where((d) => (d['date'] ?? d['id']) == _day(_selectedDay))
-                .map((d) => Text(d['reason']?.toString() ?? '')),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                _open(_selectedDay) ? 'School open' : 'School closed',
+                style: TextStyle(
+                  color: _open(_selectedDay)
+                      ? Colors.tealAccent
+                      : Colors.orangeAccent,
+                ),
+              ),
+              ..._list(_data['calendar'])
+                  .where((d) => (d['date'] ?? d['id']) == _day(_selectedDay))
+                  .map((d) => Text(d['reason']?.toString() ?? d['title']?.toString() ?? '')),
+            ],
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
   @override
   Widget build(BuildContext context) {
@@ -2600,7 +2612,12 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                 NavigationDestination(icon: Icon(Icons.notifications_none), label: 'Notice'),
               ];
     final noticeIndex = isStudent ? 2 : (_teacher && hasTeacherClass ? 4 : 3);
-    return Scaffold(
+    if (!_s.loggedIn) {
+      return const LiquidGlassBackdrop(saarthiMobile: true, child: SizedBox.expand());
+    }
+    return LiquidGlassBackdrop(
+      saarthiMobile: true,
+      child: Scaffold(
       appBar: AppBar(
         title: const VidyaSaarthiBrand(),
         actions: [
@@ -2670,6 +2687,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         },
         destinations: destinations,
       ),
+    ),
     );
   }
 

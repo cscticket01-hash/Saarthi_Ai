@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../attendance_schedule.dart';
+import '../liquid_glass_theme.dart';
 import 'attendance_location.dart';
 import 'school_session.dart';
 
@@ -166,7 +167,7 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
     return PopScope(
       canPop:_allowPop,
       onPopInvokedWithResult:(didPop,result){if(!didPop)unawaited(_leaveAfterDraftSave());},
-      child:Scaffold(appBar:AppBar(title:Text('Class ${widget.classId} Attendance'),
+      child:LiquidGlassBackdrop(saarthiMobile:true,child:Scaffold(appBar:AppBar(title:Text('Class ${widget.classId} Attendance'),
       actions:[IconButton(onPressed:_loading||_saving?null:_load,icon:const Icon(Icons.refresh),tooltip:'Refresh roster')]),
       body:_loading?const Center(child:CircularProgressIndicator()):
       SafeArea(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -211,6 +212,6 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
           onPressed:valid&&!_saving&&_students.isNotEmpty&&_marks.length==_students.length?_submit:null,
           icon:_saving?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.send),
           label:Text(_saving?'Saving…':'Submit Attendance (${_marks.length}/${_students.length})'))),
-      ]))));
+      ])))));
   }
 }
