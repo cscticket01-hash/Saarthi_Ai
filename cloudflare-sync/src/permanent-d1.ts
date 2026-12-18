@@ -9,12 +9,22 @@ export interface PermanentDocRecord {
   updatedAt: number;
 }
 
+export interface SqlFilter {
+  fieldPath: string;
+  value: string | number;
+}
+
+export interface ListCollectionOptions {
+  filters?: SqlFilter[];
+  limit?: number;
+}
+
 export interface SqlAdapter {
   readonly engine: 'd1' | 'do_sqlite';
   ensureSchema(): Promise<void>;
   getRow(path: string): Promise<{ data_json: string; version: number; updated_at: number } | null>;
   getManyRows(paths: string[]): Promise<Array<{ path: string; data_json: string; version: number; updated_at: number }>>;
-  listCollection(collection: string): Promise<Array<{ path: string; doc_id: string; data_json: string; version: number; updated_at: number }>>;
+  listCollection(collection: string, options?: ListCollectionOptions): Promise<Array<{ path: string; doc_id: string; data_json: string; version: number; updated_at: number }>>;
   deleteByCollection(collection: string): Promise<number>;
   commitAtomic(ops: AtomicSqlOp[]): Promise<{ ok: true } | { ok: false; status: number; code: string; grpcCode?: number; message: string }>;
 }
@@ -185,11 +195,22 @@ export function createD1SqlAdapter(db: D1Database): SqlAdapter {
       }
       return out;
     },
-    async listCollection(collection: string) {
+    async listCollection(collection: string, options?: ListCollectionOptions) {
       await this.ensureSchema();
+      const clauses = ['collection = ?'];
+      const binds: unknown[] = [collection];
+      for (const f of options?.filters ?? []) {
+        clauses.push('json_extract(data_json, ?) = ?');
+        binds.push(f.fieldPath, f.value);
+      }
+      let sql = `SELECT path, doc_id, data_json, version, updated_at FROM permanent_docs WHERE ${clauses.join(' AND ')}`;
+      if (options?.limit && options.limit > 0) {
+        sql += ' ORDER BY doc_id ASC LIMIT ?';
+        binds.push(options.limit);
+      }
       const res = await db
-        .prepare('SELECT path, doc_id, data_json, version, updated_at FROM permanent_docs WHERE collection = ?')
-        .bind(collection)
+        .prepare(sql)
+        .bind(...binds)
         .all<{ path: string; doc_id: string; data_json: string; version: number; updated_at: number }>();
       return res.results ?? [];
     },
@@ -315,12 +336,23 @@ export function createDoSqlAdapter(storage: DurableObjectStorage): SqlAdapter {
       }
       return out;
     },
-    async listCollection(collection: string) {
+    async listCollection(collection: string, options?: ListCollectionOptions) {
       await this.ensureSchema();
+      const clauses = ['collection = ?'];
+      const binds: unknown[] = [collection];
+      for (const f of options?.filters ?? []) {
+        clauses.push('json_extract(data_json, ?) = ?');
+        binds.push(f.fieldPath, f.value);
+      }
+      let sql = `SELECT path, doc_id, data_json, version, updated_at FROM permanent_docs WHERE ${clauses.join(' AND ')}`;
+      if (options?.limit && options.limit > 0) {
+        sql += ' ORDER BY doc_id ASC LIMIT ?';
+        binds.push(options.limit);
+      }
       return storage.sql
         .exec<{ path: string; doc_id: string; data_json: string; version: number; updated_at: number }>(
-          'SELECT path, doc_id, data_json, version, updated_at FROM permanent_docs WHERE collection = ?',
-          collection,
+          sql,
+          ...binds,
         )
         .toArray();
     },
@@ -431,7 +463,28 @@ export async function handlePermanentD1Request(adapter: SqlAdapter, body: Record
     const wheres = Array.isArray(body.wheres) ? (body.wheres as Array<{ field: string; op: string; value: unknown }>) : [];
     const orderBys = Array.isArray(body.orderBys) ? (body.orderBys as Array<{ field: string; dir?: string }>) : [];
     const limit = typeof body.limit === 'number' && Number.isInteger(body.limit) && body.limit > 0 ? Math.min(body.limit, 5000) : 0;
-    const rawRows = await adapter.listCollection(collection);
+    const sqlFilters: SqlFilter[] = [];
+    for (const w of wheres) {
+      if (
+        w.op === '==' &&
+        typeof w.field === 'string' &&
+        /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*$/.test(w.field) &&
+        (typeof w.value === 'string' || (typeof w.value === 'number' && Number.isFinite(w.value)))
+      ) {
+        sqlFilters.push({ fieldPath: `$.${w.field}`, value: w.value });
+      }
+    }
+    const sqlLimit =
+      orderBys.length === 0 &&
+      (body.startAfter === undefined || body.startAfter === null) &&
+      limit > 0 &&
+      sqlFilters.length === wheres.length
+        ? limit
+        : undefined;
+    const rawRows = await adapter.listCollection(collection, {
+      filters: sqlFilters,
+      limit: sqlLimit,
+    });
     let docs = rawRows.map((r) => ({
       path: r.path,
       id: r.doc_id,

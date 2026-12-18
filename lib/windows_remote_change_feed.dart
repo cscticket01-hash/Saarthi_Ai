@@ -70,7 +70,7 @@ class WindowsRemoteChangeFeed {
 
   Future<void> _poll(int generation) async {
     if (generation != _generation || _school == null) return;
-    var delay = const Duration(milliseconds: 250);
+    var delay = const Duration(milliseconds: 5000);
     try {
       // A stalled listener must not suppress hourly fallback indefinitely.
       // A late response after timeout is discarded by Future.timeout.
@@ -134,9 +134,11 @@ class WindowsRemoteChangeFeed {
       _healthy = true;
       _cursor = cursor;
       _failures = 0;
-      if (out['reset'] == true && onReset != null)
+      if (out['reset'] == true && onReset != null) {
+        delay = const Duration(milliseconds: 250);
         onReset!();
-      else if (names.isNotEmpty) {
+      } else if (names.isNotEmpty) {
+        delay = const Duration(milliseconds: 250);
         if (onRecords != null && targets.isNotEmpty) onRecords!(targets);
         final broad = names.cast<String>().toSet()
           ..removeAll(onRecords == null ? const <String>{} : targets.keys);
