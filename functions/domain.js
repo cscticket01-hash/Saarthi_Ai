@@ -7,7 +7,8 @@ function schoolId(value) { const id = String(value || '').trim(); if (!/^[a-z][a
 function scriptUrl(value) { const u = new URL(String(value)); if (u.protocol !== 'https:' || u.hostname !== 'script.google.com' || !/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname) || u.search || u.hash || u.username || u.password) throw new Error('Use the school Google Apps Script /exec URL'); return u.toString(); }
 function licenseState(school, license, now = Date.now()) {
   if (school.blocked === true) return { allowed: false, status: 'blocked', expiresAt: 0, daysLeft: 0 };
-  if (license && license.status === 'active' && Number(license.expiresAt) > now) return { allowed: true, status: 'licensed', expiresAt: Number(license.expiresAt), daysLeft: Math.ceil((license.expiresAt - now) / DAY) };
+  const exp = Number(license?.expiresAt?.toMillis?.() ?? license?.expiresAt ?? 0);
+  if (license && license.status === 'active' && exp > now) return { allowed: true, status: 'licensed', expiresAt: exp, daysLeft: Math.ceil((exp - now) / DAY) };
   const end = Number(school.trialStartedAt || 0) + 5 * DAY;
   return { allowed: end > now && school.blocked !== true, status: school.blocked ? 'blocked' : end > now ? 'trial' : 'expired', expiresAt: end, daysLeft: Math.max(0, Math.ceil((end - now) / DAY)) };
 }

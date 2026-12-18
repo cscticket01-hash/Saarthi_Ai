@@ -223,7 +223,7 @@ class WindowsPlatformClient {
       _licenseProject = data['schoolId']?.toString() ?? '';
       await _secure.write(key: 'vs_active_license_hash', value: _activeLicenseHash);
       await _secure.write(key: 'vs_active_license_project', value: _licenseProject);
-      _licenseDenied = data['allowed'] != true || data['status'] != 'licensed';
+      _licenseDenied = data['status'] == 'blocked' || data['status'] == 'revoked';
       await _secure.write(key: 'vs_license_denied', value: '$_licenseDenied');
     }
     _cacheProject = data['schoolId']?.toString() ?? '';
@@ -450,12 +450,15 @@ class WindowsPlatformClient {
   /// immediately; a later session refresh is not the activation receipt.
   Future<void> applyManagedActivation(Map<String, dynamic> reply) async {
     final school = await CentralSchoolCloud.saved();
+    final serverNow = reply['serverTime'] is num
+        ? (reply['serverTime'] as num).toInt()
+        : DateTime.now().millisecondsSinceEpoch;
     if (school['managed'] != true || reply['success'] != true || reply['managed'] != true ||
         reply['projectId'] != school['projectId'] ||
         reply['schoolId'] != school['schoolId'] || reply['uid'] != school['uid'] ||
         reply['status'] != 'licensed' || reply['allowed'] != true ||
         reply['activated'] != true || reply['expiresAt'] is! num ||
-        (reply['expiresAt'] as num) <= DateTime.now().millisecondsSinceEpoch) {
+        (reply['expiresAt'] as num) <= serverNow) {
       throw StateError('Verified school licence activation required.');
     }
     await _apply(reply);

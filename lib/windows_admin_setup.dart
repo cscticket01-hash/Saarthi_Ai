@@ -397,17 +397,21 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       _error = null;
     });
     try {
-      if (_skipLicence && _trialEligible) {
-        final access = await ManagedSchoolSession.call('managed/session');
-        if (access['allowed'] != true || access['status'] != 'trial' ||
-            access['expiresAt'] is! num || access['serverTime'] is! num ||
-            (access['expiresAt'] as num) <= (access['serverTime'] as num)) {
-          if (mounted) setState(() { _skipLicence = false; _trialEligible = false; });
-          throw StateError('The five-day trial has ended. Enter your school licence key.');
+      final managed = (await CentralSchoolCloud.saved())['managed'] == true;
+      if (managed) {
+        if (_skipLicence && _trialEligible) {
+          final access = await ManagedSchoolSession.call('managed/session');
+          if (access['allowed'] != true || access['status'] != 'trial' ||
+              access['expiresAt'] is! num || access['serverTime'] is! num ||
+              (access['expiresAt'] as num) <= (access['serverTime'] as num)) {
+            if (mounted) setState(() { _skipLicence = false; _trialEligible = false; });
+            throw StateError('The five-day trial has ended. Enter your school licence key.');
+          }
+        } else {
+          final key = _licence.text.trim().toUpperCase();
+          if (key.isEmpty) throw const FormatException('Enter your school licence key, or choose Skip for the valid five-day trial.');
+          await ManagedSchoolSession.call('managed/licence/activate', {'key': key});
         }
-      } else {
-        if (_licence.text.trim().isEmpty) throw const FormatException('Enter your school licence key, or choose Skip for the valid five-day trial.');
-        await ManagedSchoolSession.call('managed/licence/activate',{'key':_licence.text.trim()});
       }
       await WindowsAdminSetup.save(
         schoolName: _school.text,

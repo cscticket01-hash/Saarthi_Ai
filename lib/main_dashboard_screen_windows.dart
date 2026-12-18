@@ -781,7 +781,7 @@ class WindowsLicenseStore {
   }
 
   static Future<void> save(String key) async {
-    final normalized = key.trim();
+    final normalized = key.trim().toUpperCase();
     final managed = (await CentralSchoolCloud.saved())['managed'] == true;
     if(managed){
       await ManagedSchoolSession.call('managed/licence/activate',{'key':normalized});
@@ -861,14 +861,13 @@ class _WindowsLicenseSettingsPanelState
   bool get _licenceLocked {
     final licence = WindowsPlatformClient.instance.state.value;
     return licence.allowed && licence.status == 'licensed' &&
-        (!_centralManaged || licence.activated) &&
-        licence.expiresAt.isAfter(DateTime.now());
+        (!_centralManaged || licence.activated);
   }
 
   bool get _renewalRequired {
     final licence = WindowsPlatformClient.instance.state.value;
-    return licence.status == 'expired' || licence.status == 'licensed' &&
-        !licence.expiresAt.isAfter(DateTime.now());
+    return licence.status == 'expired' ||
+        (licence.status == 'licensed' && !licence.allowed);
   }
 
   String _maskedKey(String key) {
@@ -897,12 +896,12 @@ class _WindowsLicenseSettingsPanelState
 
   Future<void> _save() async {
     if (_saving || _licenceLocked) return;
-    final key = _licenseKey.text.trim();
+    final key = _licenseKey.text.trim().toUpperCase();
     if (key.length < 8) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: WindowsAppearance.background(Colors.redAccent),
-          content: Text('Valid Licensing Key daalein.'),
+          content: const Text('Enter a valid licence key.'),
         ),
       );
       return;
@@ -922,7 +921,7 @@ class _WindowsLicenseSettingsPanelState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: WindowsAppearance.background(Color(0xFF00A884)),
-          content: Text('Licensing Key secure storage me save ho gayi.'),
+          content: const Text('Licence key verified and saved.'),
         ),
       );
     } catch (e) {
@@ -931,7 +930,7 @@ class _WindowsLicenseSettingsPanelState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: WindowsAppearance.background(Colors.redAccent),
-          content: Text('Licensing Key save error: $e'),
+          content: Text('Licence activation failed: ${e.toString().replaceFirst('Bad state: ', '').replaceFirst('FormatException: ', '')}'),
         ),
       );
     }
@@ -1062,7 +1061,9 @@ class _WindowsLicenseSettingsPanelState
                     key: const ValueKey('windows-licence-locked'),
                     size: 15, color: _statusColor()),
                 ]),
-                if (_centralManaged) ...[
+                if (_centralManaged ||
+                    WindowsPlatformClient.instance.state.value.status == 'licensed' ||
+                    WindowsPlatformClient.instance.state.value.status == 'trial') ...[
                   const Divider(height: 22),
                   Text('Renewal date: ${_licenceDate(WindowsPlatformClient.instance.state.value.expiresAt)}',
                     key: const ValueKey('school-license-renewal-date')),

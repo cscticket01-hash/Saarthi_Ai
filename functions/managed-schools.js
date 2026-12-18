@@ -522,7 +522,7 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
    }
   }
  }
- function lease(m){const e=m.entitlement,t=now(),paid=e.status!=='trial',end=Number(e.expiresAt||0);return {success:true,managed:true,schoolId:m.schoolId,uid:m.uid,projectId,serverTime:t,activated:e.activated===true,expiresAt:end,allowed:e.startsAt<=t&&end>t,status:e.startsAt>t?'pending':end>t?(paid?'licensed':'trial'):'expired'};}
+ function lease(m){const e=m.entitlement,t=now(),paid=e.status!=='trial',start=Number(e.startsAt||0),end=Number(e.expiresAt||0);return {success:true,managed:true,schoolId:m.schoolId,uid:m.uid,projectId,serverTime:t,activated:e.activated===true,expiresAt:end,allowed:start<=t&&end>t,status:start>t?'pending':end>t?(paid?'licensed':'trial'):'expired'};}
  // Context is attached only after identity/entitlement verification, never from
  // an unauthenticated request's schoolId or arbitrary Script response.
  const syncEvidenceWrites=new Map();
@@ -1040,6 +1040,7 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
   }else if(action==='developer/managed/block'||action==='developer/managed/disable'){
    const blocked=b.blocked===true;await ref.set({...(action.endsWith('/block')?{blocked}:{active:!blocked}),sessionValidAfter:Math.floor(now()/1000)},{merge:true});
    if(action.endsWith('/disable'))await auth.updateUser(data.authUid,{disabled:blocked});await auth.revokeRefreshTokens(data.authUid);await db.doc('platform_schools/'+id).set(action.endsWith('/disable')?{loginDisabled:blocked}:{blocked},{merge:true});
+   if(action.endsWith('/block')){if(blocked)await db.doc('platform_school_blocks/'+id).set({blocked:true,at:now(),actor:admin.uid},{merge:true});else await db.doc('platform_school_blocks/'+id).delete().catch(()=>{});}
   }else if(action==='developer/managed/licence/renew'){
    // Renew the SAME existing school-bound key. No new school, UID, Drive root,
    // record, outbox, device authorization or key is created or replaced.
@@ -1087,27 +1088,48 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
    invalidate(id);
    return renewed;
   }else if(action==='developer/managed/licence'){
-   // Never rotate or replace an existing active/expired school-bound key by mistake.
+   // Never rotate or replace an existing active school-bound key by mistake.
    // The original key is renewed via the exact-identity transaction above.
-   const current=await ref.get(),prior=current.exists?current.data():{};
-   if(prior.status!=='trial'&&/^[a-f0-9]{64}$/.test(prior.licenseHash||'')){
-    const previous=await db.doc('platform_license_status/'+prior.licenseHash).get();
-    if(previous.exists&&previous.data().schoolId===id&&previous.data().revoked===false&&Number(previous.data().expiresAt?.toMillis?.()??previous.data().expiresAt)>now())
-     fail(409,'Existing active school licence must be renewed, not replaced','LICENCE_RENEW_EXISTING');
-   }
    if(!Number.isInteger(b.days)||b.days<1||b.days>3650)fail(400,'Licence duration must be 1–3650 days');
    const amount=b.amount===undefined?0:Number(b.amount);
    if(!Number.isFinite(amount)||amount<0||amount>100000000)fail(400,'Invalid licence purchase amount');
-   const t=now(),startsAt=b.startsAt===undefined?t:Number(b.startsAt);if(!Number.isSafeInteger(startsAt)||startsAt<0)fail(400,'Invalid licence start date');const key='VS-'+randomBytes(16).toString('hex').toUpperCase(),licenseHash=hash(key),expiresAt=startsAt+b.days*86400000;
-   const batch=db.batch();
-   if(/^[a-f0-9]{64}$/.test(prior.licenseHash||'')&&prior.licenseHash!==licenseHash){
-    batch.set(db.doc('platform_license_status/'+prior.licenseHash),{schoolId:id,revoked:true},{merge:true});
-    batch.set(db.doc('platform_licenses/'+prior.licenseHash),{revoked:true,revokedAt:t},{merge:true});
-   }
-   batch.set(db.doc('platform_licence_receipts/'+licenseHash),{type:'issue',schoolId:id,licenseId:licenseHash,days:b.days,amount,paid:b.paid===true,at:t,expiresAt,actor:admin.uid});
-   batch.set(db.doc('platform_licenses/'+licenseHash),{schoolId:id,issuedAt:t,expiresAt,startsAt,revoked:false,paid:b.paid===true,amount,keyHint:key.slice(-6),issuedBy:admin.uid});batch.set(db.doc('platform_license_status/'+licenseHash),{schoolId:id,expiresAt,revoked:false});batch.set(ref,{status:b.paid===true?'paid':'licensed',startsAt,expiresAt,licenseHash,activated:false,lastRenewalId:null},{merge:true});batch.set(db.doc('platform_schools/'+id),{activeLicenseHash:licenseHash,licenseId:licenseHash,licenseExpiresAt:expiresAt,purchased:b.paid===true},{merge:true});await batch.commit();return {success:true,key,expiresAt};
+   const t=now(),startsAt=b.startsAt===undefined?t:Number(b.startsAt);
+   if(!Number.isSafeInteger(startsAt)||startsAt<0||startsAt>t+365*86400000)fail(400,'Invalid licence start date');
+   const key='VS-'+randomBytes(16).toString('hex').toUpperCase(),licenseHash=hash(key),expiresAt=startsAt+b.days*86400000;
+   await db.runTransaction(async tx=>{
+    const [current,schoolSnap]=await Promise.all([tx.get(ref),tx.get(db.doc('platform_schools/'+id))]);
+    const prior=current.exists?current.data():{},owner=schoolSnap.exists?schoolSnap.data():{};
+    if(owner.deletedAt||owner.blocked===true||owner.loginDisabled===true||prior.blocked===true)
+     fail(403,'School is blocked or disabled');
+    if(prior.status!=='trial'&&/^[a-f0-9]{64}$/.test(prior.licenseHash||'')){
+     const previous=await tx.get(db.doc('platform_license_status/'+prior.licenseHash));
+     if(previous.exists&&previous.data().schoolId===id&&previous.data().revoked===false&&Number(previous.data().expiresAt?.toMillis?.()??previous.data().expiresAt)>t)
+      fail(409,'Existing active school licence must be renewed, not replaced','LICENCE_RENEW_EXISTING');
+    }
+    if(/^[a-f0-9]{64}$/.test(prior.licenseHash||'')&&prior.licenseHash!==licenseHash){
+     tx.set(db.doc('platform_license_status/'+prior.licenseHash),{schoolId:id,revoked:true},{merge:true});
+     tx.set(db.doc('platform_licenses/'+prior.licenseHash),{revoked:true,revokedAt:t,revokedBy:admin.uid},{merge:true});
+    }
+    tx.set(db.doc('platform_licence_receipts/'+licenseHash),{type:'issue',schoolId:id,licenseId:licenseHash,days:b.days,amount,paid:b.paid===true,at:t,expiresAt,actor:admin.uid});
+    tx.set(db.doc('platform_licenses/'+licenseHash),{schoolId:id,issuedAt:t,expiresAt,startsAt,revoked:false,paid:b.paid===true,amount,keyHint:key.slice(-6),issuedBy:admin.uid});
+    tx.set(db.doc('platform_license_status/'+licenseHash),{schoolId:id,expiresAt,revoked:false});
+    tx.set(ref,{status:b.paid===true?'paid':'licensed',startsAt,expiresAt,licenseHash,activated:false,lastRenewalId:null},{merge:true});
+    tx.set(db.doc('platform_schools/'+id),{activeLicenseHash:licenseHash,licenseId:licenseHash,licenseExpiresAt:expiresAt,purchased:b.paid===true},{merge:true});
+   });
+   await db.collection('platform_audit').add({action,schoolId:id,actor:admin.uid,at:t,licenseId:licenseHash,expiresAt});
+   invalidate(id);
+   return {success:true,key,expiresAt};
   }else if((action==='developer/managed/revoke'||action==='developer/managed/delete-licence')){
-   const e=(await ref.get()).data();await ref.set({expiresAt:0,activated:false},{merge:true});if(e.licenseHash){await db.doc('platform_license_status/'+e.licenseHash).set({schoolId:id,expiresAt:0,revoked:true});await db.doc('platform_licenses/'+e.licenseHash).set({revoked:true},{merge:true});}await db.doc('platform_schools/'+id).set({licenseExpiresAt:0},{merge:true});if(action.endsWith('/delete-licence')&&e.licenseHash)await db.doc('platform_licenses/'+e.licenseHash).delete();
+   const t=now(),snap=await ref.get(),e=snap.exists?snap.data():{};
+   const batch=db.batch();
+   batch.set(ref,{expiresAt:0,activated:false,licenseHash:null},{merge:true});
+   if(e?.licenseHash){
+    batch.set(db.doc('platform_license_status/'+e.licenseHash),{schoolId:id,expiresAt:0,revoked:true},{merge:true});
+    if(action.endsWith('/delete-licence'))batch.delete(db.doc('platform_licenses/'+e.licenseHash));
+    else batch.set(db.doc('platform_licenses/'+e.licenseHash),{revoked:true,revokedAt:t,revokedBy:admin.uid},{merge:true});
+   }
+   batch.set(db.doc('platform_schools/'+id),{licenseExpiresAt:0,activeLicenseHash:null,licenseId:null},{merge:true});
+   await batch.commit();
   }else if(action==='developer/managed/storage'){
    const url=scriptUrl(b.scriptUrl);if(!/^[a-f0-9]{64}$/.test(b.secret||''))fail(400,'Copy the connection secret produced by school Script setup');const secret=protect(b.secret,encryptionKey);
    const old=await db.doc('school_storage_private/'+id).get();const staged={url,secret,ready:true};
@@ -1575,8 +1597,8 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
   if(!Number.isSafeInteger(result.studentCount)||result.studentCount<0||!Number.isSafeInteger(result.driveBytes)||result.driveBytes<0||typeof result.partial!=='boolean')fail(502,'Invalid school storage summary');
   await db.doc('platform_schools/'+m.schoolId).set({studentCount:result.studentCount,driveBytes:result.driveBytes,driveBytesPartial:result.partial===true,summaryAt:now()},{merge:true});return {success:true,schoolId:m.schoolId,cached:false,studentCount:result.studentCount,driveBytes:result.driveBytes,partial:result.partial===true,measuredAt:now()};
  }
- if(action==='managed/licence/activate'){if(hash(String(b.key||'').trim().toUpperCase())!==m.entitlement.licenseHash||!lease(m).allowed)fail(403,'Licence does not belong to this school or has expired');const ref=db.doc('school_entitlements/'+m.schoolId);
- await db.runTransaction(async tx=>{const current=await tx.get(ref);const e=current.data();if(!e||e.active!==true||e.blocked===true||e.licenseHash!==m.entitlement.licenseHash||Number(e.expiresAt)<=now()||Number(e.startsAt)>now())fail(403,'School licence changed or access was blocked');tx.set(ref,{activated:true},{merge:true});});return {...lease(m),activated:true,status:'licensed'};}
+ if(action==='managed/licence/activate'){const t=now();if(hash(String(b.key||'').trim().toUpperCase())!==m.entitlement.licenseHash||!lease(m).allowed)fail(403,'Licence does not belong to this school or has expired');const ref=db.doc('school_entitlements/'+m.schoolId),statusRef=db.doc('platform_license_status/'+m.entitlement.licenseHash);
+ await db.runTransaction(async tx=>{const [current,statusSnap]=await Promise.all([tx.get(ref),tx.get(statusRef)]);const e=current.data(),s=statusSnap.exists?statusSnap.data():null;if(!e||e.active!==true||e.blocked===true||e.licenseHash!==m.entitlement.licenseHash||!s||s.revoked!==false||s.schoolId!==m.schoolId||Number(e.expiresAt)<=t||Number(e.startsAt||0)>t)fail(403,'School licence changed or access was blocked');tx.set(ref,{activated:true,activatedAt:e.activatedAt||t},{merge:true});});invalidate(m.schoolId);return {...lease(m),activated:true,status:'licensed'};}
  if(!lease(m).allowed||(m.entitlement.status!=='trial'&&m.entitlement.activated!==true))fail(403,'Activate the school licence before normal operations');
  if(action.startsWith('managed/id-library/'))return globalIdCards.schoolAction(action.substring('managed/id-library/'.length),b,m);
  if(action==='managed/features')return templatePolicy(m);

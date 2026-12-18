@@ -293,7 +293,7 @@ class DeveloperService {
             .where((s) => s['deletedAt'] == null)
             .map((s) {
               final school = <String, dynamic>{...s, if (s['managed'] != true) ...?summaryById[s['id']]};
-              final active = licenses[school['activeLicenseHash']];
+              final active = licenses[school['activeLicenseHash'] ?? school['licenseId']];
               if (active != null && active['schoolId'] == school['id']) {
                 school['licenseExpiresAt'] = active['revoked'] == true ? 0 : active['expiresAt'];
               }
@@ -317,7 +317,7 @@ class DeveloperService {
       final lists = await Future.wait([
         _list('platform_schools', limit: null),
         _list('platform_school_trials', limit: null),
-        _list('platform_licenses'),
+        _list('platform_licenses', limit: null),
         _list('platform_licence_receipts', limit: 500),
         _db
             .collection('platform_complaints')

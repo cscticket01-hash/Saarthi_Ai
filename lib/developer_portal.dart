@@ -1093,10 +1093,10 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                       ),
                       DataCell(
                         _chip(
-                          l['revoked'] != true && (l['expiresAt'] as num) > _now
+                          l['revoked'] != true && l['expiresAt'] is num && (l['expiresAt'] as num) > _now
                               ? 'Active'
                               : 'Expired / revoked',
-                          l['revoked'] != true && (l['expiresAt'] as num) > _now
+                          l['revoked'] != true && l['expiresAt'] is num && (l['expiresAt'] as num) > _now
                               ? _mint
                               : Colors.orangeAccent,
                         ),
@@ -1149,7 +1149,11 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                               child: const Text('History'),
                             ),
                             TextButton(
-                              onPressed: l['revoked'] == true
+                              onPressed: l['revoked'] == true ||
+                                      _schools.any((s) =>
+                                          s['id'] == l['schoolId'] &&
+                                          s['managed'] == true &&
+                                          (s['licenseId'] ?? s['activeLicenseHash']) != l['id'])
                                   ? null
                                   : () async {
                                       final yes = await _confirm(

@@ -52,7 +52,7 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
     WindowsServiceStatus.instance.addListener(updated);
     ManagedSchoolSession.changed.addListener(sessionChanged);
     unawaited(engine.restore());
-    expiryTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+    expiryTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (engine.access != null && !engine.canOpen && mounted) setState(() {});
     });
   }
