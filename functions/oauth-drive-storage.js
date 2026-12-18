@@ -397,6 +397,9 @@ function createOAuthDriveStorage({
         recordRevision: prev.recordRevision,
         collectionRevision: state.collectionRevision,
         record: state.records[b.id] || prev.record,
+        ...(b.operation === 'delete' && b.deleteEverywhereVersion === 1
+          ? { deleteEverywhereVersion: 1, driveDeletionComplete: true }
+          : {}),
         duplicate: true,
       };
     }
@@ -459,6 +462,9 @@ function createOAuthDriveStorage({
       recordRevision,
       collectionRevision: state.collectionRevision,
       record: nextPayload,
+      ...(isDelete && b.deleteEverywhereVersion === 1
+        ? { deleteEverywhereVersion: 1, driveDeletionComplete: true }
+        : {}),
       _entry: options.deferSave ? entry : undefined,
     };
   }
@@ -933,6 +939,7 @@ function createOAuthDriveStorage({
               uploadResumableVersion: 1,
               documentVersions: 1,
               photoReceiptVersion: 1,
+              deleteEverywhereVersion: 1,
             };
           }
           if (action === 'managed_records') {
