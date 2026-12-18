@@ -2764,6 +2764,7 @@ class WindowsSyncEngine with WidgetsBindingObserver {
           central['scriptUrl'],
         ]);
         if (integrityAudit ||
+            _failures > 0 ||
             (_manualSync && (details.value['needsAttention'] as num? ?? 0) > 0) ||
             _protocolIdentity != protocolIdentity ||
             _protocolVerifiedAt == null ||

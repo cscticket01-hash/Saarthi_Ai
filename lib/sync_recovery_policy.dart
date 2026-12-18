@@ -135,7 +135,8 @@ class SyncRecoveryDecision {
       'firestore/resource-exhausted'}.contains(code)) {
       return SyncRecoveryDecision(SyncFailureKind.quota, retry: true, retryAfterMs: retryAfterMs);
     }
-    if ({
+    if (status == 412 || {
+      'DELETE_EVERYWHERE_UPGRADE_REQUIRED',
       'SCRIPT_SYNC_STATE_IDENTITY',
       'SCRIPT_SYNC_STATE_UNAVAILABLE',
       'SCRIPT_IDENTITY_MISMATCH',
@@ -175,6 +176,14 @@ class SyncRecoveryDecision {
       );
     if (timedOut || code == 'SCRIPT_TIMEOUT' || status == 504) {
       return const SyncRecoveryDecision(SyncFailureKind.timeout, retry: true);
+    }
+    if ({
+      'SCRIPT_MIGRATION_PENDING',
+      'CLOUDFLARE_SYNC_UNAVAILABLE',
+      'EDGE_DELIVERY_PENDING',
+      'DOMAIN_CANONICAL_UNVERIFIED',
+    }.contains(code)) {
+      return const SyncRecoveryDecision(SyncFailureKind.server, retry: true);
     }
     if (networkPathFailed)
       return const SyncRecoveryDecision(
