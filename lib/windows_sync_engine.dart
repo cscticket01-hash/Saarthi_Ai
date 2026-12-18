@@ -4302,26 +4302,43 @@ class WindowsSyncEngine with WidgetsBindingObserver {
       } else {
         metrics['recordReadRequests'] = metrics['recordReadRequests']! + 1;
       }
-      final result = exactCollections.contains(collection)
-          ? <String, dynamic>{
-              'syncProtocol': 2,
-              'partialRecords': true,
-              'collectionRevision': revisions[collection]!,
-              'records': await (pointReader != null
-                  ? pointReader(collection, targetRecordIds![collection]!)
-                  : WindowsFirebaseRemote.readManagedPoints(
-                      school,
-                      collection,
-                      targetRecordIds![collection]!,
-                    )),
-            }
-          : batch != null && batch.containsKey(collection)
-          ? Map<String, dynamic>.from(batch[collection] as Map)
-          : await WindowsFirebaseRemote.readManagedChanges(
+      Map<String, dynamic> result;
+      if (exactCollections.contains(collection)) {
+        try {
+          result = <String, dynamic>{
+            'syncProtocol': 2,
+            'partialRecords': true,
+            'collectionRevision': revisions[collection]!,
+            'records': await (pointReader != null
+                ? pointReader(collection, targetRecordIds![collection]!)
+                : WindowsFirebaseRemote.readManagedPoints(
+                    school,
+                    collection,
+                    targetRecordIds![collection]!,
+                  )),
+          };
+        } on StateError catch (e) {
+          if (pointReader == null &&
+              (e.message == 'Notified record requires authoritative recovery.' ||
+                  e.message == 'Unverified point read; notification retained.')) {
+            result = await WindowsFirebaseRemote.readManagedChanges(
               school,
               collection,
               revisions[collection] ?? '',
             );
+          } else {
+            rethrow;
+          }
+        }
+      } else {
+        result = batch != null && batch.containsKey(collection)
+            ? Map<String, dynamic>.from(batch[collection] as Map)
+            : await WindowsFirebaseRemote.readManagedChanges(
+                school,
+                collection,
+                revisions[collection] ?? '',
+              );
+      }
       if (db.activeProfileId != origin)
         throw StateError('School changed during reconciliation.');
       if (result['syncProtocol'] != 2 ||

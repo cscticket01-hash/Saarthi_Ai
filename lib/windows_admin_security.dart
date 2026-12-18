@@ -104,19 +104,56 @@ class WindowsAdminSecurity {
     return result;
   }
 
-  static Future<bool> configured() async =>
-      WindowsLocalAdminSecurity.configured();
+  static Future<bool> configured() async {
+    if (await isManaged) {
+      try {
+        final result = await _call({'operation': 'status'});
+        return result['configured'] == true;
+      } catch (_) {
+        // Offline fallback to cached local credential status.
+      }
+    }
+    return WindowsLocalAdminSecurity.configured();
+  }
 
   static Future<void> enroll({
     required String schoolPassword,
     required String newPassword,
   }) async {
-    await WindowsLocalAdminSecurity.enroll(newPassword);
+    if (await isManaged) {
+      final fresh = await ManagedSchoolSession.freshSchoolPasswordProof(schoolPassword);
+      await _call({
+        'operation': 'enroll',
+        'freshIdToken': fresh,
+        'newPassword': newPassword,
+      });
+      await WindowsLocalAdminSecurity.setRecoveredPassword(newPassword);
+    } else {
+      await WindowsLocalAdminSecurity.enroll(newPassword);
+    }
     clearPanelSession();
     revision.value++;
   }
 
   static Future<void> unlock(String password) async {
+    if (await isManaged) {
+      try {
+        final result = await _call({
+          'operation': 'unlock',
+          'password': password,
+        });
+        if (result['verified'] != true) {
+          throw StateError('Admin password is incorrect');
+        }
+        await WindowsLocalAdminSecurity.setRecoveredPassword(password);
+        return;
+      } on CentralCloudException catch (e) {
+        if (e.status != null && e.status! < 500) rethrow;
+        // Transient 5xx/gateway error: fall back to offline cached verifier.
+      } catch (_) {
+        // Offline/network fallback to cached local verifier.
+      }
+    }
     await WindowsLocalAdminSecurity.verify(password);
   }
 
@@ -129,7 +166,28 @@ class WindowsAdminSecurity {
         target.isEmpty||target.length>1000) {
       throw StateError('Invalid protected school action.');
     }
-    await WindowsLocalAdminSecurity.verify(password);
+    String? token;
+    if (await isManaged) {
+      try {
+        final result = await _call({
+          'operation': 'authorize',
+          'password': password,
+          'scope': scope,
+          'target': target,
+        });
+        if (result['authorized'] == true && result['approvalToken'] is String) {
+          token = result['approvalToken'] as String;
+          await WindowsLocalAdminSecurity.setRecoveredPassword(password);
+        }
+      } on CentralCloudException catch (e) {
+        if (e.status != null && e.status! < 500) rethrow;
+      } catch (_) {
+        // Offline/network fallback to local verifier.
+      }
+    }
+    if (token == null) {
+      await WindowsLocalAdminSecurity.verify(password);
+    }
     final schoolScope=await _scopeKey();
     final now=DateTime.now().millisecondsSinceEpoch;
     _localApprovalTickets.removeWhere((_,value)=>
@@ -137,9 +195,6 @@ class WindowsAdminSecurity {
     if(_localApprovalTickets.length>=32) {
       throw StateError('Too many pending administrator confirmations.');
     }
-    String? token;
-    // Admin Password is device-local (WindowsLocalAdminSecurity); never hit
-    // server managed/admin/security and trigger 401/429 lockouts.
     final rng=Random.secure();
     token ??= List<String>.generate(32,
       (_)=>rng.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
@@ -194,7 +249,16 @@ class WindowsAdminSecurity {
     required String currentPassword,
     required String newPassword,
   }) async {
-    await WindowsLocalAdminSecurity.change(currentPassword,newPassword);
+    if (await isManaged) {
+      await _call({
+        'operation': 'change',
+        'currentPassword': currentPassword,
+        'newPassword': newPassword,
+      });
+      await WindowsLocalAdminSecurity.setRecoveredPassword(newPassword);
+    } else {
+      await WindowsLocalAdminSecurity.change(currentPassword, newPassword);
+    }
     clearPanelSession();
     revision.value++;
   }
@@ -206,13 +270,9 @@ class WindowsAdminSecurity {
     if(!await isManaged)
       throw StateError('Standalone Admin Password recovery requires school owner verification; no App Lock reset bypass is available.');
     final fresh = await ManagedSchoolSession.freshSchoolPasswordProof(schoolPassword);
-    try {
-      await _call({
-        'operation':'recover','freshIdToken':fresh,'newPassword':newPassword,
-      });
-    } catch (_) {
-      // Device-local Admin Password remains authoritative when no server credential exists.
-    }
+    await _call({
+      'operation':'recover','freshIdToken':fresh,'newPassword':newPassword,
+    });
     await WindowsLocalAdminSecurity.setRecoveredPassword(newPassword);
     clearPanelSession();
     revision.value++;
@@ -284,18 +344,14 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
       setState(() => _error='Use a matching Admin Password of 4–10 characters.');
       return;
     }
-    if((!_configured || _recover) && WindowsLocalSecurity.verifyPassword(pass)) {
-      setState(() => _error='Admin Password must be different from App Lock.');
-      return;
-    }
     setState(() { _busy=true; _error=null; });
     try {
       if (_configured && !_recover) {
         await WindowsAdminSecurity.unlock(pass);
       } else {
-        if(_recover && !_legacy && _schoolPassword.text.isEmpty)
+        if((_recover || !_configured) && !_legacy && _schoolPassword.text.isEmpty)
           throw StateError('Enter your school login password.');
-        if(_recover && !_legacy && _schoolPassword.text == pass)
+        if((_recover || !_configured) && !_legacy && _schoolPassword.text == pass)
           throw StateError('Admin Password must be different from School Login Password.');
         if(_recover) {
           await WindowsAdminSecurity.recover(
@@ -351,17 +407,17 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
                   style:Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height:8),
                 Text(_recover
-                  ? 'Verify the school login password to reset the independent Admin Password.'
+                  ? 'Verify the school login password to reset the school-wide Admin Password.'
                   : _configured
-                  ? 'Enter the Admin Password saved on this device.'
+                  ? 'Enter the school-wide Admin Panel Password.'
                   : _legacy
                   ? 'Create an independent Admin Password for this Windows school profile.'
-                  : 'Admin Password is saved on this device and separate from App Lock.',
+                  : 'Create one school-wide Admin Password used across all authorized PCs.',
                   textAlign:TextAlign.center),
                 const SizedBox(height:22),
                 if(_loading) const CircularProgressIndicator()
                 else ...[
-                  if(!_legacy && _recover) ...[
+                  if(!_legacy && (_recover || !_configured)) ...[
                     TextField(controller:_schoolPassword,obscureText:true,
                       enabled:!_busy,
                       decoration:const InputDecoration(
@@ -504,10 +560,6 @@ class _WindowsAdminPasswordCardState extends State<WindowsAdminPasswordCard> {
       setState(() => _message='Use 4–10 characters and matching passwords.');
       return;
     }
-    if(WindowsLocalSecurity.verifyPassword(_next.text)) {
-      setState(() => _message='Admin Password must be different from App Lock.');
-      return;
-    }
     setState(() { _busy=true;_message=null; });
     try {
       if(_configured == false) {
@@ -532,11 +584,13 @@ class _WindowsAdminPasswordCardState extends State<WindowsAdminPasswordCard> {
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('Admin Panel Password',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
       const SizedBox(height:6),
-      Text('Separate from App Lock. Stored on this device for this school profile.'),
+      Text(_managed
+        ? 'School-wide Admin Panel password (same across all PCs). App Lock can be different per PC or the same.'
+        : 'Separate from App Lock. Stored on this device for this school profile.'),
       const SizedBox(height:14),
       if (_configured == null)
         TextButton(onPressed: _loadStatus, child: Text(_message ?? 'Checking status…')),
-      if (_configured == true)
+      if (_configured == true || (_configured == false && _managed))
       TextField(controller:_current,obscureText:true,enabled:!_busy,
         decoration:InputDecoration(labelText:_recover || _configured == false
           ? 'School Login Password (recovery)' : 'Current Admin Password')),
