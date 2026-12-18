@@ -24,12 +24,14 @@ extension SchoolTemplateKindInfo on SchoolTemplateKind {
   };
   List<String> get fields {
     final base=switch(this) {
-    SchoolTemplateKind.receipt => const ['schoolName','receiptNo','studentName','class',
-      'rollNo','dateText','paymentMode','totalAmount','principalName'],
-    SchoolTemplateKind.reportCard => const ['schoolName','studentName','class',
-      'rollNo','examName','academicSession','totalMarks','percentage','result','dateText'],
+    SchoolTemplateKind.receipt => const ['schoolName','receiptNo','studentName','studentUid',
+      'parentName','class','rollNo','dateText','paymentMode','totalAmount',
+      'installmentAmount','totalPaid','balance','academicSession','schoolAddress','principalName'],
+    SchoolTemplateKind.reportCard => const ['schoolName','studentName','studentUid',
+      'parentName','dob','class','rollNo','examName','academicSession','fullMarks',
+      'totalMarks','percentage','grade','rank','attendance','remarks','result','dateText','schoolAddress'],
     SchoolTemplateKind.payslip => const ['schoolName','name','employeeId','role','month',
-      'basicPaise','allowancePaise','deductionPaise','netPaise',
+      'basicPaise','allowancePaise','bonusPaise','overtimePaise','deductionPaise','netPaise',
       'paidPaise','status','dateText'],
     };
     return [
@@ -698,8 +700,9 @@ class SchoolTemplateImportEngine {
         }
         sum+=amount;
       }
+      final isInstallmentOnly = record['expectedAmount'] == null && record['installmentAmount'] != null;
       if(expected != null && (expected is! num || !expected.isFinite || expected < 0 ||
-          (fees.isNotEmpty && (sum-expected).abs()>.011))){
+          (!isInstallmentOnly && fees.isNotEmpty && (sum-expected).abs()>.011))){
         throw const FormatException('Receipt assessed total does not match fee items.');
       }
       // Installments are not the full assessed fee. When saved ledger totals

@@ -52,11 +52,7 @@ class _BulkState extends State<IdCardBulkScreen> {
     final id=result.manifest['templateId']?.toString()??'';
     await IdCardCatalog.requireGlobalAccess(id);
     widget.source.ensureActive();
-    if (id == IdCardCatalogEntry.greenBlueId || IdCardCatalog.isGlobalId(id)) {
-      await WindowsSavePdf.save(result.pdf, 'student-id-cards.pdf');
-    } else {
-      await preview(result.pdf);
-    }
+    await preview(result.pdf);
   }
   Future<void> generate() async {
     if(busy||classId==null||selected.isEmpty||!active())return;

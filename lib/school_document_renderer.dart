@@ -236,6 +236,8 @@ Future<Uint8List> renderSchoolDocument(
               pw.SizedBox(height: 8),
               line('Class / Roll',
                   '${text('studentClass', text('class'))} / ${text('rollNo', text('roll'))}'),
+              if (text('studentUid', text('universalUid')).isNotEmpty)
+                line('Student UID', text('studentUid', text('universalUid'))),
               line('Examination', text('examName', 'Final examination')),
               if (i == 1) ...[
                 pw.SizedBox(height: 16),
@@ -330,6 +332,8 @@ Future<Uint8List> renderSchoolDocument(
               line('Student', person),
               line('Class / Roll',
                   '${text('studentClass', text('class'))} / ${text('rollNo', text('roll'))}'),
+              if (text('studentUid', text('universalUid')).isNotEmpty)
+                line('Student UID', text('studentUid', text('universalUid'))),
               pw.SizedBox(height: 15),
               pw.TableHelper.fromTextArray(
                   headers: ['Description', 'Amount'],

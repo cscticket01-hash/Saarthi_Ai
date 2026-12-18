@@ -101,8 +101,7 @@ class SchoolTemplateOfficeLayout {
     final pg=_child(section,'pgSz')??_reject('Set Word page size to A4 or Legal.');
     final format=_paper(_num(_attr(pg,'w'),0)/20,_num(_attr(pg,'h'),0)/20);
     final marginValues=['top','bottom','left','right'].map((k)=>_num(_attr(_child(section,'pgMar'),k),720)/20).toList();
-    if(marginValues.any((x)=>(x-marginValues.first).abs()>0.1))_reject('Use equal page margins.');
-    final margin=marginValues.first, width=format.width-2*margin;
+    final margin=marginValues.reduce((a,b)=>a>b?a:b).clamp(14.0,90.0), width=format.width-2*margin;
     final rows=<List<_Cell>>[];
     for(final element in body.childElements){
       if(element.name.local=='sectPr')continue;
@@ -156,8 +155,7 @@ class SchoolTemplateOfficeLayout {
     final base=stock=='9'?PdfPageFormat.a4:stock=='5'?PdfPageFormat.legal:_reject('Choose A4 or Legal Excel paper.');
     final format=_attr(setup,'orientation')=='landscape'?base.landscape:base;
     final ms=['top','bottom','left','right'].map((k)=>_num(_attr(_child(sheet,'pageMargins'),k),.5)*72).toList();
-    if(ms.any((m)=>(m-ms.first).abs()>.1))_reject('Use equal Excel print margins.');
-    final margin=ms.first;
+    final margin=ms.reduce((a,b)=>a>b?a:b).clamp(14.0,90.0);
     final sharedDoc=docs['xl/sharedStrings.xml'];
     final shared=sharedDoc==null?<String>[]:_all(sharedDoc,'si').map((s){
       if(_all(s,'r').isNotEmpty)_reject('Excel rich text cells are unsupported.');

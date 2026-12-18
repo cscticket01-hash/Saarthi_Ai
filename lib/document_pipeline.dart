@@ -361,7 +361,8 @@ class DocumentPipeline {
     final previewPages=<Uint8List>[];
     for(var index=0;index<originals.length;index++){
       final page=originals[index];
-      final remaining=scanPageImageBudget-4096-encodedImageBytes;
+      final overhead = 4096 + originals.length * 1024;
+      final remaining=scanPageImageBudget-overhead-encodedImageBytes;
       final target=(remaining~/(originals.length-index)).clamp(1,scanPageImageBudget).toInt();
       final result=await _image({
         'bytes':page['bytes'] as Uint8List,

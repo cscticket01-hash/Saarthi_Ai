@@ -13,7 +13,11 @@ Future<Uint8List> renderMaroonMarksheet(Map<String, dynamic> data, {
 }) async {
   final regular=pw.Font.ttf(await rootBundle.load('assets/id_card_regular.ttf'));
   final bold=pw.Font.ttf(await rootBundle.load('assets/id_card_bold.ttf'));
-  final pdf=pw.Document(theme:pw.ThemeData.withFont(base:regular,bold:bold));
+  final fallback=[
+    pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansBengali[wdth,wght].ttf')),
+    pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansDevanagari[wdth,wght].ttf')),
+  ];
+  final pdf=pw.Document(theme:pw.ThemeData.withFont(base:regular,bold:bold,fontFallback:fallback));
   final maroon=plain?PdfColors.black:PdfColor.fromHex('#700d20'), gold=plain?PdfColors.grey500:PdfColor.fromHex('#ba913b');
   final ivory=plain?PdfColors.white:PdfColor.fromHex('#fffdf7'), pale=plain?PdfColors.white:PdfColor.fromHex('#f3e6bc');
   String value(List<String> keys,[String fallback='-']) {
@@ -58,7 +62,7 @@ Future<Uint8List> renderMaroonMarksheet(Map<String, dynamic> data, {
   final pageCount=entries.isEmpty?1:(entries.length/perPage).ceil();
   for(var page=0;page<pageCount;page++){
     final rows=entries.skip(page*perPage).take(perPage).toList();
-    pw.Widget text(String s,{double size=11,bool heavy=false,PdfColor? color,pw.TextAlign align=pw.TextAlign.left,int lines=2})=>IdCardLayout.text(s,font:heavy?bold:regular,fontSize:size,minFontSize:7,wrap:true,maxLines:lines,overflow:'error',color:color??PdfColors.black,align:align);
+    pw.Widget text(String s,{double size=11,bool heavy=false,PdfColor? color,pw.TextAlign align=pw.TextAlign.left,int lines=2})=>IdCardLayout.text(s,font:heavy?bold:regular,fontSize:size,minFontSize:7,wrap:true,maxLines:lines,overflow:'ellipsis',color:color??PdfColors.black,align:align);
     pw.Widget at(double x,double y,double w,double h,pw.Widget child)=>pw.Positioned(left:x,top:y,child:pw.SizedBox(width:w,height:h,child:child));
     pw.Widget image(Uint8List? b)=>b==null?pw.SizedBox():IdCardLayout.image(b);
     pw.Widget box(pw.Widget child,{PdfColor? color})=>pw.Container(padding:const pw.EdgeInsets.all(8),decoration:pw.BoxDecoration(color:color,border:pw.Border.all(color:gold,width:.6)),child:child);

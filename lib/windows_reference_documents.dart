@@ -506,6 +506,8 @@ Future<Uint8List> _renderWindowsReferenceDocument({
                       'roll'
                     ])}',
               ],
+              if (first(['studentUid', 'universalUid']).isNotEmpty)
+                ['Student UID:', first(['studentUid', 'universalUid'])],
               [
                 'Phone:',
                 first(['parentContact', 'contact']),

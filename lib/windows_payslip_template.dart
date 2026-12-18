@@ -8,7 +8,11 @@ import 'package:pdf/widgets.dart' as pw;
 Future<Uint8List> renderWindowsPayslip(Map<String,dynamic> row,{String schoolName='',bool plain=false}) async {
   final regular=pw.Font.ttf(await rootBundle.load('assets/id_card_regular.ttf'));
   final bold=pw.Font.ttf(await rootBundle.load('assets/id_card_bold.ttf'));
-  final doc=pw.Document(theme:pw.ThemeData.withFont(base:regular,bold:bold));
+  final fallback=[
+    pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansBengali[wdth,wght].ttf')),
+    pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansDevanagari[wdth,wght].ttf')),
+  ];
+  final doc=pw.Document(theme:pw.ThemeData.withFont(base:regular,bold:bold,fontFallback:fallback));
   int amount(String key)=>(row[key] as num?)?.toInt()??0;
   String money(int paise)=>'Rs ${(paise/100).toStringAsFixed(2)}';
   final earnings=amount('basicPaise')+amount('allowancePaise')+amount('bonusPaise')+amount('overtimePaise');
