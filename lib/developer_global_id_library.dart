@@ -193,7 +193,7 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
       if(bytes.length>8*1024*1024)throw StateError('PDF exceeds size limit');
       final payload=<String,dynamic>{'name':title,'kind':category,'syntheticSampleConfirmed':true,
         'pdfBase64':base64Encode(bytes),if(cleanTemplate)'cleanTemplate':true,if(previous!=null)'previousId':previous['id']};
-      final preflight=cleanTemplate?const <String,dynamic>{}:await ManagedDeveloperService.call('id-library/preflight',payload);
+      final preflight=await ManagedDeveloperService.call('id-library/preflight',payload);
       if(!mounted)return;
       final detected=Map<String,dynamic>.from(preflight['category'] as Map? ?? const {});
       final actual=detected['kind']?.toString();
@@ -287,7 +287,14 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
       if(!mounted)return;
       // A real final print renderer and an independent QR decode must pass
       // before the human artwork approval. The QR is only a demo string.
-      final demo=validatedDemo??await DeveloperGlobalIdPreview.generate(reviewedPackage,reviewedKind,validateQuality:true);
+      final hasEllipsis = (reviewedPackage['manifest']?['regions'] as List? ?? const [])
+          .any((r) => r is Map && r['overflow'] == 'ellipsis' && r['key'] != 'confirmedUniversalStudentUid');
+      final demo=validatedDemo??await DeveloperGlobalIdPreview.generate(
+        reviewedPackage,
+        reviewedKind,
+        validateQuality:true,
+        allowTextTruncation:hasEllipsis,
+      );
       if(!mounted)return;
       bool checked=false;
       final approve=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(
@@ -312,7 +319,8 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
           FilledButton(onPressed:checked?()=>Navigator.pop(ctx,true):null,child:const Text('Publish free template'))])));
       if(approve!=true||!mounted)return;
       await ManagedDeveloperService.call('id-library/publish',{'id':row['id'],'sourceSha256':result['sourceSha256'],
-        'reviewConfirmed':true,'mappingRevision':result['mappingRevision']??0,'package':reviewedPackage});
+        'reviewConfirmed':true,'mappingRevision':result['mappingRevision']??0,'package':reviewedPackage,
+        if(hasEllipsis)'textFitWarningConfirmed':true});
       await refresh(background:true);
     }catch(e){if(mounted)setState(()=>message='Mapping / publication failed: $e');return;}
     finally{if(mounted)setState(()=>reviewing.remove(id));}

@@ -310,7 +310,8 @@ function createGlobalIdCardLibrary({db,bucket,now=Date.now,policyReviewed=proces
         invalid(400,'Published mapping must keep all verified artwork sides');
       if(!editing)verifySourceGeometry(clean,row.analysis?.pages);
       if(!editing&&row.packageSha256&&row.packageSha256!==packageSha256)invalid(409,'Published package is immutable; upload a new version as a new design');
-      const packagePath='global-id-card-library/verified/'+row.id+'/v'+row.version+'/'+packageSha256+'.json';
+      const nextVersion=editing ? Number(row.version||1)+1 : row.version;
+      const packagePath='global-id-card-library/verified/'+row.id+'/v'+nextVersion+'/'+packageSha256+'.json';
       const object=(await storage()).file(packagePath);
       try{await object.save(bytes,{resumable:false,validation:'crc32c',preconditionOpts:{ifGenerationMatch:0},
         metadata:{contentType:'application/json',cacheControl:'private,no-store'}});}
@@ -323,7 +324,7 @@ function createGlobalIdCardLibrary({db,bucket,now=Date.now,policyReviewed=proces
         if(editing){
           if(current?.state!=='published'||current.packageSha256!==row.packageSha256||
              current.publishedMappingDraft?.revision!==b.mappingRevision)invalid(409,'Published template or draft changed');
-          const next={packageSha256,packagePath,publishedMappingDraft:{revision:b.mappingRevision},
+          const next={version:nextVersion,packageSha256,packagePath,publishedMappingDraft:{revision:b.mappingRevision},
             reviewedBy:actor.uid,reviewedAt:now(),updatedAt:now()};
           tx.set(ref,next,{merge:true});
           return {...current,...next};

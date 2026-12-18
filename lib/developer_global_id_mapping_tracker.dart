@@ -209,7 +209,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
   }
   Map<String, Size> rememberedSizes = {};
   String get sizePreferenceKey => 'global_id_field_sizes_${widget.kind}';
-  String sizeKey(Map<String,dynamic> row) => '${row['key']}:${row['rotation']==-90 ? 'vertical' : 'horizontal'}';
+  String sizeKey(Map<String,dynamic> row) => '${row['side'] ?? 'front'}:${row['key']}:${row['rotation']==-90 ? 'vertical' : 'horizontal'}';
 
   Future<void> loadRememberedSizes() async {
     try {
@@ -666,9 +666,14 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     return weight == null ? null : [FontVariation.weight(weight)];
   }
 
+  static Color _parseHexColor(String hex) {
+    final cleaned = hex.startsWith('#') ? hex.substring(1) : hex;
+    return Color(0xFF000000 | (int.tryParse(cleaned, radix: 16) ?? 0));
+  }
+
   TextStyle demoStyle(Map<String,dynamic> row,double size) {
     final hex=(row['textColor']??'#000000').toString();
-    return TextStyle(color:Color(0xFF000000|(int.tryParse(hex.substring(1),radix:16)??0)),
+    return TextStyle(color:_parseHexColor(hex),
       fontFamily:IdCardRegion.fontFamilies[row['fontFamily']??'sans'],
       fontFamilyFallback:const ['VidyaNotoBengali','VidyaNotoDevanagari'],
       fontSize:size,height:1.25,
@@ -804,7 +809,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             ])),
           ],builder:(ctx,controller,child)=>OutlinedButton.icon(
             icon:Column(mainAxisSize:MainAxisSize.min,children:[const Text('A',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
-              Container(width:20,height:4,decoration:BoxDecoration(color:Color(0xFF000000|(int.tryParse(hex.substring(1),radix:16)??0)),border:Border.all(color:Colors.grey)))]),
+              Container(width:20,height:4,decoration:BoxDecoration(color:_parseHexColor(hex),border:Border.all(color:Colors.grey)))]),
             label:const Row(mainAxisSize:MainAxisSize.min,children:[Text('Text Colour'),Icon(Icons.arrow_drop_down)]),
             onPressed:saving?null:(){if(controller.isOpen){controller.close();}else{controller.open();}})),
         ]))));

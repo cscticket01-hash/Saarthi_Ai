@@ -147,7 +147,14 @@ class IdCardSchoolSource {
         if (photo == null) findings.add({'studentId':id,'severity':'warning','code':'MISSING_PHOTO'});
         final data = <String,dynamic>{
           'schoolId': schoolId, 'schoolName': profile['schoolName'] ?? profile['name'] ?? '',
-          'schoolAddress': profile['address'] ?? '', 'name': row['name'] ?? '',
+          'schoolAddress': profile['address'] ?? profile['schoolAddress'] ?? '',
+          'schoolLocation': profile['address'] ?? profile['schoolAddress'] ?? '',
+          'schoolEmail': profile['schoolEmail'] ?? profile['email'] ?? '',
+          'schoolContactNo': profile['schoolContactNo'] ?? profile['contactNo'] ?? profile['phone'] ?? '',
+          'name': row['name'] ?? '',
+          'email': row['email'] ?? '',
+          'bloodGroup': row['bloodGroup'] ?? '',
+          'emergencyContact': row['emergencyContact'] ?? row['parentContact'] ?? row['contact'] ?? '',
           'parentName': row['parentName'] ?? row['fatherName'] ?? '',
           'class': classId, 'studentClass': classId, 'section': row['section'] ?? '',
           'rollNo': row['rollNo']?.toString() ?? '', 'studentId': link.personId,

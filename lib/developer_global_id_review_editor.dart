@@ -118,7 +118,10 @@ class _ReviewState extends State<DeveloperGlobalIdReviewEditor>{
     key:ValueKey('${identityHashCode(row)}:$key'),initialValue:(row[key] as num?)?.toStringAsFixed(2)??'',
     keyboardType:const TextInputType.numberWithOptions(decimal:true),
     decoration:InputDecoration(labelText:key,isDense:true),
-    onChanged:(v)=>setState(()=>row[key]=double.tryParse(v))));
+    onChanged:(v){
+      final parsed=double.tryParse(v);
+      if(parsed!=null&&parsed.isFinite)setState(()=>row[key]=parsed);
+    }));
   @override Widget build(BuildContext context){
     final w=n(page,'canvasWidth'),h=n(page,'canvasHeight');
     final visible=slots.where((r)=>r['side']==side).toList();
@@ -197,7 +200,10 @@ class _ReviewState extends State<DeveloperGlobalIdReviewEditor>{
                 onChanged:busy?null:(value)=>setState(()=>row['align']=value),
               ),
               SizedBox(width:110,child:TextFormField(initialValue:row['textColor']?.toString()??'#000000',decoration:const InputDecoration(labelText:'Text colour'),
-                onChanged:(v)=>row['textColor']=v)),
+                onChanged:(v){
+                  final trimmed=v.trim();
+                  if(RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(trimmed))setState(()=>row['textColor']=trimmed);
+                })),
               FilterChip(label:const Text('Wrap'),selected:row['wrap']==true,onSelected:busy?null:(v)=>setState(()=>row['wrap']=v)),
             ],
             if(row['key']=='photo')FilterChip(label:const Text('Oval'),selected:row['oval']==true,onSelected:busy?null:(v)=>setState(()=>row['oval']=v)),

@@ -130,6 +130,8 @@ class IdCardLayout {
     pw.TextAlign align = pw.TextAlign.left,
     String? fieldName,
     List<String> optionalParts = const [],
+    bool italic = false,
+    bool underline = false,
   }) =>
       pw.LayoutBuilder(
         builder: (context, constraints) {
@@ -179,6 +181,8 @@ class IdCardLayout {
                 font: font,
                 fontSize: fitted.fontSize,
                 color: color,
+                fontStyle: italic ? pw.FontStyle.italic : pw.FontStyle.normal,
+                decoration: underline ? pw.TextDecoration.underline : null,
               ),
             ),
           );

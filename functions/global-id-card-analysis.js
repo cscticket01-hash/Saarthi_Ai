@@ -64,6 +64,11 @@ const decode=s=>s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>'
 function parseCandidates(xml){
  const pages=[...xml.matchAll(/<page\s+width="([\d.]+)"\s+height="([\d.]+)"[^>]*>([\s\S]*?)<\/page>/g)];
  if(pages.length<1||pages.length>2)throw Object.assign(Error('Only one or two ID card pages are supported'),{status:400,publicMessage:true});
+ if(pages.length===2){
+  const w0=Number(pages[0][1]),h0=Number(pages[0][2]),w1=Number(pages[1][1]),h1=Number(pages[1][2]);
+  if(Math.abs(w0-w1)>1.5||Math.abs(h0-h1)>1.5)
+    throw Object.assign(Error('Front and back PDF pages must have the same size and orientation'),{status:400,publicMessage:true});
+ }
  return pages.map((page,n)=>{
   const width=Number(page[1]),height=Number(page[2]);
   if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0||width*25.4/72>150||height*25.4/72>150)throw Object.assign(Error('PDF page is not a supported ID card size'),{status:400,publicMessage:true});

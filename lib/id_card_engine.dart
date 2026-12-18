@@ -130,12 +130,14 @@ class IdCardEngine {
   static String _romanClass(String value) {
     const grades = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII',
       'IX', 'X', 'XI', 'XII'];
-    final suffix = value.trim().toUpperCase().replaceFirst(
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return '';
+    final suffix = trimmed.toUpperCase().replaceFirst(
       RegExp(r'^CLASS(?:\s+|\s*[-:]\s*|(?=\d))'), '',
     );
     final grade = int.tryParse(suffix);
-    if (grade != null) return grade >= 1 && grade <= 12 ? grades[grade - 1] : '';
-    return grades.contains(suffix) ? suffix : '';
+    if (grade != null) return grade >= 1 && grade <= 12 ? grades[grade - 1] : trimmed;
+    return grades.contains(suffix) ? suffix : trimmed;
   }
 
   static String regionText(IdCardManifest template, IdCardRegion region, Map<String, dynamic> data) {
@@ -176,11 +178,20 @@ class IdCardEngine {
       }
       return {...data,'name':first(['name','studentName','teacherName']),
         'schoolName':first(['schoolName','nameOfSchool']),
+        'schoolAddress':first(['schoolAddress','schoolLocation','address']),
         'schoolLocation':first(['schoolLocation','schoolAddress']),
+        'schoolEmail':first(['schoolEmail','email']),
+        'schoolContactNo':first(['schoolContactNo','contactNo','phone']),
         'email':first(['email']),
         'parentName':first(['parentName','fatherName','guardianName']),
         'dob':first(['dateOfBirth','dob']),'class':_romanClass(first(['studentClass','class'])),
+        'section':first(['section']),
         'rollNo':first(['rollNo','roll']),'contact':first(['parentContact','contact','contactNo','phone']),
+        'employeeId':first(['employeeId','teacherId','staffId']),
+        'designation':first(['designation','role']),
+        'subject':first(['subject']),
+        'bloodGroup':first(['bloodGroup']),
+        'emergencyContact':first(['emergencyContact','parentContact','contact']),
         'address':data['streetAddress'] != null ? first(['streetAddress']) : first(['address']),
         'district':first(['district']),
         'pinCode':first(['pinCode','pin','pincode']),'session':first(['academicSession','session','academicYear']),
@@ -523,6 +534,8 @@ class PreparedIdCard {
                           minFontSize: r.minFontSize,
                           wrap: r.wrap,
                           maxLines: r.maxLines,
+                          italic: r.italic,
+                          underline: r.underline,
                           overflow: r.key == 'confirmedUniversalStudentUid' || (IdCardIdentity.isGlobalId(template.id) &&
                                   !r.textFitWarningAccepted) ? 'error' : r.overflow,
                           fieldName: IdCardIdentity.isGlobalId(template.id)?'${r.key} (${r.side})':null,

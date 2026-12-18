@@ -215,7 +215,7 @@ class WindowsDocumentTemplates {
         },
         'schoolAddress':profile['address'] ?? profile['schoolAddress'] ?? '',
         'schoolLocation':profile['address'] ?? profile['schoolAddress'] ?? '',
-        'designation':data['designation'] ?? data['role'] ?? (kind == 'studentId' ? 'Student' : 'Teacher'),
+        'designation':data['designation'] ?? data['role'] ?? (kind == 'studentId' ? 'Student' : kind == 'teacherId' ? 'Teacher' : 'Staff'),
         'rollNo':data['rollNo'] ?? data['roll'] ?? data['employeeId'] ?? data['teacherId'] ?? '',
         'parentName':data['parentName'] ?? data['fatherName'] ?? '',
       },
@@ -2290,7 +2290,7 @@ class _SchoolDocumentTemplatesScreenState
                           i < 0
                               ? 'No decorative template'
                               : entry != null && IdCardCatalog.isGlobalId(entry.id)
-                              ? 'Global library • Verified layout'
+                              ? 'Verified • ${(portrait ? 'Portrait' : 'Landscape')} • Front / Back'
                               : entry?.id == greenBlueStudentTemplateId
                               ? 'Front only • 85.6 × 54.1 mm'
                               : portrait

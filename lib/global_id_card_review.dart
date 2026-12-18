@@ -442,7 +442,7 @@ class GlobalIdCardReview {
   static Uint8List reconstructArtwork(Uint8List bytes,IdCardManifest manifest,String side,List<Map<String,dynamic>> masks){
     if(bytes.length>8*1024*1024)throw const FormatException('Source raster is too large.');
     final decoded=img.decodePng(bytes);
-    if(decoded==null||decoded.width*decoded.height>6000000||
+    if(decoded==null||decoded.width*decoded.height>20000000||
        (decoded.width/decoded.height-manifest.width/manifest.height).abs()>.01)
       throw const FormatException('Automatic background repair needs a bounded source raster.');
     final source=decoded.convert(format:img.Format.uint8,numChannels:4),output=img.Image.from(source);

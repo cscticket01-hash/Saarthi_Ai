@@ -26,8 +26,13 @@ class WindowsTemplateThumbnailQueue {
         if(!valid())return null;
         try{
           final bytes=await render(valid);
-          return valid()?bytes:null;
+          if (!valid() || bytes == null) {
+            _cache.remove(key);
+            return null;
+          }
+          return bytes;
         }catch(error,stack){
+          _cache.remove(key);
           WindowsRuntimeDiagnostics.record('template.thumbnail_failed',error:error,stack:stack);
           return null;
         }
