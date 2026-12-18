@@ -227,6 +227,84 @@ function createSchoolAdminSecurity({db, auth, now=Date.now}) {
         denied(403,'ADMIN_APPROVAL_REQUIRED','Verify Admin Password for this action');
       return {success:true,schoolId:identity.schoolId,authorized:true};
     }
+    if (operation === 'section-status') {
+      const snap = await db.collection('school_admin_security/' + identity.schoolId + '/section_locks').get();
+      const sections = {};
+      for (const doc of snap.docs) {
+        const d = doc.data() || {};
+        sections[doc.id] = { configured: true, enabled: d.enabled !== false };
+      }
+      return { success: true, schoolId: identity.schoolId, sections };
+    }
+    if (operation === 'section-set') {
+      const sectionKey = String(body.sectionKey || '');
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(sectionKey)) {
+        denied(400, 'SECTION_KEY_INVALID', 'Invalid section lock key');
+      }
+      const password = body.password;
+      if (typeof password !== 'string' || password.length < 4 || password.length > PASSWORD_MAX || password.trim() !== password) {
+        denied(400, 'SECTION_PASSWORD_POLICY', 'Section password must be 4–128 characters without surrounding spaces');
+      }
+      const salt = randomBytes(16).toString('hex');
+      const derived = await passwordHash(password, salt);
+      const secRef = db.doc('school_admin_security/' + identity.schoolId + '/section_locks/' + sectionKey);
+      await secRef.set({
+        schoolId: identity.schoolId,
+        sectionKey,
+        hashVersion: 1,
+        salt,
+        passwordHash: derived,
+        enabled: body.enabled !== false,
+        updatedAt: now(),
+        updatedBy: identity.uid,
+        failedAttempts: 0,
+        lockUntil: 0,
+      });
+      return { success: true, schoolId: identity.schoolId, sectionKey, configured: true, enabled: body.enabled !== false };
+    }
+    if (operation === 'section-toggle') {
+      const sectionKey = String(body.sectionKey || '');
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(sectionKey)) {
+        denied(400, 'SECTION_KEY_INVALID', 'Invalid section lock key');
+      }
+      const secRef = db.doc('school_admin_security/' + identity.schoolId + '/section_locks/' + sectionKey);
+      const snap = await secRef.get();
+      if (!snap.exists) denied(409, 'SECTION_PASSWORD_NOT_CONFIGURED', 'Configure section password first');
+      const enabled = body.enabled === true;
+      await secRef.update({ enabled, updatedAt: now(), updatedBy: identity.uid });
+      return { success: true, schoolId: identity.schoolId, sectionKey, enabled };
+    }
+    if (operation === 'section-verify') {
+      const sectionKey = String(body.sectionKey || '');
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(sectionKey)) {
+        denied(400, 'SECTION_KEY_INVALID', 'Invalid section lock key');
+      }
+      const secRef = db.doc('school_admin_security/' + identity.schoolId + '/section_locks/' + sectionKey);
+      const snap = await secRef.get();
+      if (!snap.exists) denied(409, 'SECTION_PASSWORD_NOT_CONFIGURED', 'Section password not configured');
+      const current = snap.data() || {};
+      if (Number(current.lockUntil || 0) > now()) {
+        denied(429, 'SECTION_PASSWORD_LOCKED', 'Section password temporarily locked. Retry later');
+      }
+      const pw = body.password;
+      if (typeof pw !== 'string' || pw.length > PASSWORD_MAX || !/^[a-f0-9]{32}$/.test(current.salt || '') || !/^[a-f0-9]{64}$/.test(current.passwordHash || '')) {
+        denied(401, 'SECTION_PASSWORD_INVALID', 'Section password is incorrect');
+      }
+      const candidate = await passwordHash(pw, current.salt);
+      const ok = timingSafeEqual(Buffer.from(candidate, 'hex'), Buffer.from(current.passwordHash, 'hex'));
+      if (!ok) {
+        const failures = Number(current.failedAttempts || 0) + 1;
+        await secRef.update({
+          failedAttempts: failures >= LOCK_AFTER_FAILURES ? 0 : failures,
+          lockUntil: failures >= LOCK_AFTER_FAILURES ? now() + LOCK_DURATION_MS : 0,
+        });
+        denied(401, 'SECTION_PASSWORD_INVALID', 'Section password is incorrect');
+      }
+      if (Number(current.failedAttempts || 0) > 0) {
+        await secRef.update({ failedAttempts: 0, lockUntil: 0 });
+      }
+      return { success: true, schoolId: identity.schoolId, sectionKey, verified: true };
+    }
     denied(400, 'ADMIN_SECURITY_OPERATION_INVALID', 'Unknown school Admin Security operation');
   }
 

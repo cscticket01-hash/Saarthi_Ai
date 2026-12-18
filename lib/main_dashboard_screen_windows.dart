@@ -410,12 +410,41 @@ class WindowsSectionLocks {
     return bits==0;
   }
 
+  static Future<bool> get _isManaged async =>
+      (await CentralSchoolCloud.saved())['managed'] == true;
+
+  static Future<Map<String, dynamic>> _securityCall(Map<String, dynamic> body) async {
+    return ManagedSchoolSession.call('managed/admin/security', body);
+  }
+
   static Future<bool> configured(String sectionKey) async {
+    if (await _isManaged) {
+      try {
+        final res = await _securityCall({'operation': 'section-status'});
+        final sections = res['sections'];
+        if (sections is Map && sections[sectionKey] is Map) {
+          return (sections[sectionKey] as Map)['configured'] == true;
+        }
+        if (res['success'] == true) return false;
+      } catch (_) {}
+    }
     final value=await _secure.read(key:await _passwordKey(sectionKey));
     return value?.isNotEmpty ?? false;
   }
 
   static Future<bool> enabled(String sectionKey) async {
+    if (await _isManaged) {
+      try {
+        final res = await _securityCall({'operation': 'section-status'});
+        final sections = res['sections'];
+        if (res['success'] == true) {
+          final entry = sections is Map ? sections[sectionKey] : null;
+          final on = entry is Map && entry['configured'] == true && entry['enabled'] == true;
+          await _secure.write(key: await _enabledKey(sectionKey), value: on ? 'true' : 'false');
+          return on;
+        }
+      } catch (_) {}
+    }
     if (!await configured(sectionKey))return false;
     final value=await _secure.read(key:await _enabledKey(sectionKey));
     return value == null || value == 'true';
@@ -426,6 +455,25 @@ class WindowsSectionLocks {
     required String password,
   }) async {
     if(password.isEmpty||password.length>128)return false;
+    if (await _isManaged) {
+      try {
+        final res = await _securityCall({
+          'operation': 'section-verify',
+          'sectionKey': sectionKey,
+          'password': password,
+        });
+        if (res['verified'] == true) {
+          try {
+            await _secure.write(key: await _passwordKey(sectionKey), value: await _hashPassword(password));
+            await _secure.write(key: await _enabledKey(sectionKey), value: 'true');
+          } catch (_) {}
+          return true;
+        }
+        return false;
+      } on CentralCloudException catch (e) {
+        if (e.status != null && e.status! < 500) return false;
+      } catch (_) {}
+    }
     final storageKey=await _passwordKey(sectionKey);
     final stored=await _secure.read(key:storageKey);
     if(stored==null||stored.isEmpty)return false;
@@ -452,6 +500,14 @@ class WindowsSectionLocks {
     required String password,
   }) async {
     _validatePassword(sectionKey,password);
+    if (await _isManaged) {
+      await _securityCall({
+        'operation': 'section-set',
+        'sectionKey': sectionKey,
+        'password': password,
+        'enabled': true,
+      });
+    }
     final secret=await _hashPassword(password);
     await _secure.write(key:await _passwordKey(sectionKey),value:secret);
     await _secure.write(key:await _enabledKey(sectionKey),value:'true');
@@ -467,6 +523,14 @@ class WindowsSectionLocks {
     if(!await verify(sectionKey:sectionKey,password:currentPassword))
       throw StateError('Current section password galat hai.');
     _validatePassword(sectionKey,newPassword);
+    if (await _isManaged) {
+      await _securityCall({
+        'operation': 'section-set',
+        'sectionKey': sectionKey,
+        'password': newPassword,
+        'enabled': true,
+      });
+    }
     final secret=await _hashPassword(newPassword);
     await _secure.write(key:await _passwordKey(sectionKey),value:secret);
     await _secure.write(key:await _enabledKey(sectionKey),value:'true');
@@ -478,6 +542,13 @@ class WindowsSectionLocks {
   }) async {
     if(value && !await configured(sectionKey))
       throw StateError('Pehle section password add karein.');
+    if (await _isManaged) {
+      await _securityCall({
+        'operation': 'section-toggle',
+        'sectionKey': sectionKey,
+        'enabled': value,
+      });
+    }
     await _secure.write(key:await _enabledKey(sectionKey),
       value:value?'true':'false');
   }
@@ -10215,7 +10286,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
                       child: Text(
                         secondsLeft > 0
                             ? 'Student Directory verify karein... Password option $secondsLeft sec baad unlock hoga.'
-                            : 'Verification time complete. Ab App Lock Password enter karein.',
+                            : 'Verification time complete. Ab Admin Panel Password enter karein.',
                         style: TextStyle(fontFamily: 'Segoe UI', 
                           color: secondsLeft > 0
                               ? Colors.orangeAccent
@@ -10233,7 +10304,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
                       style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                       onChanged: (_) => setDialogState(() {}),
                       decoration: InputDecoration(
-                        labelText: 'App Lock Password',
+                        labelText: 'Admin Panel Password',
                         labelStyle:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
                         prefixIcon: Icon(
                           Icons.lock_outline_rounded,
@@ -10285,6 +10356,10 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
   }
 
   Future<void> _verifyCurrentAdminPassword(String password) async {
+    if (!kIsWeb && await WindowsAdminSecurity.configured()) {
+      await WindowsAdminSecurity.unlock(password);
+      return;
+    }
     final user = FirebaseAuth.instance.currentUser;
     final email = user?.email?.trim() ?? '';
 
@@ -20986,7 +21061,7 @@ class _AdvancedStudentUidSettingsPanelState
                       child: Text(
                         secondsLeft > 0
                             ? 'Student Directory verify karein... Password option $secondsLeft sec baad unlock hoga.'
-                            : 'Verification time complete. Ab App Lock Password enter karein.',
+                            : 'Verification time complete. Ab Admin Panel Password enter karein.',
                         style: TextStyle(fontFamily: 'Segoe UI', 
                           color: secondsLeft > 0
                               ? Colors.orangeAccent
@@ -21004,7 +21079,7 @@ class _AdvancedStudentUidSettingsPanelState
                       style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                       onChanged: (_) => setDialogState(() {}),
                       decoration: InputDecoration(
-                        labelText: 'App Lock Password',
+                        labelText: 'Admin Panel Password',
                         labelStyle:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54)),
                         prefixIcon: Icon(
                           Icons.lock_outline_rounded,
@@ -21056,6 +21131,10 @@ class _AdvancedStudentUidSettingsPanelState
   }
 
   Future<void> _verifyCurrentAdminPassword(String password) async {
+    if (!kIsWeb && await WindowsAdminSecurity.configured()) {
+      await WindowsAdminSecurity.unlock(password);
+      return;
+    }
     final user = FirebaseAuth.instance.currentUser;
     final email = user?.email?.trim() ?? '';
 
@@ -21529,7 +21608,7 @@ class _AdvancedStudentUidSettingsPanelState
               title: 'Enable Student UID',
               subtitle: _uidMasterEnabled
                   ? 'TEST UID assignment active hai.'
-                  : 'ON karne par 20 sec warning + App Lock Password verification hoga.',
+                  : 'ON karne par 20 sec warning + Admin Panel Password verification hoga.',
               value: _uidMasterEnabled,
               onChanged: _setUidMasterEnabled,
             ),
