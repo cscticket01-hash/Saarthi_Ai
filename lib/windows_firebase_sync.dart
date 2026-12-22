@@ -827,7 +827,13 @@ class WindowsFirebaseRemote {
         return null;
       }
       delta=buildRecordFieldPatch(item['collection'],found,item['data']);
-      if(delta==null)throw FieldDeltaUnavailable();
+      if(delta==null){
+        if(sameSavedRecord(item['collection'],found,item['data'])){
+          await WindowsLocalFirestoreSyncControl.runWithoutSyncTracking(()=>ref.delete());
+          return null;
+        }
+        throw FieldDeltaUnavailable();
+      }
     }
     final patch=recordFieldPatchSupported&&delta!=null;
     final source=Map<String,dynamic>.from(patch?delta!['set'] as Map:item['data'] as Map);

@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'windows_bulk_id_download.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -679,6 +680,26 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                             ),
                           ),
                           const SizedBox(width: 12),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              final rows = staff.where((p) =>
+                                  OtherStaffDirectory.categoryFor(p) == category &&
+                                  p['active'] != false &&
+                                  '${p['name']} ${p['employeeId']} ${OtherStaffDirectory.suggestedDesignation(p)}'
+                                      .toLowerCase()
+                                      .contains(search)).toList();
+                              WindowsBulkIdDownloader.download(
+                                context,
+                                kind: 'otherStaffId',
+                                title: 'Download $category ID Cards',
+                                rows: rows,
+                                defaultFilename: '${category.replaceAll(' ', '_')}_ID_Cards.pdf',
+                              );
+                            },
+                            icon: const Icon(Icons.badge_outlined),
+                            label: const Text('Bulk ID Cards'),
+                          ),
+                          const SizedBox(width: 8),
                           FilledButton.icon(
                             onPressed: () => _edit(),
                             icon: const Icon(Icons.person_add),

@@ -37,7 +37,11 @@ class _DocumentScanEditorState extends State<DocumentScanEditor> {
     corners = crop == null ? full.toList() : [for(var i=0;i<8;i+=2)
       Offset((crop[i] as num).toDouble(),(crop[i+1] as num).toDouble())];
     rotation = ((e['manualEdit'] as List?)?[4] as num? ?? 0).toInt();
-    filter = e['scanFilter']?.toString() ?? 'auto';
+    filter = const {'auto', 'whiteboard'}.contains(e['scanFilter']?.toString())
+        ? e['scanFilter'].toString()
+        : e['scanFilter']?.toString() == 'grayscale'
+            ? 'whiteboard'
+            : 'auto';
     brightness = (e['brightness'] as num? ?? 0).toDouble();
     contrast = (e['contrast'] as num? ?? 0).toDouble();
   }
@@ -48,8 +52,8 @@ class _DocumentScanEditorState extends State<DocumentScanEditor> {
   }
   static const full = [Offset.zero, Offset(1, 0), Offset(1, 1), Offset(0, 1)];
   static const filters = {
-    'original': 'Original color', 'auto': 'Auto-color',
-    'lightText': 'Light text', 'grayscale': 'Grayscale', 'whiteboard': 'Whiteboard',
+    'auto': 'Colour (Clean)',
+    'whiteboard': 'Black & White',
   };
 
   @override
@@ -65,10 +69,14 @@ class _DocumentScanEditorState extends State<DocumentScanEditor> {
     ];
     final edit = e['manualEdit'] as List?;
     rotation = edit == null ? 0 : (edit[4] as num).toInt();
-    filter = e['scanFilter']?.toString() ?? 'auto';
+    filter = const {'auto', 'whiteboard'}.contains(e['scanFilter']?.toString())
+        ? e['scanFilter'].toString()
+        : e['scanFilter']?.toString() == 'grayscale'
+            ? 'whiteboard'
+            : 'auto';
     brightness = (e['brightness'] as num? ?? 0).toDouble();
     contrast = (e['contrast'] as num? ?? 0).toDouble();
-    if (widget.initialTool == 'crop' && crop == null) {
+    if (crop == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) autoDetect();
       });
@@ -156,9 +164,14 @@ class _DocumentScanEditorState extends State<DocumentScanEditor> {
   });
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return AlertDialog(
     title: const Text('Smart Scan • Edit document'),
-    content: SizedBox(width: 820, height: 570, child: Column(children: [
+    content: SizedBox(
+      width: (size.width - 64).clamp(300.0, 820.0).toDouble(),
+      height: (size.height - 160).clamp(320.0, 570.0).toDouble(),
+      child: Column(children: [
       Expanded(child: DecoratedBox(
         decoration: BoxDecoration(color: const Color(0xff24262b),
           borderRadius: BorderRadius.circular(8)),
@@ -226,6 +239,7 @@ class _DocumentScanEditorState extends State<DocumentScanEditor> {
         onPressed: busy ? null : () => render(apply: true), child: const Text('Apply')),
     ],
   );
+  }
 }
 
 class _CropSurface extends StatefulWidget {

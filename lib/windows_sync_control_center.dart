@@ -653,21 +653,27 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
     guard();
     if (mounted) setState(() {
       diagnostics = before;
-      notice = 'Checking retained operations using existing safe reconciliation';
+      notice = 'Repairing stuck items and checking school server sync...';
     });
-    // Do not call requestSync: that command intentionally resumes a pause and
-    // enables explicit retry. Automatic repair must retain provider deadlines.
+    await engine.repairRecoverableItems();
+    guard();
     await engine.syncNow();
     guard();
     final after = await engine.safeQueueDiagnostics();
     guard();
-    if (mounted) setState(() {
-      diagnostics = after;
-      notice = 'Safe repair pass returned. Device queue: '
-          '${before['foregroundQueueCount']} → ${after['foregroundQueueCount']}. '
-          'Cloud-owned pending: ${after['cloudflareOwnedPendingDriveCount']}. '
-          'Only verified receipts establish completion; unresolved work is retained.';
-    });
+    if (mounted) {
+      final beforeCount = (before['foregroundQueueCount'] as num?)?.toInt() ?? 0;
+      final afterCount = (after['foregroundQueueCount'] as num?)?.toInt() ?? 0;
+      final fixed = (beforeCount - afterCount).clamp(0, beforeCount);
+      setState(() {
+        diagnostics = after;
+        notice = afterCount == 0
+            ? 'All pending items synced cleanly.'
+            : fixed > 0
+                ? '$fixed item(s) repaired and synced. $afterCount item(s) still waiting.'
+                : 'Repair check finished. $afterCount item(s) still need internet or review.';
+      });
+    }
   }
 
   Future<void> _checkCloudHealth() async {
@@ -1982,13 +1988,55 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
                               children: [
                                 metric(
                                   'Pending uploads',
-                                  '${details['pending'] ?? 'Not measured'}',
+                                  '${details['pending'] ?? 0}',
                                 ),
-
                                 metric(
-                                  'Retained verified cloud receipts',
-                                  '${details['verifiedReceiptCount'] ?? 'Not measured'}',
+                                  'Last verified cloud ACK',
+                                  stamp(details['lastCloudAckMillis']),
                                 ),
+                                metric('Local database health', localHealth),
+                                metric('School cloud health', cloudHealth),
+                                metric(
+                                  'Conflict count',
+                                  details['items'] is! List
+                                      ? '0'
+                                      : '${items.where((item) => item['syncState'] == 'conflict').length}',
+                                ),
+                                metric(
+                                  'Failed / needs review',
+                                  details['items'] is! List
+                                      ? '0'
+                                      : '${items.where((item) => {'failed', 'needsAttention'}.contains(item['syncState'])).length}',
+                                ),
+                                metric('Local PC volume usage', diskLabel),
+                                if (storageEvidence != null)
+                                  metric(
+                                    'School Drive storage',
+                                    '${storageEvidence!['partial'] == true ? 'At least ' : ''}${bytesLabel(storageEvidence!['driveBytes'] as int)} — measured ${stamp(storageEvidence!['measuredAt'])}',
+                                  ),
+                                if (lastBackupAt != null)
+                                  metric(
+                                    'Last local backup',
+                                    stamp(lastBackupAt),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            ExpansionTile(
+                              tilePadding: EdgeInsets.zero,
+                              title: const Text(
+                                'Detailed Sync Telemetry',
+                                style: TextStyle(fontFamily: 'Segoe UI', fontSize: 15, fontWeight: FontWeight.w600),
+                              ),
+                              children: [
+                                Wrap(
+                                  spacing: 12,
+                                  runSpacing: 12,
+                                  children: [
+                                    metric(
+                                      'Retained verified cloud receipts',
+                                      '${details['verifiedReceiptCount'] ?? 'Not measured'}',
+                                    ),
                                 metric(
                                   'Last verified cloud ACK',
                                   stamp(details['lastCloudAckMillis']),
@@ -2205,6 +2253,8 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
                                 ),
                               ],
                             ),
+                              ],
+                            ),
                             const SizedBox(height: 20),
                             SizedBox(key: _backupKey),
                             SizedBox(key: _settingsKey),
@@ -2292,37 +2342,40 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
                                   ),
                                 ),
                             ],
-                            const Text(
-                              'Observed downloads — current school',
-                              style: TextStyle(fontFamily: 'Segoe UI', fontSize: 20),
-                            ),
-                            const Text(
-                              'Local readback verifies stored record content, not a server upload ACK. File bytes and cloud-wide completeness remain Unknown. In-progress observations retained after a stopped sync require retry.',
-                            ),
-                            for (final raw
-                                in (details['downloads'] as List? ??
-                                        <dynamic>[])
-                                    .where(
-                                      (row) =>
-                                          row is Map &&
-                                          row['schoolId'] ==
-                                              db.activeProfileIdentity['schoolSyncId'],
-                                    ))
-                              Builder(
-                                builder: (context) {WindowsAppearance.watch(context);
-                                  final row = Map<String, dynamic>.from(
-                                    raw as Map,
-                                  );
-                                  return ListTile(
-                                    title: Text(
-                                      '${row['collection']} • ${row['state'] == 'downloading' && !engine.isSyncing ? 'Interrupted / retry required' : row['state']}',
-                                    ),
-                                    subtitle: Text(
-                                      'Observed: ${stamp(row['observedAt'])}\nAwaiting verified storage: ${row['remaining']} • Verified records: ${row['verified']} • Local edits / review: ${row['blocked']}\nLast verified local download readback: ${stamp(row['lastVerifiedLocalReadbackAt'])}',
-                                    ),
-                                  );
-                                },
+                            ExpansionTile(
+                              tilePadding: EdgeInsets.zero,
+                              title: const Text(
+                                'Synced table details',
+                                style: TextStyle(fontFamily: 'Segoe UI', fontSize: 16, fontWeight: FontWeight.w600),
                               ),
+                              children: [
+                                for (final raw
+                                    in (details['downloads'] as List? ??
+                                            <dynamic>[])
+                                        .where(
+                                          (row) =>
+                                              row is Map &&
+                                              row['schoolId'] ==
+                                                  db.activeProfileIdentity['schoolSyncId'],
+                                        ))
+                                  Builder(
+                                    builder: (context) {WindowsAppearance.watch(context);
+                                      final row = Map<String, dynamic>.from(
+                                        raw as Map,
+                                      );
+                                      return ListTile(
+                                        dense: true,
+                                        title: Text(
+                                          '${row['collection']} • ${row['state'] == 'downloading' && !engine.isSyncing ? 'Interrupted / retry required' : row['state']}',
+                                        ),
+                                        subtitle: Text(
+                                          'Verified records: ${row['verified']} • Observed: ${stamp(row['observedAt'])}',
+                                        ),
+                                      );
+                                    },
+                                  ),
+                              ],
+                            ),
                             const Divider(height: 32),
                             const Divider(height: 32),
                             const Text(

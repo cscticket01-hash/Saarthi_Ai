@@ -63,11 +63,18 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
         uid = saved['uid']?.toString() ?? '';
     var source = saved['photoUrl']?.toString() ?? '';
     if (uid.isEmpty) return;
-    final connectedPhoto = await WindowsGoogleProfileStore().photo(
+    var connectedPhoto = await WindowsGoogleProfileStore().photo(
       uid: uid,
       school: school,
       email: saved['email']?.toString() ?? '',
     );
+    if (connectedPhoto.isEmpty && (saved['googleEmail']?.toString().trim().isNotEmpty ?? false)) {
+      connectedPhoto = await WindowsGoogleProfileStore().photo(
+        uid: uid,
+        school: school,
+        email: saved['googleEmail']!.toString(),
+      );
+    }
     if (connectedPhoto.isNotEmpty) source = connectedPhoto;
     bool own() =>
         mounted &&

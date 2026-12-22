@@ -697,6 +697,10 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     }
   }
 
+  Future<void> repairRecoverableItems() async {
+    await _autoRepairRecoverableAttention(_activeProfileId, _activeSchoolSyncId, force: true);
+  }
+
   /// Automatically reopens `needsAttention` items caused by transient server 5xx,
   /// timeout, or network failures once protocol health (`2/2`) is verified again.
   Future<void> _autoRepairRecoverableAttention(

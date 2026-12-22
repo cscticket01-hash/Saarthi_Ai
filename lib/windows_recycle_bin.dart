@@ -24,7 +24,7 @@ class _WindowsRecycleBinState extends State<WindowsRecycleBin> {
   late final school = db.activeProfileIdentity['schoolSyncId']?.toString() ?? '';
   final clock = Stopwatch();
   Timer? timer;
-  String collection = 'students_directory', message = '';
+  String collection = 'students_directory', message = '', search = '';
   bool busy = false, verified = false, partial = false;
   int serverNow = 0;
   String? nextAfter;
@@ -32,6 +32,21 @@ class _WindowsRecycleBinState extends State<WindowsRecycleBin> {
   List<Map<String, dynamic>> localEntries = [];
   bool localVerified = false;
   static const categories = ['students_directory','teachers_directory','documents','fee_payments','fee_ledger','teacher_salary','school_expenses','attendance_records','school_notices','school_calendar','exams','exam_center_results','exam_results'];
+  static const categoryLabels = <String, String>{
+    'students_directory': 'Students',
+    'teachers_directory': 'Teachers & Staff',
+    'documents': 'Documents',
+    'fee_payments': 'Fee Payments',
+    'fee_ledger': 'Fee Ledger',
+    'teacher_salary': 'Staff Salary',
+    'school_expenses': 'School Expenses',
+    'attendance_records': 'Attendance',
+    'school_notices': 'Notices',
+    'school_calendar': 'School Calendar',
+    'exams': 'Exams',
+    'exam_center_results': 'Exam Results (Center)',
+    'exam_results': 'Exam Results',
+  };
   @override
   void initState() {
     super.initState();
@@ -142,49 +157,102 @@ class _WindowsRecycleBinState extends State<WindowsRecycleBin> {
       if(mounted)setState(()=>message='Restore requires review, current school administrator authorization, or an existing request retry. Deletion, snapshots and pending records are retained.');
     } finally {if(mounted)setState(()=>busy=false);}
   }
-  String stamp(dynamic value)=>value is int ? DateTime.fromMillisecondsSinceEpoch(value).toLocal().toString() : 'Unknown';
+  String stamp(dynamic value) {
+    if (value is! int || value <= 0) return 'Unknown';
+    final dt = DateTime.fromMillisecondsSinceEpoch(value).toLocal();
+    return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  String daysLeftLabel(int ms) {
+    if (ms <= 0) return 'Expired';
+    final days = (ms / 86400000).ceil();
+    return days == 1 ? '1 day left' : '$days days left';
+  }
+
   @override
-  Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('Protected Recycle Bin')),
+  Widget build(BuildContext context) {
+    final q = search.trim().toLowerCase();
+    final filteredLocal = q.isEmpty
+        ? localEntries
+        : localEntries.where((row) {
+            final snap = row['snapshot'] as Map;
+            final text = '${snap['name'] ?? ''} ${snap['studentName'] ?? ''} ${snap['teacherName'] ?? ''} ${snap['title'] ?? ''} ${snap['receiptNo'] ?? ''} ${row['documentId']}'.toLowerCase();
+            return text.contains(q);
+          }).toList();
+    final filteredCloud = q.isEmpty
+        ? entries
+        : entries.where((row) => '${row['name'] ?? ''} ${row['id']}'.toLowerCase().contains(q)).toList();
+    return Scaffold(
+    appBar:AppBar(title:const Text('Recycle Bin')),
     body:ListView(padding:const EdgeInsets.all(24),children:[
-      const Text('Deleted records stay recoverable for 30 days. Select a category below to view or restore deleted items.'),
-      const SizedBox(height: 8),
-      DropdownButton<String>(value:collection,items:[for(final c in categories)DropdownMenuItem(value:c,child:Text(c))],onChanged:busy?null:(value){if(value!=null){setState(() {collection=value;entries=[];});unawaited(_load());}}),
-      Wrap(spacing:12,children:[OutlinedButton(onPressed:busy?null:()=>_load(),child:const Text('Refresh Recycle Bin')),if(partial)OutlinedButton(onPressed:busy?null:()=>_load(more:true),child:const Text('Load more'))]),
-      if(busy)const LinearProgressIndicator(),if(message.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:SelectableText(message)),
+      const Text('Deleted items stay recoverable for 30 days.'),
       const SizedBox(height: 12),
-      const Text('Offline Deletion Snapshots',style:TextStyle(fontFamily: 'Segoe UI', fontSize:18,fontWeight:FontWeight.w600)),
-      Text(localVerified && db.activeProfileId==origin ? '${localEntries.length} local snapshot(s) in $collection.' : 'Local snapshot inventory unverified.'),
-      if(db.activeProfileId==origin)for(final row in localEntries) ...[
+      Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        SizedBox(
+          width: 240,
+          child: DropdownButtonFormField<String>(
+            value: collection,
+            decoration: const InputDecoration(labelText: 'Category', isDense: true, border: OutlineInputBorder()),
+            items: [for (final c in categories) DropdownMenuItem(value: c, child: Text(categoryLabels[c] ?? c))],
+            onChanged: busy ? null : (value) {
+              if (value != null) {
+                setState(() { collection = value; entries = []; });
+                unawaited(_load());
+              }
+            },
+          ),
+        ),
+        SizedBox(
+          width: 280,
+          child: TextField(
+            decoration: const InputDecoration(
+              labelText: 'Search deleted items',
+              prefixIcon: Icon(Icons.search),
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (v) => setState(() => search = v),
+          ),
+        ),
+        if (partial)
+          OutlinedButton(onPressed: busy ? null : () => _load(more: true), child: const Text('Load more')),
+      ]),
+      if(busy)const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator()),
+      if(message.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:SelectableText(message)),
+      const SizedBox(height: 14),
+      if (localVerified && filteredLocal.isNotEmpty) ...[
+        Text('Offline Deleted Items (${filteredLocal.length})', style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 16, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+      ],
+      if(db.activeProfileId==origin)for(final row in filteredLocal) ...[
         Builder(builder: (_) {
           final snap = row['snapshot'] as Map;
           final title = snap['name'] ?? snap['studentName'] ?? snap['teacherName'] ?? snap['title'] ?? snap['receiptNo'] ?? row['documentId'];
           final restoreState = row['restoreState']?.toString();
           final alreadyRequested = restoreState == 'verified' || restoreState == 'pending';
-          return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text('$title',style:const TextStyle(fontWeight:FontWeight.bold)),
-            const SizedBox(height: 4),
-            Text('Category: ${row['collection']} • Deleted: ${stamp(row['deletedAt'])}\nRecovery deadline: ${stamp(row['recoverUntil'])}\nStatus: ${restoreState ?? 'Not requested'}'),
-            const SizedBox(height: 8),
-            FilledButton.tonal(
+          final leftMs = row['recoverUntil'] is int ? (row['recoverUntil'] as int) - DateTime.now().millisecondsSinceEpoch : 0;
+          return Card(child:ListTile(
+            title: Text('$title', style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text('${categoryLabels[row['collection']] ?? row['collection']} • Deleted ${stamp(row['deletedAt'])} • ${daysLeftLabel(leftMs)}'),
+            trailing: FilledButton.tonal(
               onPressed: busy || !localVerified || alreadyRequested ? null : () => restoreLocal(row),
-              child: Text(restoreState == 'verified' ? 'Restored' : restoreState == 'pending' ? 'Restore queued' : 'Restore offline'),
+              child: Text(restoreState == 'verified' ? 'Restored' : restoreState == 'pending' ? 'Restore queued' : 'Restore'),
             ),
-          ])));
+          ));
         }),
       ],
-      const Divider(height: 28),
-      Text(verified ? 'Cloud Recycle Bin (${entries.length} items${partial ? ', more available' : ''})' : 'Cloud Recycle Bin unverified.'),
-      if(verified && entries.isEmpty)const Padding(padding:EdgeInsets.only(top:8),child:Text('No deleted items in this category.')),
-      for(final row in entries)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('${row['name'] ?? row['id']} • ${row['collection']}',style:const TextStyle(fontWeight:FontWeight.bold)),
-        const SizedBox(height: 4),
-        Text('Deleted: ${stamp(row['deletedAt'])} • By: ${row['deletedBy'] ?? 'Unknown'}\nRecovery deadline: ${stamp(row['recoverUntil'])}\nEligibility: ${row['status']} • ${remaining(row)>0 ? '${(remaining(row)/60000).ceil()} min remaining' : 'Expired'}'),
-        const SizedBox(height: 8),
-        FilledButton.tonal(
+      if (localVerified && filteredLocal.isNotEmpty) const Divider(height: 28),
+      Text(verified ? 'Cloud Recycle Bin (${filteredCloud.length} items${partial ? ', more available' : ''})' : 'Cloud Recycle Bin unavailable offline.', style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 16, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      if(verified && filteredCloud.isEmpty)const Padding(padding:EdgeInsets.only(top:8),child:Text('No deleted items in this category.')),
+      for(final row in filteredCloud)Card(child:ListTile(
+        title: Text('${row['name'] ?? row['id']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text('${categoryLabels[row['collection']] ?? row['collection']} • Deleted ${stamp(row['deletedAt'])} • ${row['status'] == 'recoverable' ? daysLeftLabel(remaining(row)) : row['status']}'),
+        trailing: FilledButton.tonal(
           onPressed: busy || !verified || row['status'] != 'recoverable' || remaining(row) <= 0 ? null : () => restore(row),
           child: const Text('Restore'),
         ),
-      ]))),
+      )),
     ]));
+  }
 }

@@ -1,4 +1,6 @@
 import 'windows_person_fields.dart';
+import 'windows_offline_assistant.dart';
+import 'windows_bulk_id_download.dart';
 import 'windows_notification_sound.dart';
 import 'notice_time.dart';
 import 'windows_notice_action_menu.dart';
@@ -5806,6 +5808,7 @@ Future<void> _printIdCard() async {
 
     return Scaffold(
       key: _adminScaffoldKey,
+      floatingActionButton: const WindowsOfflineAssistantButton(currentPage: 'Dashboard'),
       backgroundColor: WindowsAppearance.background(const Color(0xFF0B141A)),
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -5905,7 +5908,7 @@ Future<void> _printIdCard() async {
                 duration: Duration(seconds: 2),
                 backgroundColor: WindowsAppearance.background(Color(0xFF1F2C34)),
                 content: Text(
-                  'Login screen par jaane ke liye Settings se Logout karein.',
+                  WindowsUiLanguage.translate('Use Logout in Settings to return to the login screen.'),
                 ),
               ),
             );
@@ -5930,7 +5933,43 @@ Future<void> _printIdCard() async {
                     _buildVidyaSaarthiBrandHeader(),
                     const SizedBox(height: 16),
                     _buildAdminHero(adminEmail),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        for (final q in const [
+                          (WindowsAdminPage.students, 'Students', Icons.people_alt_rounded),
+                          (WindowsAdminPage.fees, 'Collect Fee', Icons.payments_rounded),
+                          (WindowsAdminPage.attendance, 'Attendance', Icons.event_available_rounded),
+                          (WindowsAdminPage.expenses, 'Expenses', Icons.receipt_long_rounded),
+                          (WindowsAdminPage.exams, 'Exam Center', Icons.fact_check_rounded),
+                          (WindowsAdminPage.templates, 'Templates', Icons.dashboard_customize_rounded),
+                        ])
+                          ActionChip(
+                            avatar: Icon(q.$3, size: 16, color: WindowsAppearance.primary),
+                            label: Text(WindowsUiLanguage.translate(q.$2)),
+                            onPressed: () {
+                              final lock = _windowsAdminModuleLock(q.$1);
+                              if (lock != null) {
+                                _openAdminModule(
+                                  _windowsAdminModule(q.$1),
+                                  sectionKey: lock,
+                                  sectionTitle: _windowsAdminModuleTitle(q.$1),
+                                );
+                              } else {
+                                Navigator.of(context).push(MaterialPageRoute<void>(
+                                  builder: (appearanceContext) {
+                                    WindowsAppearance.watch(appearanceContext);
+                                    return _windowsAdminModule(q.$1);
+                                  },
+                                ));
+                              }
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
                     if (isWide)
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -7507,6 +7546,7 @@ class AdminAnalyticsScreen extends StatefulWidget {
 }
 
 class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
+  static final Map<String, _AdminAnalyticsData> _cachedByKey = <String, _AdminAnalyticsData>{};
   late final String _analyticsProfile;
   int _loadGeneration = 0;
 
@@ -7826,9 +7866,16 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
 
   Future<void> _loadAnalytics() async {
     final generation = ++_loadGeneration;
+    final cacheKey = '$_analyticsProfile:$_selectedYear:$_selectedMonth';
+    final cached = _cachedByKey[cacheKey];
     if (mounted) {
       setState(() {
-        _loading = true;
+        if (cached != null) {
+          _data = cached;
+          _loading = false;
+        } else {
+          _loading = true;
+        }
         _error = null;
       });
     }
@@ -8021,6 +8068,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
 
       if (!mounted || generation != _loadGeneration) return;
       _checkAnalyticsProfile();
+      _cachedByKey[cacheKey] = result;
       setState(() {
         _data = result;
         _loading = false;
@@ -8428,14 +8476,6 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
             )),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: WindowsUiLanguage.translate('Refresh analytics'),
-            onPressed: _loading ? null : _loadAnalytics,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {WindowsAppearance.watch(context);
@@ -15290,6 +15330,32 @@ errorBuilder: (_, __, ___) => _teacherFallback(
         ),
         actions: [
           Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                final db = FirebaseFirestore.instance;
+                final snap = await db.collection('teachers_directory').get();
+                final rows = snap.docs
+                    .map((d) => <String, dynamic>{'id': d.id, ...d.data()})
+                    .where((r) =>
+                        r['deleted'] != true &&
+                        r['active'] != false &&
+                        !const {'office_staff', 'other_staff'}.contains(r['role']?.toString()))
+                    .toList();
+                if (!context.mounted) return;
+                await WindowsBulkIdDownloader.download(
+                  context,
+                  kind: 'teacherId',
+                  title: 'Download Teacher ID Cards',
+                  rows: rows,
+                  defaultFilename: 'Teacher_ID_Cards.pdf',
+                );
+              },
+              icon: const Icon(Icons.badge_outlined, size: 18),
+              label: const Text('Bulk ID Cards'),
+            ),
+          ),
+          Padding(
             padding:
                 const EdgeInsets.symmetric(
               vertical: 9,
@@ -18585,7 +18651,31 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
               'Add Student',
               style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, fontWeight: FontWeight.w700),
             ),
-          ), TextButton.icon(onPressed:_exportingExcel?null:_exportExcel,icon:const Icon(Icons.table_view_outlined),label:Text(_exportingExcel?_exportProgress:'Export Excel')),const SizedBox(width:12)],
+          ), TextButton.icon(onPressed:_exportingExcel?null:_exportExcel,icon:const Icon(Icons.table_view_outlined),label:Text(_exportingExcel?_exportProgress:'Export Excel')),
+          TextButton.icon(
+            onPressed: () async {
+              final db = FirebaseFirestore.instance;
+              final selected = _selectedClassFilter;
+              final snap = await db.collection('students_directory').get();
+              final rows = snap.docs
+                  .map((d) => <String, dynamic>{'id': d.id, ...d.data()})
+                  .where((r) =>
+                      r['deleted'] != true &&
+                      (selected == 'All Classes' || r['class'] == selected))
+                  .toList();
+              if (!context.mounted) return;
+              await WindowsBulkIdDownloader.download(
+                context,
+                kind: 'studentId',
+                title: 'Download $selected ID Cards',
+                rows: rows,
+                defaultFilename: 'Student_ID_Cards_${selected.replaceAll(' ', '_')}.pdf',
+              );
+            },
+            icon: const Icon(Icons.badge_outlined),
+            label: const Text('Bulk ID Cards'),
+          ),
+          const SizedBox(width:12)],
       ),
       body: Column(
         children: [
