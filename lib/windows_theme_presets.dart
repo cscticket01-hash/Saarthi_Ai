@@ -94,6 +94,24 @@ const windowsThemePresets = <WindowsThemePreset>[
     Color(0xFF030D09),
     light: false,
   ),
+  WindowsThemePreset(
+    'navy-coral',
+    'Classic Navy & Coral',
+    Color(0xFFE87A5D),
+    Color(0xFF6B8DD6),
+    Color(0xFF1B2233),
+    Color(0xFF121722),
+    light: false,
+  ),
+  WindowsThemePreset(
+    'paper-indigo',
+    'Warm Paper & Indigo',
+    Color(0xFF2D5A88),
+    Color(0xFF4F7CAC),
+    Color(0xFF1B2233),
+    Color(0xFFF5F3EE),
+    light: true,
+  ),
 ];
 WindowsThemePreset? windowsThemePreset(String? id) {
   for (final preset in windowsThemePresets) {

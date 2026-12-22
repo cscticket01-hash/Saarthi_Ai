@@ -25,9 +25,11 @@ class WindowsOfflineAssistantOverlay extends StatefulWidget {
 class _WindowsOfflineAssistantOverlayState
     extends State<WindowsOfflineAssistantOverlay> {
   final GlobalKey _pillKey = GlobalKey();
-  double? _right;
-  double? _bottom;
+  late final ValueNotifier<({double right, double bottom})> _pos =
+      ValueNotifier((right: 20.0, bottom: 20.0));
   bool _dragging = false;
+  Offset? _pointerDownGlobal;
+  bool _movedDuringPointer = false;
 
   @override
   void initState() {
@@ -38,7 +40,27 @@ class _WindowsOfflineAssistantOverlayState
   @override
   void dispose() {
     FocusManager.instance.removeListener(_handleFocusChange);
+    _pos.dispose();
     super.dispose();
+  }
+
+  void _dodgeRect(Rect targetRect, double maxW, double maxH) {
+    final pillRo = _pillKey.currentContext?.findRenderObject();
+    if (pillRo is! RenderBox || !pillRo.hasSize) return;
+    final pillOrigin = pillRo.localToGlobal(Offset.zero);
+    final pillRect = pillOrigin & pillRo.size;
+    if (!targetRect.overlaps(pillRect)) return;
+
+    final maxRight = (maxW - 155.0).clamp(12.0, maxW);
+    final cur = _pos.value;
+    final nextRight = cur.right < maxW / 2 ? maxRight : 20.0;
+    _pos.value = (right: nextRight, bottom: cur.bottom);
+  }
+
+  void _dodgeIfNearPoint(Offset globalPos) {
+    if (!mounted || _dragging) return;
+    final size = MediaQuery.sizeOf(context);
+    _dodgeRect(Rect.fromCenter(center: globalPos, width: 64, height: 48), size.width, size.height);
   }
 
   void _handleFocusChange() {
@@ -47,30 +69,20 @@ class _WindowsOfflineAssistantOverlayState
       final focusCtx = FocusManager.instance.primaryFocus?.context;
       if (focusCtx == null) return;
       final focusRo = focusCtx.findRenderObject();
-      final pillRo = _pillKey.currentContext?.findRenderObject();
       if (focusRo is! RenderBox || !focusRo.hasSize) return;
-      if (pillRo is! RenderBox || !pillRo.hasSize) return;
-      // Only dodge text input fields
-      if (focusCtx.widget is! EditableText &&
-          focusCtx.findAncestorWidgetOfExactType<TextField>() == null &&
-          focusCtx.findAncestorWidgetOfExactType<TextFormField>() == null) {
-        return;
-      }
       final focusOrigin = focusRo.localToGlobal(Offset.zero);
-      final focusRect = (focusOrigin & focusRo.size).inflate(14);
-      final pillOrigin = pillRo.localToGlobal(Offset.zero);
-      final pillRect = pillOrigin & pillRo.size;
-      if (!focusRect.overlaps(pillRect)) return;
-
       final size = MediaQuery.sizeOf(context);
-      final currentRight = _right ?? 20.0;
-      final nextRight = currentRight < size.width / 2
-          ? (size.width - 170).clamp(16.0, size.width)
-          : 20.0;
-      setState(() {
-        _right = nextRight;
-      });
+      _dodgeRect((focusOrigin & focusRo.size).inflate(14), size.width, size.height);
     });
+  }
+
+  void _openAssistant() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => _OfflineAssistantDialog(
+        currentPage: widget.currentPage,
+      ),
+    );
   }
 
   @override
@@ -83,41 +95,72 @@ class _WindowsOfflineAssistantOverlayState
         // Never allow dragging over the top AppBar (settings / notification bell / timer)
         final maxBottom = (maxH - 132.0).clamp(16.0, maxH);
         final maxRight = (maxW - 155.0).clamp(12.0, maxW);
-        final right = (_right ?? 20.0).clamp(12.0, maxRight);
-        final bottom = (_bottom ?? 20.0).clamp(16.0, maxBottom);
         return Stack(
           children: [
-            widget.child,
-            AnimatedPositioned(
-              duration: _dragging
-                  ? Duration.zero
-                  : const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              right: right,
-              bottom: bottom,
-              child: GestureDetector(
-                onPanStart: (_) => setState(() => _dragging = true),
-                onPanEnd: (_) => setState(() => _dragging = false),
-                onPanCancel: () => setState(() => _dragging = false),
-                onPanUpdate: (details) {
-                  setState(() {
-                    _right = (right - details.delta.dx).clamp(12.0, maxRight);
-                    _bottom = (bottom - details.delta.dy).clamp(16.0, maxBottom);
-                  });
+            Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (event) => _dodgeIfNearPoint(event.position),
+              child: widget.child,
+            ),
+            ValueListenableBuilder<({double right, double bottom})>(
+              valueListenable: _pos,
+              builder: (context, p, child) {
+                final right = p.right.clamp(12.0, maxRight);
+                final bottom = p.bottom.clamp(16.0, maxBottom);
+                return AnimatedPositioned(
+                  duration: _dragging
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  right: right,
+                  bottom: bottom,
+                  child: child!,
+                );
+              },
+              child: Listener(
+                onPointerDown: (event) {
+                  _pointerDownGlobal = event.position;
+                  _movedDuringPointer = false;
+                  if (!_dragging) {
+                    setState(() => _dragging = true);
+                  }
                 },
-                child: Material(
-                  key: _pillKey,
-                  elevation: 6,
-                  borderRadius: BorderRadius.circular(28),
-                  color: WindowsAppearance.primary,
-                  child: InkWell(
+                onPointerMove: (event) {
+                  if (_pointerDownGlobal != null &&
+                      (event.position - _pointerDownGlobal!).distance > 5.0) {
+                    _movedDuringPointer = true;
+                  }
+                  final cur = _pos.value;
+                  _pos.value = (
+                    right: (cur.right - event.delta.dx).clamp(12.0, maxRight),
+                    bottom: (cur.bottom - event.delta.dy).clamp(16.0, maxBottom),
+                  );
+                },
+                onPointerUp: (_) {
+                  final wasClick = !_movedDuringPointer;
+                  _pointerDownGlobal = null;
+                  _movedDuringPointer = false;
+                  if (_dragging) {
+                    setState(() => _dragging = false);
+                  }
+                  if (wasClick && mounted) {
+                    _openAssistant();
+                  }
+                },
+                onPointerCancel: (_) {
+                  _pointerDownGlobal = null;
+                  _movedDuringPointer = false;
+                  if (_dragging) {
+                    setState(() => _dragging = false);
+                  }
+                },
+                child: MouseRegion(
+                  cursor: _dragging ? SystemMouseCursors.grabbing : SystemMouseCursors.grab,
+                  child: Material(
+                    key: _pillKey,
+                    elevation: 6,
                     borderRadius: BorderRadius.circular(28),
-                    onTap: () => showDialog<void>(
-                      context: context,
-                      builder: (ctx) => _OfflineAssistantDialog(
-                        currentPage: widget.currentPage,
-                      ),
-                    ),
+                    color: WindowsAppearance.primary,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,

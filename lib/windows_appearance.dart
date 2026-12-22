@@ -8,9 +8,9 @@ import 'package:flutter/material.dart';
 
 /// Device-only presentation preference; never enters a school database/outbox.
 class WindowsAppearance {
-  static final brand = ValueNotifier<Color>(const Color(0xFF008C78));
+  static final brand = ValueNotifier<Color>(const Color(0xFFE87A5D));
   static String brandRevision = 'default';
-  static String? presetId;
+  static String? presetId = 'navy-coral';
   static final changes = ValueNotifier<int>(0);
   static WindowsThemePreset? get preset => windowsThemePreset(presetId);
   static Color get accent => preset?.accent ?? primary;
@@ -181,6 +181,26 @@ class WindowsAppearance {
 
   static Color background(Color source) {
     if (source.a == 0) return source;
+    if (presetId == 'paper-indigo' &&
+        mode.value == ThemeMode.light &&
+        source.r < .35 &&
+        source.g < .35 &&
+        source.b < .38 &&
+        (source.b - source.r).abs() < .15) {
+      final isScaffold = source.r < .09 && source.g < .10 && source.b < .12;
+      return (isScaffold ? const Color(0xFFF5F3EE) : Colors.white)
+          .withValues(alpha: source.a);
+    }
+    if (presetId == 'navy-coral' &&
+        mode.value != ThemeMode.light &&
+        source.r < .35 &&
+        source.g < .35 &&
+        source.b < .38 &&
+        (source.b - source.r).abs() < .15) {
+      final isScaffold = source.r < .09 && source.g < .10 && source.b < .12;
+      return (isScaffold ? const Color(0xFF121722) : const Color(0xFF1B2233))
+          .withValues(alpha: source.a);
+    }
     if (presetId == 'aurora-liquid-glass' && mode.value == ThemeMode.light && source.r < .45 && source.g < .48 && source.b < .58 && source.b >= source.r * .85 && source.b >= source.g * .65) {
       return const Color(0xFFF2F6FF).withValues(alpha: source.a * .90);
     }
@@ -218,7 +238,7 @@ class WindowsAppearance {
       brightness: brightness,
       surface: dark
           ? preset?.darkSurface ?? const Color(0xFF172229)
-          : Colors.white,
+          : (presetId == 'paper-indigo' ? const Color(0xFFFFFFFF) : Colors.white),
     );
     final result = ThemeData(
       brightness: brightness,
