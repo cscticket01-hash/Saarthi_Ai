@@ -1,4 +1,5 @@
 import 'windows_person_fields.dart';
+import 'windows_person_profile_screen.dart';
 import 'windows_employment_salary_profile.dart';
 import 'windows_admin_security.dart';
 import 'windows_school_identity.dart';
@@ -726,6 +727,18 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                     .contains(search),
                           ))
                             ListTile(
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => WindowsPersonProfileScreen(
+                                      kind: WindowsPersonProfileKind.staff,
+                                      personId: person['id']?.toString() ?? '',
+                                      personData: person,
+                                      onEdit: () => _edit(person),
+                                    ),
+                                  ),
+                                );
+                              },
                               leading:
                                   (person['photoUrl']?.toString().isNotEmpty ??
                                       false)

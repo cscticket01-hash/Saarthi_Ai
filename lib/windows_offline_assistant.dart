@@ -7,6 +7,98 @@ import 'windows_ui_localization.dart' show WindowsUiLanguage;
 
 /// Text-only, RAM-only offline school assistant for Vidya Saarthi Windows.
 /// History is never persisted to disk and clears automatically on close/logout.
+class WindowsOfflineAssistantOverlay extends StatefulWidget {
+  const WindowsOfflineAssistantOverlay({
+    super.key,
+    required this.child,
+    required this.currentPage,
+  });
+
+  final Widget child;
+  final String currentPage;
+
+  @override
+  State<WindowsOfflineAssistantOverlay> createState() =>
+      _WindowsOfflineAssistantOverlayState();
+}
+
+class _WindowsOfflineAssistantOverlayState
+    extends State<WindowsOfflineAssistantOverlay> {
+  double? _right;
+  double? _bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    WindowsAppearance.watch(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : 1200.0;
+        final maxH = constraints.maxHeight.isFinite ? constraints.maxHeight : 800.0;
+        final right = (_right ?? 20.0).clamp(12.0, (maxW - 150).clamp(12.0, maxW));
+        final bottom = (_bottom ?? 20.0).clamp(12.0, (maxH - 56).clamp(12.0, maxH));
+        return Stack(
+          children: [
+            widget.child,
+            Positioned(
+              right: right,
+              bottom: bottom,
+              child: GestureDetector(
+                onPanUpdate: (details) {
+                  setState(() {
+                    _right = (right - details.delta.dx)
+                        .clamp(12.0, (maxW - 150).clamp(12.0, maxW));
+                    _bottom = (bottom - details.delta.dy)
+                        .clamp(12.0, (maxH - 56).clamp(12.0, maxH));
+                  });
+                },
+                child: Material(
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(28),
+                  color: WindowsAppearance.primary,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(28),
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (ctx) => _OfflineAssistantDialog(
+                        currentPage: widget.currentPage,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 11,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.smart_toy_outlined,
+                            size: 19,
+                            color: WindowsAppearance.onPrimary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            WindowsUiLanguage.translate('Saarthi Help'),
+                            style: TextStyle(
+                              fontFamily: 'Segoe UI',
+                              fontWeight: FontWeight.w700,
+                              color: WindowsAppearance.onPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class WindowsOfflineAssistantButton extends StatelessWidget {
   const WindowsOfflineAssistantButton({
     super.key,

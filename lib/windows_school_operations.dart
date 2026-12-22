@@ -17,6 +17,7 @@ import 'package:file_selector/file_selector.dart' as support_files;
 import 'package:image/image.dart' as support_image;
 import 'notice_time.dart';
 import 'windows_appearance.dart';
+import 'windows_offline_assistant.dart';
 import 'promotion_session_policy.dart';
 import 'windows_admin_security.dart';
 import 'windows_connect/central_school_cloud.dart';
@@ -1568,7 +1569,9 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
     if (FirebaseFirestore.instance.activeProfileId != _profileId) {
       return const Scaffold(body: Center(child: Text('School changed. Reopen Attendance.')));
     }
-    return Scaffold(
+    return WindowsOfflineAssistantOverlay(
+      currentPage: 'Attendance',
+      child: Scaffold(
     appBar: AppBar(
       title: Text(_liveDashboard ? 'Attendance' : 'Attendance Reports'),
       leading: _liveDashboard ? null : BackButton(onPressed:()=>_switchAttendanceView(true)),
@@ -1922,6 +1925,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
             child:Padding(padding:const EdgeInsets.all(8),child:layout))),
         ));
       },
+    ),
     ),
   ); }
 }

@@ -1,0 +1,1193 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart' as fs;
+import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import 'windows_appearance.dart';
+import 'windows_connect/school_drive_images.dart';
+import 'windows_document_templates.dart';
+import 'windows_fee_receipt_preview.dart';
+import 'windows_local_firestore.dart';
+import 'windows_salary_history.dart';
+import 'windows_school_image_cache.dart';
+
+enum WindowsPersonProfileKind { student, teacher, staff }
+
+class WindowsPersonProfileScreen extends StatefulWidget {
+  const WindowsPersonProfileScreen({
+    super.key,
+    required this.kind,
+    required this.personId,
+    required this.personData,
+    this.onEdit,
+    this.onOpenDocuments,
+  });
+
+  final WindowsPersonProfileKind kind;
+  final String personId;
+  final Map<String, dynamic> personData;
+  final VoidCallback? onEdit;
+  final VoidCallback? onOpenDocuments;
+
+  @override
+  State<WindowsPersonProfileScreen> createState() =>
+      _WindowsPersonProfileScreenState();
+}
+
+class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  late Map<String, dynamic> _person;
+
+  bool _loading = true;
+  List<Map<String, dynamic>> _feeLedgers = const [];
+  List<Map<String, dynamic>> _feePayments = const [];
+  List<Map<String, dynamic>> _examResults = const [];
+  List<Map<String, dynamic>> _salaryEntries = const [];
+  List<Map<String, dynamic>> _attendanceRows = const [];
+  List<Map<String, dynamic>> _documents = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _person = Map<String, dynamic>.from(widget.personData);
+    final tabCount = widget.kind == WindowsPersonProfileKind.student ? 4 : 3;
+    _tabController = TabController(length: tabCount, vsync: this);
+    _loadProfileData();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  String get _personName {
+    final name = _person['name']?.toString().trim() ?? '';
+    if (name.isNotEmpty) return name;
+    return switch (widget.kind) {
+      WindowsPersonProfileKind.student => 'Student',
+      WindowsPersonProfileKind.teacher => 'Teacher',
+      WindowsPersonProfileKind.staff => 'Staff Member',
+    };
+  }
+
+  String get _subtitle {
+    return switch (widget.kind) {
+      WindowsPersonProfileKind.student => [
+          if ((_person['class']?.toString().trim() ?? '').isNotEmpty)
+            'Class ${_person['class']}',
+          if ((_person['rollNo']?.toString().trim() ?? '').isNotEmpty)
+            'Roll ${_person['rollNo']}',
+          if ((_person['admissionNo']?.toString().trim() ?? '').isNotEmpty)
+            'Adm ${_person['admissionNo']}',
+        ].join(' • '),
+      WindowsPersonProfileKind.teacher => [
+          if ((_person['designation']?.toString().trim() ?? '').isNotEmpty)
+            _person['designation'].toString().trim(),
+          if ((_person['subject']?.toString().trim() ?? '').isNotEmpty)
+            _person['subject'].toString().trim(),
+          if ((_person['teacherId']?.toString().trim() ?? '').isNotEmpty)
+            'ID ${_person['teacherId']}',
+        ].join(' • '),
+      WindowsPersonProfileKind.staff => [
+          if ((_person['role']?.toString().trim() ?? '').isNotEmpty)
+            _person['role'].toString().trim(),
+          if ((_person['designation']?.toString().trim() ?? '').isNotEmpty)
+            _person['designation'].toString().trim(),
+          if ((_person['employeeId']?.toString().trim() ?? '').isNotEmpty)
+            'ID ${_person['employeeId']}',
+        ].join(' • '),
+    };
+  }
+
+  String get _uidBadge {
+    for (final key in ['universalUid', 'uid', 'mobileStableId', 'qrCode']) {
+      final v = _person[key]?.toString().trim() ?? '';
+      if (v.isNotEmpty) return v;
+    }
+    return '';
+  }
+
+  Future<void> _loadProfileData() async {
+    if (mounted) setState(() => _loading = true);
+    final db = FirebaseFirestore.instance;
+    try {
+      // Refresh person record if stored in Firestore
+      if (widget.kind == WindowsPersonProfileKind.student &&
+          widget.personId.isNotEmpty) {
+        final doc =
+            await db.collection('students_directory').doc(widget.personId).get();
+        if (doc.exists && doc.data() != null) {
+          _person = {'id': doc.id, ...doc.data()!};
+        }
+      } else if (widget.kind == WindowsPersonProfileKind.teacher &&
+          widget.personId.isNotEmpty) {
+        final doc =
+            await db.collection('teachers_directory').doc(widget.personId).get();
+        if (doc.exists && doc.data() != null) {
+          _person = {'id': doc.id, ...doc.data()!};
+        }
+      }
+
+      // Attendance
+      final attSnap = await db.collection('attendance_records').get();
+      final candidateIds = <String>{
+        widget.personId,
+        _person['id']?.toString() ?? '',
+        _person['teacherId']?.toString() ?? '',
+        _person['employeeId']?.toString() ?? '',
+        _person['studentId']?.toString() ?? '',
+      }..removeWhere((e) => e.trim().isEmpty);
+
+      final attRows = <Map<String, dynamic>>[];
+      for (final d in attSnap.docs) {
+        final data = d.data();
+        if (data['deleted'] == true || data['_syncDeleted'] == true) continue;
+        final pid = data['personId']?.toString() ??
+            data['studentId']?.toString() ??
+            data['teacherId']?.toString() ??
+            data['staffId']?.toString() ??
+            '';
+        if (candidateIds.contains(pid)) {
+          attRows.add({'id': d.id, ...data});
+        }
+      }
+      attRows.sort((a, b) =>
+          (b['date']?.toString() ?? '').compareTo(a['date']?.toString() ?? ''));
+
+      // Documents
+      final docsSnap = await db.collection('documents').get();
+      final localDocsSnap =
+          await db.collection('_local_student_documents').get();
+      final docMap = <String, Map<String, dynamic>>{};
+      for (final d in [...docsSnap.docs, ...localDocsSnap.docs]) {
+        final data = d.data();
+        if (data['deleted'] == true || data['_syncDeleted'] == true) continue;
+        final owner = data['studentId']?.toString() ??
+            data['personId']?.toString() ??
+            data['teacherId']?.toString() ??
+            data['staffId']?.toString() ??
+            '';
+        if (candidateIds.contains(owner)) {
+          docMap[d.id] = {'id': d.id, ...data};
+        }
+      }
+
+      List<Map<String, dynamic>> ledgers = const [];
+      List<Map<String, dynamic>> payments = const [];
+      List<Map<String, dynamic>> results = const [];
+      List<Map<String, dynamic>> salaries = const [];
+
+      if (widget.kind == WindowsPersonProfileKind.student) {
+        final ledgerSnap = await db.collection('fee_ledger').get();
+        ledgers = ledgerSnap.docs
+            .map((d) => {'id': d.id, ...d.data()})
+            .where((r) =>
+                r['deleted'] != true &&
+                r['_syncDeleted'] != true &&
+                candidateIds.contains(r['studentId']?.toString() ?? ''))
+            .toList()
+          ..sort((a, b) => (b['monthKey']?.toString() ??
+                  b['month']?.toString() ??
+                  '')
+              .compareTo(
+                  a['monthKey']?.toString() ?? a['month']?.toString() ?? ''));
+
+        final paySnap = await db.collection('fee_payments').get();
+        payments = paySnap.docs
+            .map((d) => {'id': d.id, ...d.data()})
+            .where((r) =>
+                r['deleted'] != true &&
+                r['_syncDeleted'] != true &&
+                candidateIds.contains(r['studentId']?.toString() ?? ''))
+            .toList()
+          ..sort((a, b) => (b['paymentDate']?.toString() ??
+                  b['timestamp']?.toString() ??
+                  '')
+              .compareTo(a['paymentDate']?.toString() ??
+                  a['timestamp']?.toString() ??
+                  ''));
+
+        final examsSnap = await db.collection('exams').get();
+        final examNames = <String, String>{};
+        for (final e in examsSnap.docs) {
+          examNames[e.id] =
+              e.data()['examName']?.toString() ?? e.data()['name']?.toString() ?? 'Exam';
+        }
+        final resSnap = await db.collection('exam_center_results').get();
+        results = resSnap.docs
+            .map((d) => {'id': d.id, ...d.data()})
+            .where((r) =>
+                r['deleted'] != true &&
+                r['_syncDeleted'] != true &&
+                candidateIds.contains(r['studentId']?.toString() ?? ''))
+            .map((r) {
+          final eid = r['examId']?.toString() ?? '';
+          if ((r['examName']?.toString().trim() ?? '').isEmpty &&
+              examNames.containsKey(eid)) {
+            r['examName'] = examNames[eid];
+          }
+          return r;
+        }).toList()
+          ..sort((a, b) =>
+              (b['timestamp']?.toString() ?? '').compareTo(a['timestamp']?.toString() ?? ''));
+      } else {
+        final salaryDoc = await db
+            .collection('school_settings')
+            .doc('salary_ledger')
+            .get();
+        final rawRows = (salaryDoc.data()?['rows'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        salaries = salaryPaymentHistory(
+          rawRows,
+          staffId: widget.kind == WindowsPersonProfileKind.staff
+              ? widget.personId
+              : null,
+          teacherId: widget.kind == WindowsPersonProfileKind.teacher
+              ? (_person['teacherId']?.toString() ?? widget.personId)
+              : null,
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _attendanceRows = attRows;
+        _documents = docMap.values.toList();
+        _feeLedgers = ledgers;
+        _feePayments = payments;
+        _examResults = results;
+        _salaryEntries = salaries;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _openIdCard() async {
+    final templateKind = switch (widget.kind) {
+      WindowsPersonProfileKind.student => 'studentId',
+      WindowsPersonProfileKind.teacher => 'teacherId',
+      WindowsPersonProfileKind.staff => 'otherStaffId',
+    };
+    final payload = <String, dynamic>{
+      ..._person,
+      'id': widget.personId,
+      if (widget.kind == WindowsPersonProfileKind.staff) ...{
+        'contact': _person['mobile'] ?? _person['phone'] ?? '',
+        'rollNo': _person['employeeId'] ?? '',
+      },
+    };
+    await WindowsDocumentTemplates.previewNativePerson(
+      context,
+      templateKind,
+      payload,
+      filename: '${_personName.replaceAll(' ', '_')}_id_card.pdf',
+    );
+  }
+
+  Future<void> _openInlineEditDialog() async {
+    if (widget.onEdit != null) {
+      widget.onEdit!();
+      return;
+    }
+    final nameCtrl = TextEditingController(text: _person['name']?.toString() ?? '');
+    final phoneCtrl = TextEditingController(
+      text: (_person['phone'] ?? _person['mobile'] ?? '').toString(),
+    );
+    final emailCtrl = TextEditingController(text: _person['email']?.toString() ?? '');
+    final addressCtrl = TextEditingController(text: _person['address']?.toString() ?? '');
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+        title: Text(
+          'Edit $_personName',
+          style: TextStyle(color: WindowsAppearance.foreground(Colors.white)),
+        ),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Full Name'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: phoneCtrl,
+                decoration: const InputDecoration(labelText: 'Phone / Mobile'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: emailCtrl,
+                decoration: const InputDecoration(labelText: 'Email'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: addressCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Address'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Save Changes'),
+          ),
+        ],
+      ),
+    );
+    if (saved != true || !mounted) return;
+    final db = FirebaseFirestore.instance;
+    final updates = <String, dynamic>{
+      'name': nameCtrl.text.trim(),
+      if (widget.kind == WindowsPersonProfileKind.staff)
+        'mobile': phoneCtrl.text.trim()
+      else
+        'phone': phoneCtrl.text.trim(),
+      'email': emailCtrl.text.trim(),
+      'address': addressCtrl.text.trim(),
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
+    if (widget.kind == WindowsPersonProfileKind.student) {
+      await db.collection('students_directory').doc(widget.personId).update(updates);
+    } else if (widget.kind == WindowsPersonProfileKind.teacher) {
+      await db.collection('teachers_directory').doc(widget.personId).update(updates);
+    } else {
+      final doc = await db.collection('school_settings').doc('staff_payroll_directory').get();
+      final rows = (doc.data()?['staff'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      for (final row in rows) {
+        if (row['id']?.toString() == widget.personId) {
+          row.addAll(updates);
+        }
+      }
+      await db.collection('school_settings').doc('staff_payroll_directory').set({'staff': rows});
+    }
+    await _loadProfileData();
+  }
+
+  Future<void> _changePhoto() async {
+    final picked = await fs.openFile(
+      acceptedTypeGroups: const [
+        fs.XTypeGroup(
+          label: 'Photos',
+          extensions: ['png', 'jpg', 'jpeg', 'webp'],
+        ),
+      ],
+    );
+    if (picked == null) return;
+    final file = File(picked.path);
+    if (!await file.exists()) return;
+    final bytes = await file.readAsBytes();
+    final ext = p.extension(picked.path).toLowerCase().replaceFirst('.', '');
+    final mime = ext == 'png'
+        ? 'image/png'
+        : ext == 'webp'
+            ? 'image/webp'
+            : 'image/jpeg';
+    final dataUri = 'data:$mime;base64,${base64Encode(bytes)}';
+    final updates = <String, dynamic>{
+      'photoBase64': dataUri,
+      'photoUrl': '',
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
+    final db = FirebaseFirestore.instance;
+    if (widget.kind == WindowsPersonProfileKind.student) {
+      await db.collection('students_directory').doc(widget.personId).update(updates);
+    } else if (widget.kind == WindowsPersonProfileKind.teacher) {
+      await db.collection('teachers_directory').doc(widget.personId).update(updates);
+    } else {
+      final doc = await db.collection('school_settings').doc('staff_payroll_directory').get();
+      final rows = (doc.data()?['staff'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      for (final row in rows) {
+        if (row['id']?.toString() == widget.personId) {
+          row.addAll(updates);
+        }
+      }
+      await db.collection('school_settings').doc('staff_payroll_directory').set({'staff': rows});
+    }
+    if (!mounted) return;
+    setState(() {
+      _person = {..._person, ...updates};
+    });
+  }
+
+  Widget _buildPersonPhotoBox(Color primary, Color cardBg) {
+    final url = _person['photoUrl']?.toString().trim() ?? '';
+    final raw = _person['photoBase64']?.toString().trim() ?? '';
+    Widget inner;
+    if (url.isNotEmpty) {
+      inner = schoolNetworkImage(
+        url,
+        width: 96,
+        height: 112,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _photoPlaceholder(primary),
+      );
+    } else if (raw.isNotEmpty) {
+      try {
+        final bytes = raw.startsWith('data:image/')
+            ? UriData.parse(raw).contentAsBytes()
+            : base64Decode(raw);
+        inner = Image.memory(
+          bytes,
+          width: 96,
+          height: 112,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _photoPlaceholder(primary),
+        );
+      } catch (_) {
+        inner = _photoPlaceholder(primary);
+      }
+    } else {
+      inner = _photoPlaceholder(primary);
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 96,
+          height: 112,
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: primary.withValues(alpha: 0.55), width: 1.8),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: inner,
+        ),
+        const SizedBox(height: 6),
+        TextButton.icon(
+          onPressed: _changePhoto,
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: Icon(Icons.photo_camera_outlined, size: 14, color: primary),
+          label: Text(
+            'Change Photo',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: primary),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _photoPlaceholder(Color primary) => ColoredBox(
+        color: WindowsAppearance.background(const Color(0xFF0D171C)),
+        child: Center(
+          child: Icon(Icons.person_rounded, size: 42, color: primary.withValues(alpha: 0.7)),
+        ),
+      );
+
+  Future<void> _uploadStaffOrTeacherDocument() async {
+    if (widget.kind == WindowsPersonProfileKind.student &&
+        widget.onOpenDocuments != null) {
+      widget.onOpenDocuments!();
+      return;
+    }
+    final picked = await fs.openFile(
+      acceptedTypeGroups: const [
+        fs.XTypeGroup(
+          label: 'Documents',
+          extensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+        ),
+      ],
+    );
+    if (picked == null) return;
+    final filePath = picked.path;
+    final file = File(filePath);
+    if (!await file.exists()) return;
+    final bytes = await file.readAsBytes();
+    final appDir = await getApplicationSupportDirectory();
+    final destDir = Directory(p.join(appDir.path, 'person_documents', widget.personId));
+    if (!await destDir.exists()) {
+      await destDir.create(recursive: true);
+    }
+    final fileName = p.basename(filePath);
+    final destFile = File(p.join(destDir.path, '${DateTime.now().millisecondsSinceEpoch}_$fileName'));
+    await destFile.writeAsBytes(bytes);
+
+    final docId = '${widget.kind.name}_${widget.personId}_${DateTime.now().millisecondsSinceEpoch}';
+    await FirebaseFirestore.instance.collection('documents').doc(docId).set({
+      'id': docId,
+      'personId': widget.personId,
+      'personKind': widget.kind.name,
+      'personName': _personName,
+      'title': fileName,
+      'fileName': fileName,
+      'localPath': destFile.path,
+      'sizeBytes': bytes.length,
+      'contentBase64': bytes.length <= 262144 ? base64Encode(bytes) : null,
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+    await _loadProfileData();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WindowsAppearance.watch(context);
+    final bg = WindowsAppearance.background(const Color(0xFF0B141A));
+    final cardBg = WindowsAppearance.background(const Color(0xFF172229));
+    final primary = WindowsAppearance.primary;
+
+    final presentCount = _attendanceRows
+        .where((r) => (r['status']?.toString().toLowerCase() ?? '') == 'present')
+        .length;
+    final absentCount = _attendanceRows
+        .where((r) => (r['status']?.toString().toLowerCase() ?? '') == 'absent')
+        .length;
+    final totalAtt = _attendanceRows.length;
+    final attPercent = totalAtt == 0 ? '—' : '${((presentCount / totalAtt) * 100).round()}%';
+
+    final totalFeePaid = _feePayments.fold<double>(
+      0,
+      (sum, p) => sum + ((p['amount'] as num?)?.toDouble() ?? (p['installmentAmount'] as num?)?.toDouble() ?? 0),
+    );
+    final totalSalaryPaid = _salaryEntries.fold<int>(
+          0,
+          (sum, e) => sum + ((e['amountPaise'] as num?)?.toInt() ?? 0),
+        ) /
+        100.0;
+
+    return Scaffold(
+      backgroundColor: bg,
+      appBar: AppBar(
+        backgroundColor: cardBg,
+        elevation: 0,
+        title: Text(
+          '$_personName • Profile',
+          style: TextStyle(
+            fontFamily: 'Segoe UI',
+            color: WindowsAppearance.foreground(Colors.white),
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh Profile',
+            onPressed: _loadProfileData,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Clean profile header with official photo (no cover/avatar)
+          Container(
+            width: double.infinity,
+            color: cardBg,
+            padding: const EdgeInsets.fromLTRB(24, 18, 24, 16),
+            child: Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    _buildPersonPhotoBox(primary, cardBg),
+                    const SizedBox(width: 20),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  _personName,
+                                  style: TextStyle(
+                                    fontFamily: 'Segoe UI',
+                                    color: WindowsAppearance.foreground(Colors.white),
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: primary.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  widget.kind.name.toUpperCase(),
+                                  style: TextStyle(
+                                    color: primary,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_subtitle.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              _subtitle,
+                              style: TextStyle(
+                                color: WindowsAppearance.foreground(Colors.white70),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                          if (_uidBadge.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'UID: $_uidBadge',
+                              style: TextStyle(
+                                color: WindowsAppearance.foreground(Colors.white54),
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: _openIdCard,
+                          icon: const Icon(Icons.badge_outlined, size: 17),
+                          label: const Text('ID Card'),
+                        ),
+                        FilledButton.icon(
+                          onPressed: _openInlineEditDialog,
+                          icon: const Icon(Icons.edit_outlined, size: 17),
+                          label: const Text('Edit Profile'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                // Quick stats strip (Instagram-like counters)
+                Row(
+                  children: [
+                    _statPill('Attendance', '$attPercent ($presentCount P / $absentCount A)'),
+                    const SizedBox(width: 10),
+                    if (widget.kind == WindowsPersonProfileKind.student) ...[
+                      _statPill('Fees Paid', '₹${totalFeePaid.toStringAsFixed(0)} (${_feePayments.length} receipts)'),
+                      const SizedBox(width: 10),
+                      _statPill('Exam Results', '${_examResults.length} records'),
+                    ] else ...[
+                      _statPill('Salary Paid', '₹${totalSalaryPaid.toStringAsFixed(0)} (${_salaryEntries.length} txns)'),
+                    ],
+                    const SizedBox(width: 10),
+                    _statPill('Documents', '${_documents.length} files'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Material(
+            color: cardBg,
+            child: TabBar(
+              controller: _tabController,
+              indicatorColor: primary,
+              labelColor: primary,
+              unselectedLabelColor: WindowsAppearance.foreground(Colors.white60),
+              tabs: widget.kind == WindowsPersonProfileKind.student
+                  ? const [
+                      Tab(icon: Icon(Icons.person_outline), text: 'Overview'),
+                      Tab(icon: Icon(Icons.payments_outlined), text: 'Fees & Receipts'),
+                      Tab(icon: Icon(Icons.school_outlined), text: 'Marksheets & Exams'),
+                      Tab(icon: Icon(Icons.folder_copy_outlined), text: 'Documents'),
+                    ]
+                  : const [
+                      Tab(icon: Icon(Icons.person_outline), text: 'Overview'),
+                      Tab(icon: Icon(Icons.account_balance_wallet_outlined), text: 'Salary History'),
+                      Tab(icon: Icon(Icons.folder_copy_outlined), text: 'Documents'),
+                    ],
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? Center(child: CircularProgressIndicator(color: primary))
+                : TabBarView(
+                    controller: _tabController,
+                    children: widget.kind == WindowsPersonProfileKind.student
+                        ? [
+                            _buildOverviewTab(cardBg),
+                            _buildFeesTab(cardBg, primary),
+                            _buildExamsTab(cardBg, primary),
+                            _buildDocumentsTab(cardBg, primary),
+                          ]
+                        : [
+                            _buildOverviewTab(cardBg),
+                            _buildSalaryTab(cardBg, primary),
+                            _buildDocumentsTab(cardBg, primary),
+                          ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statPill(String label, String value) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: WindowsAppearance.background(const Color(0xFF0D171C)),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.07),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: WindowsAppearance.foreground(Colors.white54),
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: WindowsAppearance.foreground(Colors.white),
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOverviewTab(Color cardBg) {
+    final fields = <(String, String)>[
+      ('Name', _personName),
+      if (widget.kind == WindowsPersonProfileKind.student) ...[
+        ('Class', (_person['class'] ?? '').toString()),
+        ('Roll No', (_person['rollNo'] ?? '').toString()),
+        ('Admission No', (_person['admissionNo'] ?? '').toString()),
+        ('Father Name', (_person['fatherName'] ?? '').toString()),
+        ('Mother Name', (_person['motherName'] ?? '').toString()),
+      ] else if (widget.kind == WindowsPersonProfileKind.teacher) ...[
+        ('Teacher ID', (_person['teacherId'] ?? '').toString()),
+        ('Designation', (_person['designation'] ?? '').toString()),
+        ('Subject', (_person['subject'] ?? '').toString()),
+        ('Qualification', (_person['qualification'] ?? '').toString()),
+        ('Assigned Classes', (_person['assignedClasses'] ?? '').toString()),
+      ] else ...[
+        ('Employee ID', (_person['employeeId'] ?? '').toString()),
+        ('Role', (_person['role'] ?? '').toString()),
+        ('Designation', (_person['designation'] ?? '').toString()),
+      ],
+      ('Phone / Mobile', (_person['phone'] ?? _person['mobile'] ?? '').toString()),
+      ('Email', (_person['email'] ?? '').toString()),
+      ('Date of Birth', (_person['dateOfBirth'] ?? _person['dob'] ?? '').toString()),
+      ('Joining / Admission Date', (_person['joiningDate'] ?? _person['admissionDate'] ?? '').toString()),
+      ('Address', (_person['address'] ?? '').toString()),
+    ].where((e) => e.$2.trim().isNotEmpty).toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Profile Details',
+                style: TextStyle(
+                  color: WindowsAppearance.foreground(Colors.white),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                children: [
+                  for (final f in fields)
+                    SizedBox(
+                      width: 260,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            f.$1,
+                            style: TextStyle(
+                              color: WindowsAppearance.foreground(Colors.white54),
+                              fontSize: 11,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            f.$2,
+                            style: TextStyle(
+                              color: WindowsAppearance.foreground(Colors.white),
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Recent Attendance (${_attendanceRows.length} records)',
+                style: TextStyle(
+                  color: WindowsAppearance.foreground(Colors.white),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (_attendanceRows.isEmpty)
+                Text(
+                  'No attendance records found yet.',
+                  style: TextStyle(color: WindowsAppearance.foreground(Colors.white54)),
+                )
+              else
+                for (final row in _attendanceRows.take(10))
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      (row['status']?.toString().toLowerCase() ?? '') == 'present'
+                          ? Icons.check_circle_rounded
+                          : Icons.cancel_rounded,
+                      color: (row['status']?.toString().toLowerCase() ?? '') == 'present'
+                          ? const Color(0xFF00D9A5)
+                          : Colors.orangeAccent,
+                      size: 18,
+                    ),
+                    title: Text(row['date']?.toString() ?? ''),
+                    trailing: Text(
+                      (row['status']?.toString() ?? '').toUpperCase(),
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5),
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFeesTab(Color cardBg, Color primary) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          'Monthly Fee Ledger (${_feeLedgers.length})',
+          style: TextStyle(
+            color: WindowsAppearance.foreground(Colors.white),
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (_feeLedgers.isEmpty)
+          Text(
+            'No monthly fee ledger entries found.',
+            style: TextStyle(color: WindowsAppearance.foreground(Colors.white54)),
+          )
+        else
+          for (final l in _feeLedgers)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l['monthLabel']?.toString() ??
+                              l['month']?.toString() ??
+                              l['monthKey']?.toString() ??
+                              'Month',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          'Expected: ₹${l['expectedAmount'] ?? l['totalFee'] ?? 0} • Paid: ₹${l['paidAmount'] ?? 0} • Due: ₹${l['dueAmount'] ?? 0}',
+                          style: TextStyle(
+                            color: WindowsAppearance.foreground(Colors.white70),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Chip(
+                    label: Text((l['status']?.toString() ?? 'Pending').toUpperCase()),
+                  ),
+                ],
+              ),
+            ),
+        const SizedBox(height: 18),
+        Text(
+          'Payment Receipts (${_feePayments.length})',
+          style: TextStyle(
+            color: WindowsAppearance.foreground(Colors.white),
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (_feePayments.isEmpty)
+          Text(
+            'No receipts recorded yet.',
+            style: TextStyle(color: WindowsAppearance.foreground(Colors.white54)),
+          )
+        else
+          for (final pay in _feePayments)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Receipt: ${pay['receiptNo'] ?? pay['receiptNumber'] ?? pay['id']}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          '₹${pay['amount'] ?? pay['installmentAmount'] ?? 0} • ${pay['mode'] ?? pay['paymentMode'] ?? 'Cash'} • ${pay['paymentDate'] ?? ''}',
+                          style: TextStyle(
+                            color: WindowsAppearance.foreground(Colors.white70),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => WindowsFeeReceiptPreview.open(context, pay),
+                    icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                    label: const Text('View Receipt'),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildExamsTab(Color cardBg, Color primary) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        if (_examResults.isEmpty)
+          Text(
+            'No exam marksheets recorded yet.',
+            style: TextStyle(color: WindowsAppearance.foreground(Colors.white54)),
+          )
+        else
+          for (final res in _examResults)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          res['examName']?.toString() ?? 'Exam',
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Status: ${res['status'] ?? 'N/A'} • Percentage: ${(res['percentage'] as num?)?.toStringAsFixed(1) ?? '—'}% • Total: ${res['obtainedMarks'] ?? 0}/${res['totalMarks'] ?? 0}',
+                          style: TextStyle(
+                            color: WindowsAppearance.foreground(Colors.white70),
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => WindowsDocumentTemplates.previewReport(
+                      context,
+                      {..._person, ...res},
+                    ),
+                    icon: const Icon(Icons.print_outlined, size: 16),
+                    label: const Text('Marksheet'),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildSalaryTab(Color cardBg, Color primary) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        if (_salaryEntries.isEmpty)
+          Text(
+            'No salary transactions recorded yet.',
+            style: TextStyle(color: WindowsAppearance.foreground(Colors.white54)),
+          )
+        else
+          for (final entry in _salaryEntries)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${entry['month'] ?? 'Salary'} • ₹${(((entry['amountPaise'] as num?)?.toInt() ?? 0) / 100).toStringAsFixed(2)}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          '${entry['mode'] ?? 'Paid'} • ${entry['date'] ?? entry['reference'] ?? ''}',
+                          style: TextStyle(
+                            color: WindowsAppearance.foreground(Colors.white70),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildDocumentsTab(Color cardBg, Color primary) {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Row(
+          children: [
+            Text(
+              'Uploaded Documents (${_documents.length})',
+              style: TextStyle(
+                color: WindowsAppearance.foreground(Colors.white),
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const Spacer(),
+            FilledButton.icon(
+              onPressed: _uploadStaffOrTeacherDocument,
+              icon: const Icon(Icons.upload_file_rounded, size: 17),
+              label: Text(
+                widget.kind == WindowsPersonProfileKind.student &&
+                        widget.onOpenDocuments != null
+                    ? 'Manage / Upload Documents'
+                    : 'Upload Document',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_documents.isEmpty)
+          Text(
+            'No documents uploaded yet.',
+            style: TextStyle(color: WindowsAppearance.foreground(Colors.white54)),
+          )
+        else
+          for (final d in _documents)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: cardBg, borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                children: [
+                  Icon(Icons.description_outlined, color: primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          d['title']?.toString() ?? d['fileName']?.toString() ?? 'Document',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        if ((d['createdAt']?.toString() ?? '').isNotEmpty)
+                          Text(
+                            d['createdAt'].toString(),
+                            style: TextStyle(
+                              color: WindowsAppearance.foreground(Colors.white54),
+                              fontSize: 11,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+}

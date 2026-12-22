@@ -265,6 +265,61 @@ String? _findBuiltInWindowsEdge() {
   return null;
 }
 
+Future<({int x, int y, int w, int h})?> _centeredPopupBounds() async {
+  if (!Platform.isWindows) return null;
+  try {
+    final res = await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      r'''
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+public static class WinRect {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+}
+"@
+Add-Type -AssemblyName System.Windows.Forms
+$area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$r = New-Object RECT
+$hwnd = [WinRect]::GetForegroundWindow()
+if ($hwnd -ne [IntPtr]::Zero -and [WinRect]::GetWindowRect($hwnd, [ref]$r) -and ($r.Right - $r.Left) -gt 300 -and ($r.Bottom - $r.Top) -gt 300) {
+  $aw = $r.Right - $r.Left
+  $ah = $r.Bottom - $r.Top
+  $ax = $r.Left
+  $ay = $r.Top
+} else {
+  $aw = $area.Width
+  $ah = $area.Height
+  $ax = $area.Left
+  $ay = $area.Top
+}
+$pw = [Math]::Max(380, [Math]::Min(520, [int]($aw * 0.78)))
+$ph = [Math]::Max(440, [Math]::Min(620, [int]($ah * 0.84)))
+$px = [Math]::Max($area.Left, $ax + [int](($aw - $pw) / 2))
+$py = [Math]::Max($area.Top, $ay + [int](($ah - $ph) / 2))
+"$px,$py,$pw,$ph"
+''',
+    ]);
+    if (res.exitCode == 0) {
+      final parts = res.stdout.toString().trim().split(',');
+      if (parts.length == 4) {
+        final x = int.tryParse(parts[0]);
+        final y = int.tryParse(parts[1]);
+        final w = int.tryParse(parts[2]);
+        final h = int.tryParse(parts[3]);
+        if (x != null && y != null && w != null && h != null) {
+          return (x: x, y: y, w: w, h: h);
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
 Future<void> openGooglePage(Uri uri) async {
   if (uri.scheme != 'https' || !{'accounts.google.com', 'console.firebase.google.com',
     'console.cloud.google.com', 'script.google.com'}.contains(uri.host) || uri.userInfo.isNotEmpty) {
@@ -274,9 +329,13 @@ Future<void> openGooglePage(Uri uri) async {
   final edge = _findBuiltInWindowsEdge();
   if (edge != null) {
     try {
+      final bounds = await _centeredPopupBounds();
+      final w = bounds?.w ?? 520;
+      final h = bounds?.h ?? 620;
       await Process.start(edge, [
         '--app=${uri.toString()}',
-        '--window-size=680,760',
+        '--window-size=$w,$h',
+        if (bounds != null) '--window-position=${bounds.x},${bounds.y}',
         '--new-window',
       ]);
       return;
