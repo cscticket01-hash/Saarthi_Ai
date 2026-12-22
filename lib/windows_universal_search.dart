@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'windows_appearance.dart';
@@ -41,9 +43,28 @@ class _WindowsUniversalSearchPanelState
   bool _searching = false;
   List<_UniversalHit> _hits = const [];
   String _query = '';
+  Timer? _hintTimer;
+  int _hintIndex = 0;
+
+  static const _animatedHints = <String>[
+    'Search Students (Name, Roll, Class)...',
+    'Search Teachers (Name, Subject, ID)...',
+    'Search Staff & Other Staff...',
+    'Search Receipts (Receipt No, Student)...',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _hintTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || _query.isNotEmpty) return;
+      setState(() => _hintIndex = (_hintIndex + 1) % _animatedHints.length);
+    });
+  }
 
   @override
   void dispose() {
+    _hintTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -75,8 +96,6 @@ class _WindowsUniversalSearchPanelState
           data['admissionNo'],
           data['class'],
           data['phone'],
-          data['universalUid'],
-          data['uid'],
           d.id,
         ].map((e) => (e ?? '').toString().toLowerCase()).join(' ');
         if (hay.contains(q)) {
@@ -221,49 +240,99 @@ class _WindowsUniversalSearchPanelState
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: cardBg,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.06),
+          color: WindowsAppearance.outline(Colors.white).withValues(
+            alpha: WindowsAppearance.mode.value == ThemeMode.light ? 0.55 : 0.12,
+          ),
+          width: 1.2,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: WindowsAppearance.shadow(Colors.black.withValues(alpha: 0.12)),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.search_rounded, color: primary, size: 22),
-              const SizedBox(width: 10),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: primary.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(Icons.search_rounded, color: primary, size: 20),
+              ),
+              const SizedBox(width: 12),
               Expanded(
-                child: TextField(
-                  controller: _controller,
-                  onChanged: _runSearch,
-                  style: TextStyle(
-                    fontFamily: 'Segoe UI',
-                    color: WindowsAppearance.foreground(Colors.white),
-                    fontSize: 14,
-                  ),
-                  decoration: InputDecoration(
-                    hintText:
-                        'Universal Search: Student, Teacher, Staff, Other Staff ya Receipt Number...',
-                    hintStyle: TextStyle(
-                      color: WindowsAppearance.foreground(Colors.white54),
-                      fontSize: 13,
-                    ),
-                    border: InputBorder.none,
-                    isDense: true,
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () {
-                              _controller.clear();
-                              _runSearch('');
-                            },
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    if (_query.isEmpty)
+                      IgnorePointer(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 350),
+                          transitionBuilder: (child, anim) => FadeTransition(
+                            opacity: anim,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.35),
+                                end: Offset.zero,
+                              ).animate(anim),
+                              child: child,
+                            ),
                           ),
-                  ),
+                          child: Align(
+                            key: ValueKey(_hintIndex),
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _animatedHints[_hintIndex],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'Segoe UI',
+                                color: WindowsAppearance.foreground(Colors.white54),
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    TextField(
+                      controller: _controller,
+                      onChanged: _runSearch,
+                      style: TextStyle(
+                        fontFamily: 'Segoe UI',
+                        color: WindowsAppearance.foreground(Colors.white),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      decoration: InputDecoration(
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                onPressed: () {
+                                  _controller.clear();
+                                  _runSearch('');
+                                },
+                              ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

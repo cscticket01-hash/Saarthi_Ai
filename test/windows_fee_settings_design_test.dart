@@ -22,13 +22,12 @@ void main() {
       await tester.tap(find.text('Open fees'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('fees-back')), findsOneWidget);
-      await tester.tap(find.text('Vidya Saarthi'));
-      await tester.pumpAndSettle();
-      expect(find.text('Payment Collection Settings'), findsOneWidget);
+      expect(find.text('Vidya Saarthi'), findsNothing);
+      expect(find.text('Class 1 — Fee Structure'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('fees-back')));
       await tester.pumpAndSettle();
       expect(find.text('Open fees'), findsOneWidget);
-      expect(find.text('Payment Collection Settings'), findsNothing);
+      expect(find.text('Class 1 — Fee Structure'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     }
@@ -65,7 +64,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('delete-fee-0')));expect(actions.last,'delete-0');
       await tester.ensureVisible(find.text('Save changes'));await tester.tap(find.text('Save changes'));expect(actions.last,'save');
       expect(tester.takeException(),isNull);
-      await tester.ensureVisible(find.text('Fee details'));await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Fees'));await tester.pumpAndSettle();
       if (Platform.isWindows) {
         await tester.runAsync(() async {
           final image=await (key.currentContext!.findRenderObject() as RenderRepaintBoundary).toImage();

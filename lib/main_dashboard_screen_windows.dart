@@ -1,4 +1,5 @@
 import 'windows_person_fields.dart';
+import 'vidya_saarthi_logo.dart';
 import 'windows_offline_assistant.dart';
 import 'windows_person_profile_screen.dart';
 import 'windows_universal_search.dart';
@@ -5899,7 +5900,9 @@ Future<void> _printIdCard() async {
         title: Row(
           children: [
             _windowsAdminMenuButton(_openAdminDrawer),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
+            const VidyaSaarthiLogo(size: 28),
+            const SizedBox(width: 10),
              Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -5925,7 +5928,7 @@ Future<void> _printIdCard() async {
                   ),
                   SizedBox(height: 2),
                   Text(
-                    'Vidya Saarthi • School Management',
+                    'Vidya Saarthi AI • School Management',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontFamily: 'Segoe UI', 
@@ -13087,24 +13090,7 @@ class _FeeCollectionSettingsScreenState
   static const List<String> _standardFeeHeads = [
     'Tuition Fees',
     'Admission Fees',
-    'Registration Fees',
-    'Nobikaron Fees',
-    'Bidya Bharati Sahojog Rashi',
-    'Building Fees',
-    'Shishu Bharati Fees',
-    'Library Fees',
-    'Medical Fees',
-    'Game Fees',
-    'Development Fees',
-    'Electric Fees',
-    'Cultural Fees',
-    'Computer Fees',
-    'Computer Lab Fees',
-    'Educational Development Fees',
     'Exam Fees',
-    'Miscellaneous Fees',
-    'Late Fees',
-    'Vehicle Fees',
   ];
   final List<String> _classes = List.generate(12, (index) => 'Class ${index + 1}');
   final List<_EditableSchoolFee> _rows = [];
@@ -14251,6 +14237,10 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                               keyboardType:
                                   TextInputType
                                       .phone,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(10),
+                              ],
                               maxLength: 10,
                               style:
                                    TextStyle(fontFamily: 'Segoe UI', 
@@ -16512,6 +16502,10 @@ class _AddTeacherScreenState
                           keyboardType:
                               TextInputType
                                   .phone,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(10),
+                          ],
                           maxLength: 10,
                           style:
                                TextStyle(fontFamily: 'Segoe UI', 

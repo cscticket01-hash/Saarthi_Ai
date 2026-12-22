@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'windows_bulk_id_download.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -456,7 +457,12 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     ),
                     TextField(
                       controller: mobile,
-                      decoration: const InputDecoration(labelText: 'Mobile'),
+                      keyboardType: TextInputType.phone,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(10),
+                      ],
+                      decoration: const InputDecoration(labelText: 'Mobile (10 digits)'),
                     ),
                     TextField(
                       controller: email,

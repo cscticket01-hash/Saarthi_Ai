@@ -1,6 +1,7 @@
 import 'windows_appearance.dart';
 import 'windows_sync_system_health.dart';
 import 'liquid_glass_theme.dart';
+import 'vidya_saarthi_logo.dart';
 import 'windows_device_management.dart';
 import 'windows_student_import.dart';
 import 'windows_clean_install_entry.dart';
@@ -147,7 +148,7 @@ class VidyaSaarthiWindowsApp extends StatelessWidget {
             Locale('as'),
           ],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          title: 'Vidya Saarthi',
+          title: 'Vidya Saarthi AI',
           debugShowCheckedModeBanner: false,
 
           themeMode: WindowsAppearance.mode.value,
@@ -347,12 +348,7 @@ class _WindowsStartupFlowState extends State<WindowsStartupFlow> {
   Widget build(BuildContext context) {
     WindowsAppearance.watch(context);
     if (_loading) {
-      return Scaffold(
-        backgroundColor: WindowsAppearance.background(Color(0xFF0B141A)),
-        body: Center(
-          child: CircularProgressIndicator(color: WindowsAppearance.foreground(Color(0xFF00A884))),
-        ),
-      );
+      return const VidyaSaarthiStartupSplash();
     }
     if (_chooseFresh)
       return Scaffold(
@@ -611,12 +607,7 @@ class _WindowsStartupGateState extends State<WindowsStartupGate> {
   Widget build(BuildContext context) {
     WindowsAppearance.watch(context);
     if (_loading) {
-      return Scaffold(
-        backgroundColor: WindowsAppearance.background(Color(0xFF0B141A)),
-        body: Center(
-          child: CircularProgressIndicator(color: WindowsAppearance.foreground(Color(0xFF00A884))),
-        ),
-      );
+      return const VidyaSaarthiStartupSplash();
     }
 
     if (!_locked) return widget.child;

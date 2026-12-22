@@ -320,6 +320,44 @@ $py = [Math]::Max($area.Top, $ay + [int](($ah - $ph) / 2))
   return null;
 }
 
+Future<void> _repositionEdgePopup(({int x, int y, int w, int h}) bounds) async {
+  if (!Platform.isWindows) return;
+  try {
+    await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      '''
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class WinMove {
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+}
+"@
+for (\$i = 0; \$i -lt 5; \$i++) {
+  Start-Sleep -Milliseconds 250
+  \$wins = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object {
+    \$_.MainWindowHandle -ne [IntPtr]::Zero -and (
+      \$_.MainWindowTitle -like '*Google*' -or
+      \$_.MainWindowTitle -like '*Sign in*' -or
+      \$_.MainWindowTitle -like '*Accounts*'
+    )
+  }
+  if (\$wins) {
+    foreach (\$w in \$wins) {
+      [WinMove]::ShowWindow(\$w.MainWindowHandle, 9) | Out-Null
+      [WinMove]::MoveWindow(\$w.MainWindowHandle, ${bounds.x}, ${bounds.y}, ${bounds.w}, ${bounds.h}, \$true) | Out-Null
+    }
+    break
+  }
+}
+''',
+    ]);
+  } catch (_) {}
+}
+
 Future<void> openGooglePage(Uri uri) async {
   if (uri.scheme != 'https' || !{'accounts.google.com', 'console.firebase.google.com',
     'console.cloud.google.com', 'script.google.com'}.contains(uri.host) || uri.userInfo.isNotEmpty) {
@@ -338,6 +376,9 @@ Future<void> openGooglePage(Uri uri) async {
         if (bounds != null) '--window-position=${bounds.x},${bounds.y}',
         '--new-window',
       ]);
+      if (bounds != null) {
+        unawaited(_repositionEdgePopup(bounds));
+      }
       return;
     } catch (_) {}
   }

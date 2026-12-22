@@ -920,7 +920,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        if (widget.kind != WindowsPersonProfileKind.student)
+                        if (widget.kind == WindowsPersonProfileKind.staff)
                           OutlinedButton.icon(
                             onPressed: _showAttendanceQr,
                             icon: const Icon(Icons.qr_code_2, size: 17),

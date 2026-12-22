@@ -174,6 +174,9 @@ class WindowsAppearance {
     final high = [source.r, source.g, source.b].reduce((a, b) => a > b ? a : b),
         low = [source.r, source.g, source.b].reduce((a, b) => a < b ? a : b);
     if (high - low > .35 && high > .55) return foreground(source);
+    if (presetId == 'paper-indigo' && mode.value == ThemeMode.light) {
+      return const Color(0xFFD5DCE6);
+    }
     return theme(
       mode.value == ThemeMode.light ? Brightness.light : Brightness.dark,
     ).colorScheme.outline;
@@ -187,7 +190,7 @@ class WindowsAppearance {
         source.g < .35 &&
         source.b < .38 &&
         (source.b - source.r).abs() < .15) {
-      final isScaffold = source.r < .09 && source.g < .10 && source.b < .12;
+      final isScaffold = source.r < .06 && source.g < .09 && source.b < .11;
       return (isScaffold ? const Color(0xFFF5F3EE) : Colors.white)
           .withValues(alpha: source.a);
     }
