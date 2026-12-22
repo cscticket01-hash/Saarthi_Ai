@@ -734,7 +734,9 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                       kind: WindowsPersonProfileKind.staff,
                                       personId: person['id']?.toString() ?? '',
                                       personData: person,
-                                      onEdit: () => _edit(person),
+                                      onShowAttendanceQr: person['active'] == false
+                                          ? null
+                                          : () => _attendanceQr(person),
                                     ),
                                   ),
                                 );
@@ -754,29 +756,8 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                 person['employeeId'] ?? person['id'],
                                 if ((person['designation']?.toString().trim() ?? '').isNotEmpty)
                                   person['designation'].toString().trim(),
-                                person['active'] == false ? 'Inactive' : 'Active',
-                                if (_uidLabel(person).isNotEmpty) _uidLabel(person),
                               ].join(' • ')),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Mobile attendance QR',
-                                    onPressed: person['active'] == false ? null : () => _attendanceQr(person),
-                                    icon: const Icon(Icons.qr_code_2),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'ID front + back',
-                                    onPressed: () => _idCard(person),
-                                    icon: const Icon(Icons.badge_outlined),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Edit staff',
-                                    onPressed: () => _edit(person),
-                                    icon: const Icon(Icons.edit),
-                                  ),
-                                ],
-                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded),
                             ),
                         ],
                       ),

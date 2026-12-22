@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import 'windows_appearance.dart';
 import 'windows_connect/school_drive_images.dart';
@@ -12,7 +15,6 @@ import 'windows_document_templates.dart';
 import 'windows_fee_receipt_preview.dart';
 import 'windows_local_firestore.dart';
 import 'windows_salary_history.dart';
-import 'windows_school_image_cache.dart';
 
 enum WindowsPersonProfileKind { student, teacher, staff }
 
@@ -22,15 +24,17 @@ class WindowsPersonProfileScreen extends StatefulWidget {
     required this.kind,
     required this.personId,
     required this.personData,
-    this.onEdit,
     this.onOpenDocuments,
+    this.onBuildQr,
+    this.onShowAttendanceQr,
   });
 
   final WindowsPersonProfileKind kind;
   final String personId;
   final Map<String, dynamic> personData;
-  final VoidCallback? onEdit;
   final VoidCallback? onOpenDocuments;
+  final Future<String> Function()? onBuildQr;
+  final Future<void> Function()? onShowAttendanceQr;
 
   @override
   State<WindowsPersonProfileScreen> createState() =>
@@ -104,19 +108,11 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     };
   }
 
-  String get _uidBadge {
-    for (final key in ['universalUid', 'uid', 'mobileStableId', 'qrCode']) {
-      final v = _person[key]?.toString().trim() ?? '';
-      if (v.isNotEmpty) return v;
-    }
-    return '';
-  }
-
   Future<void> _loadProfileData() async {
     if (mounted) setState(() => _loading = true);
     final db = FirebaseFirestore.instance;
+    final schoolId = db.activeProfileIdentity['schoolSyncId']?.toString();
     try {
-      // Refresh person record if stored in Firestore
       if (widget.kind == WindowsPersonProfileKind.student &&
           widget.personId.isNotEmpty) {
         final doc =
@@ -133,7 +129,6 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         }
       }
 
-      // Attendance
       final attSnap = await db.collection('attendance_records').get();
       final candidateIds = <String>{
         widget.personId,
@@ -159,12 +154,11 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       attRows.sort((a, b) =>
           (b['date']?.toString() ?? '').compareTo(a['date']?.toString() ?? ''));
 
-      // Documents
       final docsSnap = await db.collection('documents').get();
       final localDocsSnap =
           await db.collection('_local_student_documents').get();
       final docMap = <String, Map<String, dynamic>>{};
-      for (final d in [...docsSnap.docs, ...localDocsSnap.docs]) {
+      for (final d in docsSnap.docs) {
         final data = d.data();
         if (data['deleted'] == true || data['_syncDeleted'] == true) continue;
         final owner = data['studentId']?.toString() ??
@@ -173,7 +167,23 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
             data['staffId']?.toString() ??
             '';
         if (candidateIds.contains(owner)) {
-          docMap[d.id] = {'id': d.id, ...data};
+          docMap[d.id] = {'id': d.id, '_collection': 'documents', ...data};
+        }
+      }
+      for (final d in localDocsSnap.docs) {
+        final data = d.data();
+        if (data['deleted'] == true || data['_syncDeleted'] == true) continue;
+        final owner = data['studentId']?.toString() ??
+            data['personId']?.toString() ??
+            data['teacherId']?.toString() ??
+            data['staffId']?.toString() ??
+            '';
+        if (candidateIds.contains(owner)) {
+          docMap[d.id] = {
+            'id': d.id,
+            '_collection': '_local_student_documents',
+            ...data,
+          };
         }
       }
 
@@ -236,13 +246,15 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
           ..sort((a, b) =>
               (b['timestamp']?.toString() ?? '').compareTo(a['timestamp']?.toString() ?? ''));
       } else {
-        final salaryDoc = await db
-            .collection('school_settings')
-            .doc('salary_ledger')
-            .get();
-        final rawRows = (salaryDoc.data()?['rows'] as List? ?? [])
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
+        final salarySnap = await db.collection('teacher_salary').get();
+        final rawRows = salarySnap.docs
+            .map((d) => {'id': d.id, ...d.data()})
+            .where((r) =>
+                r['deleted'] != true &&
+                r['_syncDeleted'] != true &&
+                (r['schoolId'] == null ||
+                    schoolId == null ||
+                    r['schoolId'] == schoolId))
             .toList();
         salaries = salaryPaymentHistory(
           rawRows,
@@ -270,39 +282,141 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     }
   }
 
+  Future<String> _resolveQrPayload() async {
+    if (widget.onBuildQr != null) {
+      try {
+        final built = (await widget.onBuildQr!()).trim();
+        if (built.isNotEmpty) return built;
+      } catch (_) {}
+    }
+    for (final key in ['qrData', 'qrCode', 'mobileStableId']) {
+      final v = _person[key]?.toString().trim() ?? '';
+      if (v.isNotEmpty) return v;
+    }
+    return widget.personId;
+  }
+
   Future<void> _openIdCard() async {
-    final templateKind = switch (widget.kind) {
-      WindowsPersonProfileKind.student => 'studentId',
-      WindowsPersonProfileKind.teacher => 'teacherId',
-      WindowsPersonProfileKind.staff => 'otherStaffId',
-    };
-    final payload = <String, dynamic>{
-      ..._person,
-      'id': widget.personId,
-      if (widget.kind == WindowsPersonProfileKind.staff) ...{
-        'contact': _person['mobile'] ?? _person['phone'] ?? '',
-        'rollNo': _person['employeeId'] ?? '',
-      },
-    };
-    await WindowsDocumentTemplates.previewNativePerson(
-      context,
-      templateKind,
-      payload,
-      filename: '${_personName.replaceAll(' ', '_')}_id_card.pdf',
+    try {
+      final templateKind = switch (widget.kind) {
+        WindowsPersonProfileKind.student => 'studentId',
+        WindowsPersonProfileKind.teacher => 'teacherId',
+        WindowsPersonProfileKind.staff => 'otherStaffId',
+      };
+      final qr = await _resolveQrPayload();
+      if (!mounted) return;
+      final payload = <String, dynamic>{
+        ..._person,
+        'id': widget.personId,
+        'qrData': qr,
+        if (widget.kind == WindowsPersonProfileKind.student) ...{
+          'studentId': _person['studentId'] ?? widget.personId,
+          'roll': _person['roll'] ?? _person['rollNo'] ?? '',
+          'displayRoll': _person['displayRoll'] ?? _person['rollNo'] ?? '',
+          'parentName': _person['parentName'] ?? _person['fatherName'] ?? '',
+          'contact': _person['contact'] ?? _person['phone'] ?? '',
+          'dob': _person['dob'] ?? _person['dateOfBirth'] ?? '',
+        },
+        if (widget.kind == WindowsPersonProfileKind.teacher) ...{
+          'teacherId': _person['teacherId'] ?? widget.personId,
+          'contact': _person['contact'] ?? _person['phone'] ?? '',
+        },
+        if (widget.kind == WindowsPersonProfileKind.staff) ...{
+          'contact': _person['mobile'] ?? _person['phone'] ?? '',
+          'rollNo': _person['employeeId'] ?? '',
+        },
+      };
+      final filename = '${_personName.replaceAll(' ', '_')}_id_card.pdf';
+      final opened = await WindowsDocumentTemplates.previewNativePerson(
+        context,
+        templateKind,
+        payload,
+        qr: qr,
+        filename: filename,
+      );
+      if (opened || !mounted) return;
+      final bytes = await WindowsDocumentTemplates.selected(
+        templateKind,
+        payload,
+        qr: qr,
+        previewOnly: true,
+        printOnly: true,
+      );
+      if (bytes != null && mounted) {
+        await WindowsDocumentTemplates.preview(
+          context,
+          bytes,
+          title: '$_personName • ID Card',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ID card unavailable: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showAttendanceQr() async {
+    if (widget.onShowAttendanceQr != null) {
+      await widget.onShowAttendanceQr!();
+      return;
+    }
+    final qr = await _resolveQrPayload();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('$_personName • Attendance QR'),
+        content: SizedBox(
+          width: 300,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              QrImageView(
+                data: qr,
+                size: 220,
+                backgroundColor: Colors.white,
+                padding: const EdgeInsets.all(10),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _subtitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
     );
   }
 
   Future<void> _openInlineEditDialog() async {
-    if (widget.onEdit != null) {
-      widget.onEdit!();
-      return;
-    }
     final nameCtrl = TextEditingController(text: _person['name']?.toString() ?? '');
     final phoneCtrl = TextEditingController(
       text: (_person['phone'] ?? _person['mobile'] ?? '').toString(),
     );
     final emailCtrl = TextEditingController(text: _person['email']?.toString() ?? '');
     final addressCtrl = TextEditingController(text: _person['address']?.toString() ?? '');
+
+    final classCtrl = TextEditingController(text: _person['class']?.toString() ?? '');
+    final rollCtrl = TextEditingController(text: _person['rollNo']?.toString() ?? '');
+    final fatherCtrl = TextEditingController(text: _person['fatherName']?.toString() ?? '');
+    final motherCtrl = TextEditingController(text: _person['motherName']?.toString() ?? '');
+
+    final designationCtrl = TextEditingController(text: _person['designation']?.toString() ?? '');
+    final subjectCtrl = TextEditingController(text: _person['subject']?.toString() ?? '');
+    final qualCtrl = TextEditingController(text: _person['qualification']?.toString() ?? '');
+    final classesCtrl = TextEditingController(text: _person['assignedClasses']?.toString() ?? '');
+    final roleCtrl = TextEditingController(text: _person['role']?.toString() ?? '');
 
     final saved = await showDialog<bool>(
       context: context,
@@ -313,31 +427,95 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
           style: TextStyle(color: WindowsAppearance.foreground(Colors.white)),
         ),
         content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Full Name'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: phoneCtrl,
-                decoration: const InputDecoration(labelText: 'Phone / Mobile'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: emailCtrl,
-                decoration: const InputDecoration(labelText: 'Email'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: addressCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Address'),
-              ),
-            ],
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Full Name'),
+                ),
+                const SizedBox(height: 10),
+                if (widget.kind == WindowsPersonProfileKind.student) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: classCtrl,
+                          decoration: const InputDecoration(labelText: 'Class'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: rollCtrl,
+                          decoration: const InputDecoration(labelText: 'Roll No'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: fatherCtrl,
+                    decoration: const InputDecoration(labelText: 'Father Name'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: motherCtrl,
+                    decoration: const InputDecoration(labelText: 'Mother Name'),
+                  ),
+                  const SizedBox(height: 10),
+                ] else if (widget.kind == WindowsPersonProfileKind.teacher) ...[
+                  TextField(
+                    controller: designationCtrl,
+                    decoration: const InputDecoration(labelText: 'Designation'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: subjectCtrl,
+                    decoration: const InputDecoration(labelText: 'Subject'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: qualCtrl,
+                    decoration: const InputDecoration(labelText: 'Qualification'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: classesCtrl,
+                    decoration: const InputDecoration(labelText: 'Assigned Classes'),
+                  ),
+                  const SizedBox(height: 10),
+                ] else ...[
+                  TextField(
+                    controller: roleCtrl,
+                    decoration: const InputDecoration(labelText: 'Role'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: designationCtrl,
+                    decoration: const InputDecoration(labelText: 'Designation'),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: phoneCtrl,
+                  decoration: const InputDecoration(labelText: 'Phone / Mobile'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: emailCtrl,
+                  decoration: const InputDecoration(labelText: 'Email'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: addressCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Address'),
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -356,10 +534,23 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final db = FirebaseFirestore.instance;
     final updates = <String, dynamic>{
       'name': nameCtrl.text.trim(),
-      if (widget.kind == WindowsPersonProfileKind.staff)
-        'mobile': phoneCtrl.text.trim()
-      else
+      if (widget.kind == WindowsPersonProfileKind.student) ...{
+        'class': classCtrl.text.trim(),
+        'rollNo': rollCtrl.text.trim(),
+        'fatherName': fatherCtrl.text.trim(),
+        'motherName': motherCtrl.text.trim(),
         'phone': phoneCtrl.text.trim(),
+      } else if (widget.kind == WindowsPersonProfileKind.teacher) ...{
+        'designation': designationCtrl.text.trim(),
+        'subject': subjectCtrl.text.trim(),
+        'qualification': qualCtrl.text.trim(),
+        'assignedClasses': classesCtrl.text.trim(),
+        'phone': phoneCtrl.text.trim(),
+      } else ...{
+        'role': roleCtrl.text.trim(),
+        'designation': designationCtrl.text.trim(),
+        'mobile': phoneCtrl.text.trim(),
+      },
       'email': emailCtrl.text.trim(),
       'address': addressCtrl.text.trim(),
       'updatedAt': DateTime.now().toIso8601String(),
@@ -396,17 +587,24 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     if (picked == null) return;
     final file = File(picked.path);
     if (!await file.exists()) return;
-    final bytes = await file.readAsBytes();
-    final ext = p.extension(picked.path).toLowerCase().replaceFirst('.', '');
-    final mime = ext == 'png'
-        ? 'image/png'
-        : ext == 'webp'
-            ? 'image/webp'
-            : 'image/jpeg';
-    final dataUri = 'data:$mime;base64,${base64Encode(bytes)}';
+    final rawBytes = await file.readAsBytes();
+    Uint8List compressed = rawBytes;
+    try {
+      final decoded = img.decodeImage(rawBytes);
+      if (decoded != null) {
+        final resized = decoded.width > 480
+            ? img.copyResize(decoded, width: 480)
+            : decoded;
+        compressed = Uint8List.fromList(img.encodeJpg(resized, quality: 82));
+      }
+    } catch (_) {}
+
+    final dataUri = 'data:image/jpeg;base64,${base64Encode(compressed)}';
     final updates = <String, dynamic>{
       'photoBase64': dataUri,
       'photoUrl': '',
+      'photoSourceHash': '',
+      'photoFileId': '',
       'updatedAt': DateTime.now().toIso8601String(),
     };
     final db = FirebaseFirestore.instance;
@@ -518,8 +716,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       ],
     );
     if (picked == null) return;
-    final filePath = picked.path;
-    final file = File(filePath);
+    final file = File(picked.path);
     if (!await file.exists()) return;
     final bytes = await file.readAsBytes();
     final appDir = await getApplicationSupportDirectory();
@@ -527,7 +724,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     if (!await destDir.exists()) {
       await destDir.create(recursive: true);
     }
-    final fileName = p.basename(filePath);
+    final fileName = p.basename(picked.path);
     final destFile = File(p.join(destDir.path, '${DateTime.now().millisecondsSinceEpoch}_$fileName'));
     await destFile.writeAsBytes(bytes);
 
@@ -543,6 +740,62 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       'sizeBytes': bytes.length,
       'contentBase64': bytes.length <= 262144 ? base64Encode(bytes) : null,
       'createdAt': DateTime.now().toIso8601String(),
+    });
+    await _loadProfileData();
+  }
+
+  Future<void> _previewDocument(Map<String, dynamic> doc) async {
+    final title = doc['title']?.toString() ?? doc['fileName']?.toString() ?? 'Document';
+    final localPath = doc['localPath']?.toString() ?? '';
+    Uint8List? bytes;
+    if (localPath.isNotEmpty && File(localPath).existsSync()) {
+      bytes = await File(localPath).readAsBytes();
+    } else if ((doc['contentBase64']?.toString() ?? '').isNotEmpty) {
+      try {
+        bytes = base64Decode(doc['contentBase64'].toString());
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    if (bytes == null) {
+      if (widget.onOpenDocuments != null) {
+        widget.onOpenDocuments!();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Document file local preview unavailable.')),
+        );
+      }
+      return;
+    }
+    final isPdf = title.toLowerCase().endsWith('.pdf');
+    if (isPdf) {
+      await WindowsDocumentTemplates.preview(context, bytes, title: title);
+    } else {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: SizedBox(
+            width: 520,
+            height: 440,
+            child: InteractiveViewer(
+              child: Image.memory(bytes!, fit: BoxFit.contain),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          ],
+        ),
+      );
+    }
+  }
+
+  Future<void> _deleteDocument(Map<String, dynamic> doc) async {
+    final id = doc['id']?.toString() ?? '';
+    final coll = doc['_collection']?.toString() ?? 'documents';
+    if (id.isEmpty) return;
+    await FirebaseFirestore.instance.collection(coll).doc(id).update({
+      'deleted': true,
+      'updatedAt': DateTime.now().toIso8601String(),
     });
     await _loadProfileData();
   }
@@ -597,7 +850,6 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       ),
       body: Column(
         children: [
-          // Clean profile header with official photo (no cover/avatar)
           Container(
             width: double.infinity,
             color: cardBg,
@@ -655,16 +907,6 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                               ),
                             ),
                           ],
-                          if (_uidBadge.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              'UID: $_uidBadge',
-                              style: TextStyle(
-                                color: WindowsAppearance.foreground(Colors.white54),
-                                fontSize: 11.5,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -672,6 +914,12 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                       spacing: 8,
                       runSpacing: 8,
                       children: [
+                        if (widget.kind != WindowsPersonProfileKind.student)
+                          OutlinedButton.icon(
+                            onPressed: _showAttendanceQr,
+                            icon: const Icon(Icons.qr_code_2, size: 17),
+                            label: const Text('Attendance QR'),
+                          ),
                         OutlinedButton.icon(
                           onPressed: _openIdCard,
                           icon: const Icon(Icons.badge_outlined, size: 17),
@@ -687,7 +935,6 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                   ],
                 ),
                 const SizedBox(height: 16),
-                // Quick stats strip (Instagram-like counters)
                 Row(
                   children: [
                     _statPill('Attendance', '$attPercent ($presentCount P / $absentCount A)'),
@@ -1183,6 +1430,16 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                           ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Preview Document',
+                    onPressed: () => _previewDocument(d),
+                    icon: const Icon(Icons.visibility_outlined),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete Document',
+                    onPressed: () => _deleteDocument(d),
+                    icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
                   ),
                 ],
               ),

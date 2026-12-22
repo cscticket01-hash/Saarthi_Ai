@@ -5142,6 +5142,8 @@ void _handleLoginBack(bool didPop) {
   final TextEditingController _noticeDescController = TextEditingController();
   String _noticeCategory = 'Holiday';
   final List<String> _noticeCategories = ['Holiday', 'Exam', 'Event', 'General'];
+  String _noticeTargetClass = 'All Students';
+  DateTime? _noticeScheduledAt;
   String? _editingNoticeId;
   bool _isSavingNotice = false;
 
@@ -5166,7 +5168,10 @@ void _handleLoginBack(bool didPop) {
     _startPortalInactivityTimer();
     unawaited(_developerInbox.initialize());
     unawaited(_developerInbox.flushSupport());
-    _supportPoll = Timer.periodic(const Duration(seconds: 15), (_) => unawaited(_developerInbox.tick()));
+    _supportPoll = Timer.periodic(const Duration(seconds: 15), (_) {
+      unawaited(_developerInbox.tick());
+      unawaited(_dispatchDueScheduledNotices());
+    });
 
     // Preload heavy/remote Admin data while dashboard is already visible.
     // Exam Center then opens immediately with warm data.
@@ -5199,6 +5204,51 @@ void _handleLoginBack(bool didPop) {
     super.dispose();
   }
 
+  Future<void> _dispatchDueScheduledNotices() async {
+    try {
+      final snap = await FirebaseFirestore.instance.collection('school_notices').get();
+      final now = DateTime.now();
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        if (data['status']?.toString() != 'scheduled') continue;
+        final rawAt = data['scheduledAt']?.toString() ?? '';
+        final dueAt = DateTime.tryParse(rawAt);
+        if (dueAt == null || dueAt.isAfter(now)) continue;
+        await WindowsPlatformClient.instance.publishNotice(doc.id, {
+          'title': data['title']?.toString() ?? '',
+          'description': data['description']?.toString() ?? '',
+          'category': data['category']?.toString() ?? 'General',
+          'targetClass': data['targetClass']?.toString() ?? 'All Students',
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _pickNoticeSchedule() async {
+    final now = DateTime.now();
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: _noticeScheduledAt ?? now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (pickedDate == null || !mounted) return;
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_noticeScheduledAt ?? now.add(const Duration(minutes: 15))),
+    );
+    if (pickedTime == null || !mounted) return;
+    setState(() {
+      _noticeScheduledAt = DateTime(
+        pickedDate.year,
+        pickedDate.month,
+        pickedDate.day,
+        pickedTime.hour,
+        pickedTime.minute,
+      );
+    });
+  }
+
   Future<void> _saveNotice() async {
     final title = _noticeTitleController.text.trim();
     final description = _noticeDescController.text.trim();
@@ -5210,9 +5260,33 @@ void _handleLoginBack(bool didPop) {
     try {
 
       final id = _editingNoticeId ?? 'NOTICE-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 30)}';
+      final scheduledAt = _noticeScheduledAt;
+      if (scheduledAt != null && scheduledAt.isAfter(DateTime.now())) {
+        await FirebaseFirestore.instance.collection('school_notices').doc(id).set({
+          'id': id,
+          'title': title,
+          'description': description,
+          'category': _noticeCategory,
+          'targetClass': _noticeTargetClass,
+          'status': 'scheduled',
+          'scheduledAt': scheduledAt.toIso8601String(),
+          'timestamp': DateTime.now().millisecondsSinceEpoch,
+        });
+        if (!mounted) return;
+        _cancelNoticeEdit();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
+          content: Text('Notice scheduled for ${scheduledAt.day.toString().padLeft(2, '0')}/${scheduledAt.month.toString().padLeft(2, '0')}/${scheduledAt.year} ${scheduledAt.hour.toString().padLeft(2, '0')}:${scheduledAt.minute.toString().padLeft(2, '0')} ($_noticeTargetClass).'),
+        ));
+        return;
+      }
+
       // An edited announcement is a new notification, avoiding old FCM-job dedupe.
       final result = await WindowsPlatformClient.instance.publishNotice(id, {
-        'title': title, 'description': description, 'category': _noticeCategory,
+        'title': title,
+        'description': description,
+        'category': _noticeCategory,
+        'targetClass': _noticeTargetClass,
       });
 
       if (!mounted) return;
@@ -5237,6 +5311,9 @@ void _handleLoginBack(bool didPop) {
       _noticeDescController.text = data['description']?.toString() ?? '';
       final category = data['category']?.toString();
       _noticeCategory = _noticeCategories.contains(category) ? category! : 'General';
+      final target = data['targetClass']?.toString() ?? 'All Students';
+      _noticeTargetClass = (target == 'All Students' || _classList.contains(target)) ? target : 'All Students';
+      _noticeScheduledAt = DateTime.tryParse(data['scheduledAt']?.toString() ?? '');
     });
   }
 
@@ -6618,6 +6695,83 @@ Widget _buildOverviewCards() {
                       SizedBox(width: 180, child: category),
                       const SizedBox(width: 10),
                       Expanded(child: title),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxWidth < 560;
+                  final targetDropdown = DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    value: _noticeTargetClass,
+                    dropdownColor: WindowsAppearance.resolve(const Color(0xFF1B2A32)),
+                    style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                    decoration: _inputDecoration('Target Class').copyWith(
+                      prefixIcon: Icon(
+                        Icons.groups_outlined,
+                        color: WindowsAppearance.foreground(const Color(0xFF00A884)),
+                        size: 19,
+                      ),
+                    ),
+                    items: ['All Students', ..._classList]
+                        .map((v) => DropdownMenuItem<String>(value: v, child: Text(v)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _noticeTargetClass = v);
+                    },
+                  );
+
+                  final schedLabel = _noticeScheduledAt == null
+                      ? 'Auto Send: Now (Optional)'
+                      : 'Auto: ${_noticeScheduledAt!.day.toString().padLeft(2, '0')}/${_noticeScheduledAt!.month.toString().padLeft(2, '0')}/${_noticeScheduledAt!.year} ${_noticeScheduledAt!.hour.toString().padLeft(2, '0')}:${_noticeScheduledAt!.minute.toString().padLeft(2, '0')}';
+
+                  final scheduleBox = InkWell(
+                    onTap: _pickNoticeSchedule,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InputDecorator(
+                      decoration: _inputDecoration('Auto Send Date & Time').copyWith(
+                        prefixIcon: Icon(
+                          Icons.schedule_send_outlined,
+                          color: WindowsAppearance.foreground(const Color(0xFF00A884)),
+                          size: 19,
+                        ),
+                        suffixIcon: _noticeScheduledAt == null
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear schedule',
+                                icon: const Icon(Icons.close_rounded, size: 17),
+                                onPressed: () => setState(() => _noticeScheduledAt = null),
+                              ),
+                      ),
+                      child: Text(
+                        schedLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Segoe UI',
+                          color: WindowsAppearance.foreground(Colors.white),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  );
+
+                  if (compact) {
+                    return Column(
+                      children: [
+                        targetDropdown,
+                        const SizedBox(height: 10),
+                        scheduleBox,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: targetDropdown),
+                      const SizedBox(width: 10),
+                      Expanded(child: scheduleBox),
                     ],
                   );
                 },
@@ -15440,361 +15594,99 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                 ?.toString() ??
                             'Active';
 
-                    return Container(
-                      margin:
-                          const EdgeInsets
-                              .only(
-                        bottom: 12,
-                      ),
-                      padding:
-                          const EdgeInsets
-                              .all(14),
-                      decoration:
-                          BoxDecoration(
-                        color:
-                            WindowsAppearance.background(const Color(0xFF111B21)),
-                        borderRadius:
-                            BorderRadius
-                                .circular(
-                          17,
-                        ),
-                        border:
-                            Border.all(
-                          color: WindowsAppearance.outline(Colors.white)
-                              .withOpacity(
-                            0.055,
-                          ),
-                        ),
-                      ),
-                      child: Row(
-                        crossAxisAlignment:
-                            CrossAxisAlignment
-                                .start,
-                        children: [
-                          Container(
-                            width: 72,
-                            height: 72,
-                            padding:
-                                const EdgeInsets
-                                    .all(3),
-                            decoration:
-                                BoxDecoration(
-                              shape:
-                                  BoxShape.circle,
-                              border:
-                                  Border.all(
-                                color: WindowsAppearance.outline(Colors
-                                    .purpleAccent),
-                                width: 2,
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => WindowsPersonProfileScreen(
+                                kind: WindowsPersonProfileKind.teacher,
+                                personId: doc.id,
+                                personData: {'id': doc.id, ...data},
+                                onBuildQr: () => _windowsBuildPersonQrPayload(
+                                  type: 'teacher',
+                                  collection: 'teachers_directory',
+                                  documentId: doc.id,
+                                  person: data,
+                                ),
                               ),
                             ),
-                            child: ClipOval(
-                              child:
-                                  _teacherPhoto(
-                                data,
-                                name,
-                              ),
+                          );
+                        },
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: WindowsAppearance.background(const Color(0xFF111B21)),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: WindowsAppearance.outline(Colors.white).withOpacity(0.055),
                             ),
                           ),
-                          const SizedBox(
-                            width: 14,
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment
-                                      .start,
-                              children: [
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing:
-                                      6,
-                                  crossAxisAlignment:
-                                      WrapCrossAlignment
-                                          .center,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 52,
+                                height: 52,
+                                padding: const EdgeInsets.all(2),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: WindowsAppearance.outline(Colors.purpleAccent),
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: ClipOval(child: _teacherPhoto(data, name)),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    InkWell(
-                                      onTap: () {
-                                        Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) => WindowsPersonProfileScreen(
-                                              kind: WindowsPersonProfileKind.teacher,
-                                              personId: doc.id,
-                                              personData: {'id': doc.id, ...data},
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: Text(
-                                        name,
-                                        style:
-                                             TextStyle(fontFamily: 'Segoe UI', 
-                                          color:
-                                              WindowsAppearance.foreground(Colors.white),
-                                          fontSize:
-                                              16,
-                                          fontWeight:
-                                              FontWeight
-                                                  .w800,
-                                          decoration: TextDecoration.underline,
-                                          decorationColor: WindowsAppearance.primary.withValues(alpha: 0.45),
-                                        ),
+                                    Text(
+                                      name,
+                                      style: TextStyle(
+                                        fontFamily: 'Segoe UI',
+                                        color: WindowsAppearance.foreground(Colors.white),
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
                                       ),
+                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                    Container(
-                                      padding:
-                                          const EdgeInsets
-                                              .symmetric(
-                                        horizontal:
-                                            8,
-                                        vertical:
-                                            4,
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      [
+                                        if ((data['subject']?.toString().trim() ?? '').isNotEmpty)
+                                          data['subject'].toString().trim(),
+                                        if ((data['designation']?.toString().trim() ?? '').isNotEmpty)
+                                          data['designation'].toString().trim(),
+                                      ].isEmpty
+                                          ? (data['teacherId']?.toString() ?? 'Teacher')
+                                          : [
+                                              if ((data['subject']?.toString().trim() ?? '').isNotEmpty)
+                                                data['subject'].toString().trim(),
+                                              if ((data['designation']?.toString().trim() ?? '').isNotEmpty)
+                                                data['designation'].toString().trim(),
+                                            ].join(' • '),
+                                      style: TextStyle(
+                                        fontFamily: 'Segoe UI',
+                                        color: WindowsAppearance.foreground(Colors.white60),
+                                        fontSize: 12,
                                       ),
-                                      decoration:
-                                          BoxDecoration(
-                                        color: status ==
-                                                'Active'
-                                            ? const Color(
-                                                0xFF00A884,
-                                              ).withOpacity(
-                                                0.12,
-                                              )
-                                            : Colors
-                                                .orangeAccent
-                                                .withOpacity(
-                                                0.12,
-                                              ),
-                                        borderRadius:
-                                            BorderRadius
-                                                .circular(
-                                          20,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        status,
-                                        style:
-                                            TextStyle(fontFamily: 'Segoe UI', 
-                                          color: status ==
-                                                  'Active'
-                                              ? const Color(
-                                                  0xFF00D9A5,
-                                                )
-                                              : Colors
-                                                  .orangeAccent,
-                                          fontSize:
-                                              9,
-                                          fontWeight:
-                                              FontWeight
-                                                  .w800,
-                                        ),
-                                      ),
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
                                 ),
-                                const SizedBox(
-                                  height: 7,
-                                ),
-                                Text(
-                                  '${data['designation'] ?? 'Teacher'} • ${data['subject'] ?? 'Subject not assigned'}',
-                                  style:
-                                       TextStyle(fontFamily: 'Segoe UI', 
-                                    color:
-                                        WindowsAppearance.foreground(Colors.white70),
-                                    fontSize:
-                                        11.5,
-                                    fontWeight:
-                                        FontWeight
-                                            .w600,
-                                  ),
-                                ),
-                                const SizedBox(
-                                  height: 5,
-                                ),
-                                Text(
-                                  'Qualification: ${data['qualification'] ?? 'N/A'}',
-                                  style:
-                                       TextStyle(fontFamily: 'Segoe UI', 
-                                    color:
-                                        WindowsAppearance.foreground(Colors.white38),
-                                    fontSize:
-                                        10.5,
-                                  ),
-                                ),
-                                const SizedBox(
-                                  height: 5,
-                                ),
-                                Text(
-                                  'Classes: ${data['assignedClasses'] ?? 'Not Assigned'}',
-                                  style:
-                                       TextStyle(fontFamily: 'Segoe UI', 
-                                    color:
-                                        WindowsAppearance.foreground(Colors.white38),
-                                    fontSize:
-                                        10.5,
-                                  ),
-                                ),
-                                const SizedBox(
-                                  height: 5,
-                                ),
-                                Text(
-                                  '${data['phone'] ?? ''}${(data['email']?.toString().isNotEmpty ?? false) ? ' • ${data['email']}' : ''}',
-                                  style:
-                                       TextStyle(fontFamily: 'Segoe UI', 
-                                    color:
-                                        WindowsAppearance.foreground(Colors.white38),
-                                    fontSize:
-                                        10.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(
-                            width: 12,
-                          ),
-
-                          // ==================================================
-                          // SCHEDULE / EDIT / DELETE
-                          // ==================================================
-                          Column(
-                            mainAxisSize:
-                                MainAxisSize.min,
-                            children: [
-                              OutlinedButton.icon(
-                                style:
-                                    OutlinedButton
-                                        .styleFrom(
-                                  foregroundColor:
-                                      WindowsAppearance.foreground(Colors
-                                          .purpleAccent),
-                                  side:
-                                      BorderSide(
-                                    color: WindowsAppearance.outline(Colors
-                                        .purpleAccent
-                                        .withOpacity(
-                                      0.45,
-                                    )),
-                                  ),
-                                  shape:
-                                      RoundedRectangleBorder(
-                                    borderRadius:
-                                        BorderRadius
-                                            .circular(
-                                      10,
-                                    ),
-                                  ),
-                                ),
-                                onPressed: () =>
-                                    _openSchedule(
-                                  doc.id,
-                                  data,
-                                ),
-                                icon: const Icon(
-                                  Icons
-                                      .calendar_month_rounded,
-                                  size: 16,
-                                ),
-                                label:
-                                    const Text(
-                                  'Schedule',
-                                  style:
-                                      TextStyle(fontFamily: 'Segoe UI', 
-                                    fontSize:
-                                        10.5,
-                                    fontWeight:
-                                        FontWeight
-                                            .w700,
-                                  ),
-                                ),
                               ),
-                              const SizedBox(height: 7),
-                              OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: WindowsAppearance.primary,
-                                  side: BorderSide(color: WindowsAppearance.outline(const Color(0xFF69C2FF).withOpacity(.45))),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
-                                onPressed: () => _showTeacherWindowsIdCard(doc.id, data),
-                                icon: const Icon(Icons.badge_rounded, size: 16),
-                                label: const Text('ID Card', style: TextStyle(fontFamily: 'Segoe UI', fontSize: 10.5, fontWeight: FontWeight.w700)),
-                              ),
-                              const SizedBox(height: 7),
-                              Row(
-                                mainAxisSize:
-                                    MainAxisSize
-                                        .min,
-                                children: [
-                                  Tooltip(
-                                    message:
-                                        'Edit Teacher',
-                                    child:
-                                        IconButton(
-                                      style:
-                                          IconButton
-                                              .styleFrom(
-                                        backgroundColor:
-                                            WindowsAppearance.background(Colors
-                                                .blueAccent
-                                                .withOpacity(
-                                          0.12,
-                                        )),
-                                        foregroundColor:
-                                            WindowsAppearance.foreground(Colors
-                                                .blueAccent),
-                                      ),
-                                      onPressed: () =>
-                                          _editTeacher(
-                                        doc.id,
-                                        data,
-                                      ),
-                                      icon:
-                                          const Icon(
-                                        Icons
-                                            .edit_rounded,
-                                        size: 18,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(
-                                    width: 6,
-                                  ),
-                                  Tooltip(
-                                    message:
-                                        'Delete Teacher',
-                                    child:
-                                        IconButton(
-                                      style:
-                                          IconButton
-                                              .styleFrom(
-                                        backgroundColor:
-                                            WindowsAppearance.background(Colors
-                                                .redAccent
-                                                .withOpacity(
-                                          0.12,
-                                        )),
-                                        foregroundColor:
-                                            WindowsAppearance.foreground(Colors
-                                                .redAccent),
-                                      ),
-                                      onPressed: () =>
-                                          _deleteTeacher(
-                                        doc.id,
-                                        data,
-                                      ),
-                                      icon:
-                                          const Icon(
-                                        Icons
-                                            .delete_outline_rounded,
-                                        size: 18,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: WindowsAppearance.foreground(Colors.white54),
                               ),
                             ],
                           ),
-                        ],
+                        ),
                       ),
                     );
                   },
@@ -18573,321 +18465,87 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                     final classNumber =
                         _studentClassNumber(student['class']);
 
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(color: WindowsAppearance.background(const Color(0xFF1F2C34)), borderRadius: BorderRadius.circular(12)),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkWell(
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => WindowsPersonProfileScreen(
-                                    kind: WindowsPersonProfileKind.student,
-                                    personId: doc.id,
-                                    personData: {'id': doc.id, ...student},
-                                    onEdit: () => _editStudent(doc.id, student),
-                                    onOpenDocuments: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (appearanceContext) {
-                                            WindowsAppearance.watch(appearanceContext);
-                                            return StudentDocumentsScreen(
-                                              studentId: doc.id,
-                                              studentData: student,
-                                            );
-                                          },
-                                        ),
-                                      );
-                                    },
-                                  ),
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => WindowsPersonProfileScreen(
+                                kind: WindowsPersonProfileKind.student,
+                                personId: doc.id,
+                                personData: {'id': doc.id, ...student},
+                                onBuildQr: () => _windowsBuildPersonQrPayload(
+                                  type: 'student',
+                                  collection: 'students_directory',
+                                  documentId: doc.id,
+                                  person: student,
                                 ),
-                              );
-                            },
-                            borderRadius: BorderRadius.circular(28),
-                            child: WindowsPersonAvatar(person: student, radius: 28),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: InkWell(
-                                        onTap: () {
-                                          Navigator.of(context).push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) => WindowsPersonProfileScreen(
-                                                kind: WindowsPersonProfileKind.student,
-                                                personId: doc.id,
-                                                personData: {'id': doc.id, ...student},
-                                                onEdit: () => _editStudent(doc.id, student),
-                                                onOpenDocuments: () {
-                                                  Navigator.push(
-                                                    context,
-                                                    MaterialPageRoute(
-                                                      builder: (appearanceContext) {
-                                                        WindowsAppearance.watch(appearanceContext);
-                                                        return StudentDocumentsScreen(
-                                                          studentId: doc.id,
-                                                          studentData: student,
-                                                        );
-                                                      },
-                                                    ),
-                                                  );
-                                                },
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                        child: Text(student['name']?.toString() ?? '', translate: false,
-                                          style:  TextStyle(fontFamily: 'Segoe UI', 
-                                            color: WindowsAppearance.foreground(Colors.white),
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 15,
-                                            decoration: TextDecoration.underline,
-                                            decorationColor: WindowsAppearance.primary.withValues(alpha: 0.45),
-                                          ),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
+                                onOpenDocuments: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (appearanceContext) {
+                                        WindowsAppearance.watch(appearanceContext);
+                                        return StudentDocumentsScreen(
+                                          studentId: doc.id,
+                                          studentData: student,
+                                        );
+                                      },
                                     ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: WindowsAppearance.background(Colors.blueAccent.withOpacity(0.12)),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        student['class']?.toString() ?? 'N/A',
-                                        style: TextStyle(fontFamily: 'Segoe UI', 
-                                          color: WindowsAppearance.foreground(Colors.blueAccent),
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: WindowsAppearance.background(const Color(0xFF00A884))
-                                            .withOpacity(0.18),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        'Roll: ${student['rollNo'] ?? 'N/A'}',
-                                        style: TextStyle(fontFamily: 'Segoe UI', 
-                                          color: WindowsAppearance.foreground(Color(0xFF00A884)),
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 5),
-                                Text('Parent: ${student['parentName'] ?? 'N/A'} • Contact: ${student['parentContact'] ?? 'N/A'}', style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.grey), fontSize: 12)),
-                                const SizedBox(height: 3),
-                                Text('Address: ${student['address'] ?? ''}, ${student['district'] ?? ''}, ${student['state'] ?? ''} - ${student['pinCode'] ?? ''}', style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white60), fontSize: 11)),
-                                const SizedBox(height: 3),
-                                Text(
-                                  'Hostel: ${student['hostelFacility'] ?? 'No'} • '
-                                  'Admission: ${_studentDirectoryDate(student['joiningDate'])} • '
-                                  'DOB: ${_studentDirectoryDate(student['dateOfBirth'])}',
-                                  style:  TextStyle(fontFamily: 'Segoe UI', 
-                                    color: WindowsAppearance.foreground(Colors.grey),
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 9,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: resultStatus == 'PASS'
-                                            ? const Color(0xFF00A884)
-                                                .withOpacity(0.14)
-                                            : resultStatus == 'FAIL'
-                                                ? Colors.redAccent
-                                                    .withOpacity(0.12)
-                                                : WindowsAppearance.resolve(Colors.white)
-                                                    .withOpacity(0.05),
-                                        borderRadius: BorderRadius.circular(9),
-                                        border: Border.all(
-                                          color: resultStatus == 'PASS'
-                                              ? const Color(0xFF00D9A5)
-                                                  .withOpacity(0.30)
-                                              : resultStatus == 'FAIL'
-                                                  ? Colors.redAccent
-                                                      .withOpacity(0.28)
-                                                  : WindowsAppearance.outline(Colors.white12),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            resultStatus == 'PASS'
-                                                ? Icons.check_circle_rounded
-                                                : resultStatus == 'FAIL'
-                                                    ? Icons.cancel_rounded
-                                                    : Icons.fact_check_outlined,
-                                            color: resultStatus == 'PASS'
-                                                ? const Color(0xFF00D9A5)
-                                                : resultStatus == 'FAIL'
-                                                    ? Colors.redAccent
-                                                    : WindowsAppearance.foreground(Colors.white38),
-                                            size: 15,
-                                          ),
-                                          const SizedBox(width: 5),
-                                          Text(
-                                            _studentExamResultsLoading &&
-                                                    latestResult == null
-                                                ? 'Result loading...'
-                                                : resultStatus.isEmpty
-                                                    ? 'Result: Not entered'
-                                                    : '${resultExamName.isEmpty ? 'Latest' : resultExamName}: $resultStatus'
-                                                        '${resultPercentage == null ? '' : ' • ${resultPercentage.toStringAsFixed(1)}%'}',
-                                            style: TextStyle(fontFamily: 'Segoe UI', 
-                                              color: resultStatus == 'PASS'
-                                                  ? const Color(0xFF00D9A5)
-                                                  : resultStatus == 'FAIL'
-                                                      ? Colors.redAccent
-                                                      : WindowsAppearance.foreground(Colors.white54),
-                                              fontSize: 9.8,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: WindowsAppearance.primary,
-                                        side: BorderSide(color: WindowsAppearance.outline(
-                                          const Color(0xFF86D6E4).withOpacity(.38))),
-                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(9)),
-                                      ),
-                                      onPressed: () => Navigator.push(context,
-                                        MaterialPageRoute<void>(builder: (_) => const ExamCenterScreen())),
-                                      icon: const Icon(Icons.school_outlined, size: 16),
-                                      label: const Text('Promotion in Exam Center',
-                                        style: TextStyle(fontFamily: 'Segoe UI',
-                                          fontSize: 10.5, fontWeight: FontWeight.w800)),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: WindowsAppearance.primary,
-                                      side: BorderSide(
-                                        color: WindowsAppearance.outline(const Color(0xFF7CB9FF).withOpacity(0.32)),
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 8,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(9),
-                                      ),
-                                    ),
-                                    onPressed: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  StudentDocumentsScreen(
-                                            studentId: doc.id,
-                                            studentData: Map<String, dynamic>.from(student),
-                                          ); },
-                                        ),
-                                      );
-                                    },
-                                    icon: const Icon(
-                                      Icons.folder_copy_rounded,
-                                      size: 16,
-                                    ),
-                                    label: const Text(
-                                      'Student Inventory',
-                                      style: TextStyle(fontFamily: 'Segoe UI', 
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                                  );
+                                },
+                              ),
                             ),
+                          );
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: WindowsAppearance.background(const Color(0xFF1F2C34)),
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
+                          child: Row(
                             children: [
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: WindowsAppearance.background(const Color(0xFF25D366).withOpacity(0.12)),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: WindowsAppearance.outline(const Color(0xFF25D366).withOpacity(0.30))),
-                                ),
-                                child: IconButton(
-                                  tooltip: WindowsUiLanguage.translate('WhatsApp Parent'),
-                                  icon: FaIcon(
-                                    FontAwesomeIcons.whatsapp,
-                                    color: WindowsAppearance.foreground(Color(0xFF25D366)),
-                                    size: 22,
-                                  ),
-                                  onPressed: () {
-                                    final contact = student['parentContact']?.toString() ?? '';
-                                    final cleanNum = contact.replaceAll(RegExp(r'\D'), '');
-                                    if (cleanNum.length >= 10) {
-                                      final waNum = cleanNum.length == 10 ? '91$cleanNum' : cleanNum;
-                                      html.window.open('https://wa.me/$waNum', '_blank');
-                                    } else {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(backgroundColor: WindowsAppearance.background(Colors.redAccent), content: Text('Student ka valid contact number nahi hai!')),
-                                      );
-                                    }
-                                  },
+                              WindowsPersonAvatar(person: student, radius: 26),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      student['name']?.toString() ?? '',
+                                      translate: false,
+                                      style: TextStyle(
+                                        fontFamily: 'Segoe UI',
+                                        color: WindowsAppearance.foreground(Colors.white),
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 15,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      'Roll: ${student['rollNo'] ?? 'N/A'}',
+                                      style: TextStyle(
+                                        fontFamily: 'Segoe UI',
+                                        color: WindowsAppearance.foreground(Colors.white60),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: WindowsAppearance.background(Colors.blueAccent.withOpacity(0.10)),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: IconButton(
-                                  tooltip: WindowsUiLanguage.translate('Edit Record'),
-                                  icon: Icon(Icons.edit_rounded, color: WindowsAppearance.foreground(Colors.blueAccent), size: 18),
-                                  onPressed: () => _editStudent(doc.id, student),
-                                ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: WindowsAppearance.foreground(Colors.white54),
                               ),
                             ],
                           ),
-                        ],
+                        ),
                       ),
                     );
                   },

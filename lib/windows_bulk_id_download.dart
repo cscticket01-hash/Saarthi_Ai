@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -10,7 +12,6 @@ import 'id_card_catalog.dart';
 import 'id_card_engine.dart';
 import 'windows_document_templates.dart';
 import 'windows_local_firestore.dart';
-import 'windows_save_pdf.dart';
 
 /// Downloads a combined multi-page ID card PDF for a list of students,
 /// teachers, or office/other staff using the school's selected ID template.
@@ -52,6 +53,18 @@ class WindowsBulkIdDownloader {
         }
         return;
       }
+
+      final safeName = defaultFilename.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+      final saveLoc = await fs.getSaveLocation(
+        suggestedName: safeName.toLowerCase().endsWith('.pdf') ? safeName : '$safeName.pdf',
+        acceptedTypeGroups: const [
+          fs.XTypeGroup(label: 'PDF Document', extensions: ['pdf']),
+        ],
+      );
+      if (saveLoc == null || !current() || !context.mounted) return;
+      final targetPath = saveLoc.path.toLowerCase().endsWith('.pdf')
+          ? saveLoc.path
+          : '${saveLoc.path}.pdf';
 
       var cancelled = false;
       final progress = ValueNotifier<String>('Preparing 0 / ${rows.length}…');
@@ -153,11 +166,11 @@ class WindowsBulkIdDownloader {
 
       final Uint8List outBytes = await combined.save();
       if (!current() || !context.mounted) return;
-      final savedPath = await WindowsSavePdf.save(outBytes, defaultFilename);
-      if (savedPath != null && context.mounted) {
+      await File(targetPath).writeAsBytes(outBytes, flush: true);
+      if (context.mounted) {
         final skippedNote = skipped > 0 ? ' ($skipped skipped due to missing fields)' : '';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Saved $generated ID cards to $savedPath$skippedNote')),
+          SnackBar(content: Text('Saved $generated ID cards to $targetPath$skippedNote')),
         );
       }
     } catch (e) {

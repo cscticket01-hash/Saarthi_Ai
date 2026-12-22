@@ -24,8 +24,54 @@ class WindowsOfflineAssistantOverlay extends StatefulWidget {
 
 class _WindowsOfflineAssistantOverlayState
     extends State<WindowsOfflineAssistantOverlay> {
+  final GlobalKey _pillKey = GlobalKey();
   double? _right;
   double? _bottom;
+  bool _dragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_handleFocusChange);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_handleFocusChange);
+    super.dispose();
+  }
+
+  void _handleFocusChange() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _dragging) return;
+      final focusCtx = FocusManager.instance.primaryFocus?.context;
+      if (focusCtx == null) return;
+      final focusRo = focusCtx.findRenderObject();
+      final pillRo = _pillKey.currentContext?.findRenderObject();
+      if (focusRo is! RenderBox || !focusRo.hasSize) return;
+      if (pillRo is! RenderBox || !pillRo.hasSize) return;
+      // Only dodge text input fields
+      if (focusCtx.widget is! EditableText &&
+          focusCtx.findAncestorWidgetOfExactType<TextField>() == null &&
+          focusCtx.findAncestorWidgetOfExactType<TextFormField>() == null) {
+        return;
+      }
+      final focusOrigin = focusRo.localToGlobal(Offset.zero);
+      final focusRect = (focusOrigin & focusRo.size).inflate(14);
+      final pillOrigin = pillRo.localToGlobal(Offset.zero);
+      final pillRect = pillOrigin & pillRo.size;
+      if (!focusRect.overlaps(pillRect)) return;
+
+      final size = MediaQuery.sizeOf(context);
+      final currentRight = _right ?? 20.0;
+      final nextRight = currentRight < size.width / 2
+          ? (size.width - 170).clamp(16.0, size.width)
+          : 20.0;
+      setState(() {
+        _right = nextRight;
+      });
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,24 +80,33 @@ class _WindowsOfflineAssistantOverlayState
       builder: (context, constraints) {
         final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : 1200.0;
         final maxH = constraints.maxHeight.isFinite ? constraints.maxHeight : 800.0;
-        final right = (_right ?? 20.0).clamp(12.0, (maxW - 150).clamp(12.0, maxW));
-        final bottom = (_bottom ?? 20.0).clamp(12.0, (maxH - 56).clamp(12.0, maxH));
+        // Never allow dragging over the top AppBar (settings / notification bell / timer)
+        final maxBottom = (maxH - 132.0).clamp(16.0, maxH);
+        final maxRight = (maxW - 155.0).clamp(12.0, maxW);
+        final right = (_right ?? 20.0).clamp(12.0, maxRight);
+        final bottom = (_bottom ?? 20.0).clamp(16.0, maxBottom);
         return Stack(
           children: [
             widget.child,
-            Positioned(
+            AnimatedPositioned(
+              duration: _dragging
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
               right: right,
               bottom: bottom,
               child: GestureDetector(
+                onPanStart: (_) => setState(() => _dragging = true),
+                onPanEnd: (_) => setState(() => _dragging = false),
+                onPanCancel: () => setState(() => _dragging = false),
                 onPanUpdate: (details) {
                   setState(() {
-                    _right = (right - details.delta.dx)
-                        .clamp(12.0, (maxW - 150).clamp(12.0, maxW));
-                    _bottom = (bottom - details.delta.dy)
-                        .clamp(12.0, (maxH - 56).clamp(12.0, maxH));
+                    _right = (right - details.delta.dx).clamp(12.0, maxRight);
+                    _bottom = (bottom - details.delta.dy).clamp(16.0, maxBottom);
                   });
                 },
                 child: Material(
+                  key: _pillKey,
                   elevation: 6,
                   borderRadius: BorderRadius.circular(28),
                   color: WindowsAppearance.primary,
