@@ -379,6 +379,146 @@ function createOAuthDriveStorage({
     collectionCache.set(`${schoolId}:${rootFolderId}:${state.collection}`, entry);
   }
 
+  function applyFieldPatch(b, existing, schoolId) {
+    const patch = b.data && b.data._syncFieldPatch;
+    if (!patch) return null;
+    if (
+      b.operation !== 'write' ||
+      b.syncProtocol !== 2 ||
+      typeof b.expectedRecordRevision !== 'string' ||
+      !b.expectedRecordRevision ||
+      ['documents', 'backups'].includes(b.collection) ||
+      !existing ||
+      existing.schoolId !== schoolId ||
+      (existing.id !== undefined && existing.id !== b.id) ||
+      b.data.schoolId !== schoolId ||
+      existing._syncDeleted === true ||
+      patch.version !== 1 ||
+      !patch.set ||
+      typeof patch.set !== 'object' ||
+      Array.isArray(patch.set) ||
+      !Array.isArray(patch.remove) ||
+      patch.remove.length > 256 ||
+      !patch.before ||
+      typeof patch.before !== 'object' ||
+      Object.keys(b.data).some((k) => k !== 'schoolId' && k !== '_syncFieldPatch')
+    ) {
+      throw storageError('Invalid sync operation', 'SCRIPT_INVALID_SYNC_OPERATION', 400);
+    }
+    const identity = patch.identity || {};
+    const keys = [...new Set([...Object.keys(patch.set), ...patch.remove])];
+    if (
+      keys.length > 256 ||
+      keys.some(
+        (k) =>
+          typeof k !== 'string' ||
+          !k ||
+          k.length > 200 ||
+          ['id', 'schoolId', 'createdAt', '__proto__', 'prototype', 'constructor'].includes(k) ||
+          k.startsWith('_sync'),
+      ) ||
+      patch.remove.some((k) => Object.prototype.hasOwnProperty.call(patch.set, k))
+    ) {
+      throw storageError('Invalid sync operation', 'SCRIPT_INVALID_SYNC_OPERATION', 400);
+    }
+    for (const key of Object.keys(identity)) {
+      if (
+        !['mobileStableId', 'teacherId', 'studentId', 'personId'].includes(key) ||
+        typeof identity[key] !== 'string' ||
+        !identity[key] ||
+        identity[key] !== existing[key]
+      ) {
+        throw storageError('Record revision conflict', 'RECORD_REVISION_CONFLICT', 409);
+      }
+    }
+    for (const key of ['studentId', 'personId']) {
+      if (existing[key] && identity[key] !== existing[key]) {
+        throw storageError('Record revision conflict', 'RECORD_REVISION_CONFLICT', 409);
+      }
+    }
+    const personKey =
+      b.collection === 'students_directory'
+        ? 'mobileStableId'
+        : b.collection === 'teachers_directory'
+          ? 'teacherId'
+          : null;
+    if (personKey && (!identity[personKey] || identity[personKey] !== existing[personKey])) {
+      throw storageError('Record revision conflict', 'RECORD_REVISION_CONFLICT', 409);
+    }
+    if (existing._syncRecreatesDeletedRevision && existing._syncRevision !== b.expectedRecordRevision) {
+      throw storageError('Record revision conflict', 'RECORD_REVISION_CONFLICT', 409);
+    }
+    for (const key of [personKey, 'studentId', 'personId'].filter(Boolean)) {
+      if (
+        (Object.prototype.hasOwnProperty.call(patch.set, key) && patch.set[key] !== existing[key]) ||
+        patch.remove.includes(key)
+      ) {
+        throw storageError('Record revision conflict', 'RECORD_REVISION_CONFLICT', 409);
+      }
+    }
+    if (existing._syncRevision !== b.expectedRecordRevision) {
+      for (const key of keys.filter((k) => k !== 'updatedAt')) {
+        const proof = patch.before[key];
+        const exists = Object.prototype.hasOwnProperty.call(existing, key);
+        const revision =
+          (existing._syncFieldRevisions && existing._syncFieldRevisions[key]) ||
+          (exists ? existing._syncRevision : 'absent');
+        if (!proof || typeof proof.exists !== 'boolean' || proof.exists !== exists || proof.revision !== revision) {
+          throw storageError('Record revision conflict', 'RECORD_REVISION_CONFLICT', 409);
+        }
+      }
+    }
+    const merged = { ...existing, ...patch.set, schoolId };
+    for (const k of patch.remove) delete merged[k];
+    delete merged._syncFieldRevisions;
+    return merged;
+  }
+
+  function nextFieldRevisions(previous, nextData, revision) {
+    const stamps = { ...(previous && previous._syncFieldRevisions ? previous._syncFieldRevisions : {}) };
+    const keys = new Set([...Object.keys(previous || {}), ...Object.keys(nextData || {})]);
+    for (const key of keys) {
+      if (key === 'id' || key === 'schoolId' || key.startsWith('_sync')) continue;
+      const had = !!previous && Object.prototype.hasOwnProperty.call(previous, key);
+      const has = Object.prototype.hasOwnProperty.call(nextData, key);
+      if (!had || !has || stableJson(previous[key]) !== stableJson(nextData[key])) {
+        stamps[key] = revision;
+      } else if (!stamps[key]) {
+        stamps[key] = (previous && previous._syncRevision) || revision;
+      }
+    }
+    return stamps;
+  }
+
+  function personGenerationFor(collection, row, id) {
+    if (!row || typeof row !== 'object') return null;
+    if (row._syncDeletedOwner) return row._syncDeletedOwner;
+    if (collection === 'students_directory') {
+      return row.mobileStableId || row.personId || row.id || id || null;
+    }
+    if (collection === 'teachers_directory') {
+      return row.teacherId || row.mobileStableId || row.personId || row.id || id || null;
+    }
+    return row.personId || row.mobileStableId || null;
+  }
+
+  function ownsChildRecord(personKind, collection, row, docId, generation, aliases, teacherRow) {
+    if (!row || typeof row !== 'object') return false;
+    if (row._syncDeleted && generation && row._syncDeletedOwner === generation) return true;
+    if (generation && (row.mobileStableId === generation || row.personId === generation)) return true;
+    if (personKind === 'student') {
+      if (aliases.includes(row.studentId)) return true;
+      if (collection === 'student_scan_index' && (aliases.includes(row.studentId) || aliases.includes(docId))) return true;
+      return false;
+    }
+    if (personKind === 'teacher') {
+      const tid = (teacherRow && teacherRow.teacherId) || aliases[0];
+      if (tid && (row.teacherId === tid || row.staffId === tid || row.id === tid)) return true;
+      return aliases.includes(row.teacherId) || aliases.includes(row.staffId);
+    }
+    return false;
+  }
+
   async function writeRecord(token, schoolId, rootFolderId, b, options = {}) {
     const collection = b.collection;
     if (!validRecordId(b.id)) {
@@ -392,21 +532,38 @@ function createOAuthDriveStorage({
       if (prev.id !== b.id || prev.operation !== b.operation) {
         throw storageError('Sync operation ID conflict', 'OPERATION_ID_CONFLICT', 409);
       }
+      const existingRec = state.records[b.id] || prev.record;
+      const targets = existingRec?._syncErasePlan?.targets || [
+        {
+          collection,
+          id: b.id,
+          sourceRevision: '',
+          revision: prev.recordRevision,
+        },
+      ];
       return {
         syncProtocol: 2,
         recordRevision: prev.recordRevision,
         collectionRevision: state.collectionRevision,
-        record: state.records[b.id] || prev.record,
+        record: existingRec,
         ...(b.operation === 'delete' && b.deleteEverywhereVersion === 1
-          ? { deleteEverywhereVersion: 1, driveDeletionComplete: true }
+          ? {
+              deleteEverywhereVersion: 1,
+              driveDeletionComplete: true,
+              deletionTargets: targets,
+            }
           : {}),
         duplicate: true,
       };
     }
 
     const existing = state.records[b.id];
+    const patched = applyFieldPatch(b, existing, schoolId);
+    if (patched) b = { ...b, data: patched };
+
     const expected = b.expectedRecordRevision;
-    if (b.syncProtocol === 2 && typeof expected === 'string') {
+    const alreadyDeleted = b.operation === 'delete' && existing && existing._syncDeleted === true;
+    if (b.syncProtocol === 2 && typeof expected === 'string' && !patched && !alreadyDeleted) {
       const currentRev = existing?._syncRevision || '';
       if (expected !== currentRev) {
         throw storageError('Record revision conflict', 'RECORD_REVISION_CONFLICT', 409);
@@ -415,6 +572,156 @@ function createOAuthDriveStorage({
 
     const timestamp = now();
     const isDelete = b.operation === 'delete';
+    if (isDelete && b.deleteEverywhereVersion === 1) {
+      const personKind =
+        collection === 'students_directory'
+          ? 'student'
+          : collection === 'teachers_directory'
+            ? 'teacher'
+            : null;
+      const generation = personGenerationFor(collection, existing, b.id);
+      const revision =
+        alreadyDeleted && existing._syncRevision
+          ? existing._syncRevision
+          : sha256Hex(
+              JSON.stringify([
+                schoolId,
+                collection,
+                b.id,
+                timestamp,
+                opId || randomBytes(8).toString('hex'),
+                'delete',
+              ]),
+            );
+      const targets = [
+        {
+          collection,
+          id: b.id,
+          sourceRevision: existing?._syncRevision || '',
+          revision,
+          ...(generation ? { generation } : {}),
+          ...(existing?.teacherId ? { teacherId: existing.teacherId } : {}),
+        },
+      ];
+      const seen = new Set([`${collection}/${b.id}`]);
+      if (personKind && existing && !options.deferSave) {
+        const aliases = [
+          b.id,
+          ...(Array.isArray(existing.previousStudentIds) ? existing.previousStudentIds : []),
+        ];
+        const childCollections =
+          personKind === 'student'
+            ? [
+                'documents',
+                'attendance_records',
+                'attendance_logs',
+                'fee_ledger',
+                'fee_payments',
+                'exam_results',
+                'exam_center_results',
+                'student_scan_index',
+                'mobile_sessions',
+                'mobile_users',
+                'mobile_complaints',
+              ]
+            : [
+                'documents',
+                'teacher_schedules',
+                'teacher_salary',
+                'teacher_attendance',
+                'attendance_records',
+                'mobile_sessions',
+                'mobile_users',
+                'mobile_complaints',
+              ];
+        for (const childCol of childCollections) {
+          const childEntry = await loadCollectionStore(token, schoolId, rootFolderId, childCol);
+          let childDirty = false;
+          for (const [cid, crow] of Object.entries(childEntry.state.records)) {
+            if (seen.has(`${childCol}/${cid}`)) continue;
+            if (!ownsChildRecord(personKind, childCol, crow, cid, generation, aliases, existing)) {
+              continue;
+            }
+            seen.add(`${childCol}/${cid}`);
+            const owner = crow?.mobileStableId || crow?.personId || crow?._syncDeletedOwner || generation;
+            const childRev =
+              crow?._syncDeleted && crow?._syncRevision
+                ? crow._syncRevision
+                : sha256Hex(JSON.stringify([schoolId, childCol, cid, revision, opId]));
+            targets.push({
+              collection: childCol,
+              id: cid,
+              sourceRevision: crow?._syncRevision || '',
+              revision: childRev,
+              ...(owner ? { generation: owner } : {}),
+              ...(crow?.teacherId ? { teacherId: crow.teacherId } : {}),
+            });
+            if (!crow?._syncDeleted) {
+              childEntry.state.records[cid] = {
+                schoolId,
+                _syncDeleted: true,
+                _syncRevision: childRev,
+                _syncUpdatedAt: timestamp,
+                _syncOperationId: sha256Hex(JSON.stringify([opId, childCol, cid])),
+                ...(owner ? { _syncDeletedOwner: owner } : {}),
+                ...(crow?.teacherId ? { _syncRetiredTeacherId: crow.teacherId } : {}),
+              };
+              childEntry.state.collectionRevision = sha256Hex(
+                JSON.stringify([childEntry.state.collectionRevision, childCol, cid, childRev]),
+              );
+              childDirty = true;
+            }
+          }
+          if (childDirty) {
+            await saveCollectionStore(token, schoolId, rootFolderId, childEntry);
+          }
+        }
+      }
+
+      const nextPayload = {
+        schoolId,
+        id: b.id,
+        _syncDeleted: true,
+        _syncRevision: revision,
+        _syncUpdatedAt: timestamp,
+        ...(opId ? { _syncOperationId: opId } : {}),
+        ...(generation || b.data?._syncDeletedOwner
+          ? { _syncDeletedOwner: generation || b.data._syncDeletedOwner }
+          : {}),
+        _syncErasePlan: {
+          version: 1,
+          targets,
+          complete: true,
+          verifiedAt: timestamp,
+        },
+      };
+      state.records[b.id] = nextPayload;
+      state.collectionRevision = sha256Hex(
+        JSON.stringify([state.collectionRevision, collection, b.id, revision]),
+      );
+      if (opId) {
+        state.operationReceipts[opId] = {
+          id: b.id,
+          operation: b.operation,
+          recordRevision: revision,
+          record: nextPayload,
+        };
+      }
+      if (!options.deferSave) {
+        await saveCollectionStore(token, schoolId, rootFolderId, entry);
+      }
+      return {
+        syncProtocol: 2,
+        recordRevision: revision,
+        collectionRevision: state.collectionRevision,
+        record: nextPayload,
+        deleteEverywhereVersion: 1,
+        driveDeletionComplete: true,
+        deletionTargets: targets,
+        _entry: options.deferSave ? entry : undefined,
+      };
+    }
+
     const nextPayload = isDelete
       ? {
           ...(existing || {}),
@@ -423,21 +730,20 @@ function createOAuthDriveStorage({
           ...(b.data && typeof b.data._syncDeletedOwner === 'string'
             ? { _syncDeletedOwner: b.data._syncDeletedOwner }
             : {}),
-          ...(b.deleteEverywhereVersion === 1
-            ? { _syncErasePlan: { complete: true, verifiedAt: timestamp } }
-            : {}),
         }
       : {
           ...(b.data && typeof b.data === 'object' ? b.data : {}),
           id: b.id,
           schoolId,
-          _syncDeleted: false,
         };
     if (!isDelete) delete nextPayload._syncDeleted;
 
     const recordRevision = sha256Hex(
       JSON.stringify([schoolId, collection, b.id, timestamp, opId || randomBytes(8).toString('hex'), stableJson(nextPayload)]),
     );
+    if (!isDelete) {
+      nextPayload._syncFieldRevisions = nextFieldRevisions(existing, nextPayload, recordRevision);
+    }
     nextPayload._syncRevision = recordRevision;
     nextPayload._syncUpdatedAt = timestamp;
     if (opId) nextPayload._syncOperationId = opId;
@@ -462,9 +768,6 @@ function createOAuthDriveStorage({
       recordRevision,
       collectionRevision: state.collectionRevision,
       record: nextPayload,
-      ...(isDelete && b.deleteEverywhereVersion === 1
-        ? { deleteEverywhereVersion: 1, driveDeletionComplete: true }
-        : {}),
       _entry: options.deferSave ? entry : undefined,
     };
   }
@@ -931,6 +1234,7 @@ function createOAuthDriveStorage({
               googleEmail: googleEmail || '',
               rootFolderId: activeRootId,
               recordSyncVersion: 2,
+              recordFieldPatchVersion: 1,
               recordWriteBatchVersion: 1,
               recordPointReadVersion: 1,
               recordDeltaBatchVersion: 1,

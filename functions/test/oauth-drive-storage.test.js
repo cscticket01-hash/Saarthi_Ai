@@ -501,3 +501,180 @@ test('oauth_drive mobile_document enforces per-student ownership and mobile_leav
   assert(view.groups.school_notices);
   assert.equal(typeof view.revisions.exams, 'string');
 });
+
+test('OAuth Drive supports recordFieldPatchVersion=1 edits, disjoint field patches, and deleteEverywhere targets', async () => {
+  const drive = createMockDriveServer();
+  const schoolId = 'vs-1234567890abcdef1234567890abcdef';
+  const storage = createOAuthDriveStorage({
+    googleOAuth: { clientId: 'cid.apps.googleusercontent.com', clientSecret: 'csec' },
+    fetchImpl: drive.fetchImpl,
+  });
+
+  const conn = await storage.connectOAuth({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+  });
+
+  const health = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: { action: 'managed_health' },
+  });
+  assert.equal(health.recordFieldPatchVersion, 1);
+  assert.equal(health.recordPointReadVersion, 1);
+  assert.equal(health.deleteEverywhereVersion, 1);
+
+  const stableId = 'p-aaaabbbbccccddddeeeeffff11112222';
+  const created = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: {
+      action: 'managed_records',
+      operation: 'write',
+      collection: 'students_directory',
+      id: 'Class 1_Roll_1',
+      syncProtocol: 2,
+      operationId: 'op-create-student-1',
+      expectedRecordRevision: '',
+      data: {
+        schoolId,
+        name: 'AARAV',
+        parentName: 'RAMESH',
+        class: 'Class 1',
+        rollNo: '1',
+        mobileStableId: stableId,
+      },
+    },
+  });
+  const rev1 = created.recordRevision;
+
+  // Field-patch edit on name
+  const patched1 = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: {
+      action: 'managed_records',
+      operation: 'write',
+      collection: 'students_directory',
+      id: 'Class 1_Roll_1',
+      syncProtocol: 2,
+      operationId: 'op-patch-name-123456',
+      expectedRecordRevision: rev1,
+      data: {
+        schoolId,
+        _syncFieldPatch: {
+          version: 1,
+          set: { name: 'AARAV SHARMA' },
+          remove: [],
+          before: { name: { exists: true, revision: rev1 } },
+          identity: { mobileStableId: stableId },
+        },
+      },
+    },
+  });
+  assert.equal(patched1.record.name, 'AARAV SHARMA');
+  assert.equal(patched1.record.parentName, 'RAMESH');
+
+  // Disjoint field patch from rev1 succeeds because parentName wasn't modified since rev1
+  const patched2 = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: {
+      action: 'managed_records',
+      operation: 'write',
+      collection: 'students_directory',
+      id: 'Class 1_Roll_1',
+      syncProtocol: 2,
+      operationId: 'op-patch-parent-1234',
+      expectedRecordRevision: rev1,
+      data: {
+        schoolId,
+        _syncFieldPatch: {
+          version: 1,
+          set: { parentName: 'RAMESH SHARMA' },
+          remove: [],
+          before: { parentName: { exists: true, revision: rev1 } },
+          identity: { mobileStableId: stableId },
+        },
+      },
+    },
+  });
+  assert.equal(patched2.record.name, 'AARAV SHARMA');
+  assert.equal(patched2.record.parentName, 'RAMESH SHARMA');
+
+  // Stale same-field patch on name must fail with RECORD_REVISION_CONFLICT
+  await assert.rejects(
+    storage.execute({
+      schoolId,
+      refreshToken: 'refresh-first-gmail-123456',
+      rootFolderId: conn.rootFolderId,
+      body: {
+        action: 'managed_records',
+        operation: 'write',
+        collection: 'students_directory',
+        id: 'Class 1_Roll_1',
+        syncProtocol: 2,
+        operationId: 'op-patch-stale-name1',
+        expectedRecordRevision: rev1,
+        data: {
+          schoolId,
+          _syncFieldPatch: {
+            version: 1,
+            set: { name: 'STALE NAME' },
+            remove: [],
+            before: { name: { exists: true, revision: rev1 } },
+            identity: { mobileStableId: stableId },
+          },
+        },
+      },
+    }),
+    (e) => e.code === 'RECORD_REVISION_CONFLICT',
+  );
+
+  // Add a child payment record and verify deleteEverywhereVersion=1 removes both
+  await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: {
+      action: 'managed_records',
+      operation: 'write',
+      collection: 'fee_payments',
+      id: 'PAY-1',
+      syncProtocol: 2,
+      operationId: 'op-create-fee-0001',
+      expectedRecordRevision: '',
+      data: { schoolId, studentId: 'Class 1_Roll_1', mobileStableId: stableId, amount: 500 },
+    },
+  });
+
+  const del = await storage.execute({
+    schoolId,
+    refreshToken: 'refresh-first-gmail-123456',
+    rootFolderId: conn.rootFolderId,
+    body: {
+      action: 'managed_records',
+      operation: 'delete',
+      collection: 'students_directory',
+      id: 'Class 1_Roll_1',
+      syncProtocol: 2,
+      deleteEverywhereVersion: 1,
+      deletedStudentGeneration: stableId,
+      operationId: 'op-delete-student-1',
+      expectedRecordRevision: patched2.recordRevision,
+      data: { _syncDeletedOwner: stableId },
+    },
+  });
+  assert.equal(del.deleteEverywhereVersion, 1);
+  assert.equal(del.driveDeletionComplete, true);
+  assert.equal(del.record._syncDeleted, true);
+  assert.equal(del.record._syncOperationId, 'op-delete-student-1');
+  assert.equal(del.record._syncErasePlan.complete, true);
+  assert.deepEqual(del.record._syncErasePlan.targets, del.deletionTargets);
+  assert(del.deletionTargets.some((t) => t.collection === 'students_directory' && t.id === 'Class 1_Roll_1' && t.revision === del.recordRevision));
+  assert(del.deletionTargets.some((t) => t.collection === 'fee_payments' && t.id === 'PAY-1'));
+});
