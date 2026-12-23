@@ -282,7 +282,9 @@ class ManagedSchoolSession {
                   windowsThemePreset(theme['presetId']) == null)))
         return ThemeUnlockOutcome.deferred;
       final previous = WindowsAppearance.brandData;
-      WindowsAppearance.applyBrand(theme);
+      if (appearanceRequestForTesting != null || appearanceUnlockRequestForTesting != null) {
+        WindowsAppearance.applyBrand(theme);
+      }
       return previous['revision'] == theme['revision'] &&
               previous['presetId'] == theme['presetId'] &&
               ['red', 'green', 'blue'].every((k) => previous[k] == theme[k])

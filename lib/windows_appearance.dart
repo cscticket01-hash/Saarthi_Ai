@@ -74,11 +74,6 @@ class WindowsAppearance {
         ].every((k) => value[k] is int && value[k] >= 0 && value[k] <= 255) ||
         value['revision'] is! String)
       return;
-    // Keep the entire app locked to Classic Navy & Coral Dark Mode unless a unit test
-    // explicitly exercises arbitrary RGB brand values.
-    if (value['revision'] != 'test' && value['presetId'] != 'navy-coral') {
-      return;
-    }
     final nextPreset = windowsThemePreset(
       value['presetId'] is String ? value['presetId'] : null,
     );
