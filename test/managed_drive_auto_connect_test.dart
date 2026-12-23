@@ -170,6 +170,96 @@ void main() {
     expect(createCalls, 1);
   });
 
+  test('upgrades an already-deployed script in-place when bundle version advances', () async {
+    final checkpoint = _MemoryCheckpoint();
+    await checkpoint.write({
+      'scopeKey': schoolId,
+      'accountSub': 'sub-1',
+      'email': 'school@gmail.com',
+      'scriptId': 'script-old-1',
+      'scriptUploaded': true,
+      'scriptBundleVersion': '2026-10-01.1',
+      'scriptVersion': 1,
+      'scriptUrl': 'https://script.google.com/macros/s/AKfycbExistingExec/exec',
+    });
+
+    final calls = <String>[];
+    final client = MockClient((req) async {
+      calls.add('${req.method} ${req.url.path}');
+      if (req.method == 'PUT' && req.url.path == '/v1/projects/script-old-1/content') {
+        return http.Response(jsonEncode({'scriptId': 'script-old-1'}), 200);
+      }
+      if (req.method == 'POST' && req.url.path == '/v1/projects/script-old-1/versions') {
+        return http.Response(jsonEncode({'versionNumber': 2}), 200);
+      }
+      if (req.method == 'GET' && req.url.path == '/v1/projects/script-old-1/deployments') {
+        return http.Response(
+          jsonEncode({
+            'deployments': [
+              {
+                'deploymentId': 'dep-existing',
+                'entryPoints': [
+                  {
+                    'entryPointType': 'WEB_APP',
+                    'webApp': {
+                      'url': 'https://script.google.com/macros/s/AKfycbExistingExec/exec',
+                      'entryPointConfig': {
+                        'executeAs': 'USER_DEPLOYING',
+                        'access': 'ANYONE_ANONYMOUS',
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (req.method == 'PUT' && req.url.path == '/v1/projects/script-old-1/deployments/dep-existing') {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        expect(body['deploymentConfig']['versionNumber'], 2);
+        return http.Response(jsonEncode({'deploymentId': 'dep-existing'}), 200);
+      }
+      return http.Response('Unexpected ${req.method} ${req.url}', 500);
+    });
+
+    final bundle = await ManagedDriveAutoConnector.loadManagedBundle();
+    final expectedVersion = ManagedDriveAutoConnector.bundledScriptVersion(bundle);
+    expect(expectedVersion, isNotNull);
+
+    final connector = ManagedDriveAutoConnector(
+      api: GoogleSetupApi('token-123', client: client),
+      account: const GoogleSetupAccount('sub-1', 'school@gmail.com', 'token-123'),
+      checkpoint: checkpoint,
+      progress: (_) {},
+      bundle: bundle,
+    );
+
+    final updated = await connector.provision(
+      scopeKey: schoolId,
+      managedSchoolId: schoolId,
+    );
+    expect(updated.scriptUrl, 'https://script.google.com/macros/s/AKfycbExistingExec/exec');
+    expect(calls, [
+      'PUT /v1/projects/script-old-1/content',
+      'POST /v1/projects/script-old-1/versions',
+      'GET /v1/projects/script-old-1/deployments',
+      'PUT /v1/projects/script-old-1/deployments/dep-existing',
+    ]);
+    final saved = await checkpoint.read();
+    expect(saved['scriptBundleVersion'], expectedVersion);
+    expect(saved['scriptVersion'], 2);
+
+    // Calling provision again on the same version skips re-upload.
+    calls.clear();
+    await connector.provision(
+      scopeKey: schoolId,
+      managedSchoolId: schoolId,
+    );
+    expect(calls, isEmpty);
+  });
+
   test('probeWebAppReady distinguishes authorized vs unauthorized Google Apps Script', () async {
     final unauthClient = MockClient.streaming((req, _) async {
       return http.StreamedResponse(

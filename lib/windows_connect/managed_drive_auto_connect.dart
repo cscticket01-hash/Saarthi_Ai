@@ -243,6 +243,23 @@ class ManagedDriveAutoConnector {
     throw StateError('Google returned too many deployments.');
   }
 
+  /// Extracts `scriptBundleVersion` from a bundled Apps Script payload (e.g.
+  /// `'2026-11-04.4'`), returning null if the bundle has no version tag.
+  static String? bundledScriptVersion(Map<String, dynamic> bundle) {
+    final files = bundle['files'];
+    if (files is! List) return null;
+    final pattern = RegExp(r"scriptBundleVersion\s*:\s*'([^']+)'");
+    for (final file in files) {
+      if (file is! Map) continue;
+      final source = file['source']?.toString() ?? '';
+      final match = pattern.firstMatch(source);
+      if (match != null && match.group(1)!.isNotEmpty) {
+        return match.group(1);
+      }
+    }
+    return null;
+  }
+
   Future<ManagedDriveProvisionResult> provision({
     required String scopeKey,
     String? managedSchoolId,
@@ -310,6 +327,12 @@ class ManagedDriveAutoConnector {
       'https://script.google.com/home/projects/$encodedId/edit',
     );
 
+    final bundledVersion = bundledScriptVersion(bundle);
+    final storedVersion = data['scriptBundleVersion']?.toString();
+    final needsInPlaceUpgrade = data['scriptUploaded'] == true &&
+        bundledVersion != null &&
+        storedVersion != bundledVersion;
+
     if (data['scriptUploaded'] != true) {
       progress('School backend code Google account me upload ho raha hai…');
       final files = managedSchoolId != null
@@ -325,6 +348,77 @@ class ManagedDriveAutoConnector {
         body: {'files': files},
       );
       data['scriptUploaded'] = true;
+      if (bundledVersion != null) data['scriptBundleVersion'] = bundledVersion;
+      api.check();
+      await checkpoint.write(data);
+    } else if (needsInPlaceUpgrade) {
+      progress('School backend script auto-update ho raha hai ($bundledVersion)…');
+      final files = managedSchoolId != null
+          ? prepareManagedFiles(bundle, managedSchoolId)
+          : prepareLegacyFiles(
+              bundle,
+              projectId: legacyProjectId,
+              apiKey: legacyApiKey,
+            );
+      await api.request(
+        'PUT',
+        'https://script.googleapis.com/v1/projects/$encodedId/content',
+        body: {'files': files},
+      );
+      final version = await api.request(
+        'POST',
+        'https://script.googleapis.com/v1/projects/$encodedId/versions',
+        body: {'description': 'Vidya Saarthi School Drive ($bundledVersion)'},
+      );
+      final versionNumber = version?['versionNumber'];
+      if (versionNumber != null) {
+        data['scriptVersion'] = versionNumber;
+        final existingUrl = data['scriptUrl']?.toString() ?? '';
+        final deployments = await _pages(
+          'https://script.googleapis.com/v1/projects/$encodedId/deployments',
+          'deployments',
+        );
+        Map<String, dynamic>? target;
+        for (final d in deployments.reversed) {
+          final depId = d['deploymentId']?.toString() ?? '';
+          if (depId.isEmpty || depId == '@HEAD') continue;
+          final entries = d['entryPoints'] as List? ?? const [];
+          final matchesWebApp = entries.any(
+            (e) =>
+                e is Map &&
+                e['entryPointType'] == 'WEB_APP' &&
+                e['webApp']?['entryPointConfig']?['executeAs'] ==
+                    'USER_DEPLOYING' &&
+                e['webApp']?['entryPointConfig']?['access'] ==
+                    'ANYONE_ANONYMOUS',
+          );
+          if (!matchesWebApp) continue;
+          final matchesUrl = existingUrl.isNotEmpty &&
+              entries.any((e) => e is Map && e['webApp']?['url']?.toString() == existingUrl);
+          if (matchesUrl) {
+            target = d;
+            break;
+          }
+          target ??= d;
+        }
+        final targetId = target?['deploymentId']?.toString();
+        if (targetId != null && targetId.isNotEmpty) {
+          final encodedDepId = Uri.encodeComponent(targetId);
+          await api.request(
+            'PUT',
+            'https://script.googleapis.com/v1/projects/$encodedId/deployments/$encodedDepId',
+            body: {
+              'deploymentConfig': {
+                'scriptId': scriptId,
+                'versionNumber': versionNumber,
+                'manifestFileName': 'appsscript',
+                'description': 'Vidya Saarthi Drive Setup ($bundledVersion)',
+              },
+            },
+          );
+        }
+      }
+      data['scriptBundleVersion'] = bundledVersion;
       api.check();
       await checkpoint.write(data);
     }
