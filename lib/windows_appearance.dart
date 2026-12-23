@@ -25,18 +25,18 @@ class WindowsAppearance {
 
   static Future<void> restore({File? file}) async {
     try {
-      final data = jsonDecode(await (file ?? preferenceFile).readAsString());
-      final savedBrand = data['brand'];
-      // Ignore legacy website/light overrides so the Windows app always boots in Dark Mode.
-      if (savedBrand is Map &&
-          savedBrand['presetId'] != 'paper-indigo' &&
-          savedBrand['revision'] != 'default') {
-        applyBrand(savedBrand, persist: false);
+      if (file != null && await file.exists()) {
+        await file.readAsString();
       }
-      mode.value = ThemeMode.dark;
     } catch (_) {
       /* First run or damaged preference uses the dark default. */
     }
+    // Always boot with the built-in Classic Navy & Coral Dark theme
+    // across Login and all Windows screens, ignoring legacy website overrides.
+    presetId = 'navy-coral';
+    brandRevision = 'default';
+    brand.value = const Color(0xFFE87A5D);
+    mode.value = ThemeMode.dark;
   }
 
   // Persist only the selected preset/RGB. A legacy local mode cannot override it.

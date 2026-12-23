@@ -11613,6 +11613,12 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
           content: const Text('Payment collected'),
         ),
       );
+      final savedPayment = (await paymentRef.get()).data();
+      if (savedPayment != null &&
+          mounted &&
+          FirebaseFirestore.instance.activeProfileId == originProfile) {
+        await WindowsFeeReceiptPreview.open(context, savedPayment);
+      }
 
     } catch (e) {
       if (!mounted) return;
@@ -12143,26 +12149,6 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text('Receipt ${ledger?['lastReceiptNo'] ?? ''}'),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: hasReceipt ? () => _previewLastReceipt(ledger) : null,
-                  icon: const Icon(Icons.receipt_long_rounded),
-                  label: const Text('Preview Receipt'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: hasReceipt ? () => _whatsappLastReceipt(ledger) : null,
-                  icon: Icon(Icons.send_rounded, color: WindowsAppearance.foreground(Color(0xFF25D366))),
-                  label: const Text('WhatsApp Receipt'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
@@ -14144,7 +14130,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                         ),
                       ),
                       const SizedBox(height: 10),
-                      TextField(controller: fatherCtrl, decoration: input('Father Name', Icons.person_outline_rounded)),
+                      TextField(controller: fatherCtrl, inputFormatters: const [UpperCaseTextFormatter()], decoration: input('Father Name', Icons.person_outline_rounded)),
                       const SizedBox(height: 10),
                       TextField(
                         controller:
@@ -14297,6 +14283,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                       const SizedBox(height: 10),
                       TextField(
                         controller: addressCtrl,
+                        inputFormatters: const [TitleCaseAddressFormatter()],
                         minLines: 2,
                         maxLines: 3,
                         style:  TextStyle(fontFamily: 'Segoe UI', 
@@ -16984,9 +16971,9 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      TextField(controller: nameCtrl, style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Student Full Name *')),
+                      TextField(controller: nameCtrl, inputFormatters: const [UpperCaseTextFormatter()], style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Student Full Name *')),
                       const SizedBox(height: 10),
-                      TextField(controller: parentCtrl, style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration("Parent's / Guardian Name *")),
+                      TextField(controller: parentCtrl, inputFormatters: const [UpperCaseTextFormatter()], style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration("Parent's / Guardian Name *")),
                       const SizedBox(height: 10),
                       TextField(
                         controller: contactCtrl,
@@ -17020,7 +17007,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                         },
                       ),
                       const SizedBox(height: 10),
-                      TextField(controller: addressCtrl, style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Address')),
+                      TextField(controller: addressCtrl, inputFormatters: const [TitleCaseAddressFormatter()], style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Address')),
                       const SizedBox(height: 10),
                       IndiaAddressFields(country: countryCtrl, state: stateCtrl, district: districtCtrl, enabled: !isSaving),
                       const SizedBox(height: 10),
@@ -18000,12 +17987,14 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                       const SizedBox(height: 14),
                       TextField(
                         controller: nameCtrl,
+                        inputFormatters: const [UpperCaseTextFormatter()],
                         style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                         decoration: _dialogInput('Full Name'),
                       ),
                       const SizedBox(height: 8),
                       TextField(
                         controller: parentCtrl,
+                        inputFormatters: const [UpperCaseTextFormatter()],
                         style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                         decoration: _dialogInput("Parent's Name"),
                       ),
@@ -18054,6 +18043,7 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                       const SizedBox(height: 8),
                       TextField(
                         controller: addressCtrl,
+                        inputFormatters: const [TitleCaseAddressFormatter()],
                         style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                         decoration: _dialogInput('Address'),
                       ),

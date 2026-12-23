@@ -1434,7 +1434,6 @@ class _SchoolDocumentTemplatesScreenState
   String get _kind=>_activeKind;
   set _kind(String value){
     if(value==_activeKind)return;
-    _thumbnails.clear();
     _activeKind=value;
   }
   Map<String, dynamic> _selected = {};
@@ -1514,6 +1513,8 @@ class _SchoolDocumentTemplatesScreenState
     });
   }
 
+  static final Map<String, Uint8List> _cachedThumbnails = {};
+  static final Map<String, Uint8List> _cachedGlobalPreviews = {};
   bool _loading = true;
   final _thumbnails=WindowsTemplateThumbnailQueue();
   // The catalog reuses entries with the same verified package hash. A new
@@ -1550,7 +1551,6 @@ class _SchoolDocumentTemplatesScreenState
       }catch(_){}
       if(current()){
         final resumed=next.canUpload&&!_feature.canUpload;
-        if(next.canUse!=_feature.canUse)_thumbnails.clear();
         setState((){_feature=next;_featureSchoolLabel=label;});
         if(resumed)unawaited(_resumeApprovedTemplates());
       }
@@ -1563,6 +1563,9 @@ class _SchoolDocumentTemplatesScreenState
     final kind=_kind,sample=_sample;
     final db=FirebaseFirestore.instance,profile=db.activeProfileId;
     final school=db.activeProfileIdentity['schoolSyncId'];
+    final cacheKey = '$profile:$school:$kind:$index:$_galleryBrandingKey';
+    final cached = widget.thumbnail == null ? _cachedThumbnails[cacheKey] : null;
+    if (cached != null) return Future.value(cached);
     return _thumbnails.request('$profile:$school:$kind:$index',(current)async{
       if(widget.thumbnail!=null)return widget.thumbnail!(kind,index);
       final bytes=await WindowsDocumentTemplates.renderTemplate(kind,index,sample);
@@ -1573,6 +1576,10 @@ class _SchoolDocumentTemplatesScreenState
       await for(final page in Printing.raster(bytes,pages:[0],dpi:72)){
         if(current()&&png==null)png=await page.toPng();
       }
+      if (png != null && current()) {
+        if (_cachedThumbnails.length >= 120) _cachedThumbnails.clear();
+        _cachedThumbnails[cacheKey] = png;
+      }
       return current()?png:null;
     },current:()=>mounted&&_kind==kind&&db.activeProfileId==profile&&
       db.activeProfileIdentity['schoolSyncId']==school);
@@ -1581,8 +1588,11 @@ class _SchoolDocumentTemplatesScreenState
   Future<Uint8List?> _globalPreview(IdCardCatalogEntry entry,String kind) {
     final db=FirebaseFirestore.instance,profile=db.activeProfileId;
     final school=db.activeProfileIdentity['schoolSyncId'];
-    final queue=_globalPreviewQueues.putIfAbsent(entry,()=>WindowsTemplateThumbnailQueue());
     final branding=Map<String,dynamic>.of(_galleryBranding),brandingKey=_galleryBrandingKey;
+    final cacheKey = '$profile:$school:$kind:${entry.id}:$brandingKey';
+    final cached = _cachedGlobalPreviews[cacheKey];
+    if (cached != null) return Future.value(cached);
+    final queue=_globalPreviewQueues.putIfAbsent(entry,()=>WindowsTemplateThumbnailQueue());
     return queue.request(brandingKey,(current)async{
       if(!current())return null;
       // Load the school's own assets only. Absent assets are not replaced
@@ -1608,7 +1618,14 @@ class _SchoolDocumentTemplatesScreenState
           previewImages:images,previewData:data,gallerySignatureAlignment:true);
       }
       // Never persist a blank caused by a temporary failed branding download.
-      return complete?IdCardCatalog.galleryPreview(entry,'signature-alignment-v1:$brandingKey',render,current:current):render();
+      final result = complete
+          ? await IdCardCatalog.galleryPreview(entry,'signature-alignment-v1:$brandingKey',render,current:current)
+          : await render();
+      if (result.isNotEmpty && current()) {
+        if (_cachedGlobalPreviews.length >= 120) _cachedGlobalPreviews.clear();
+        _cachedGlobalPreviews[cacheKey] = result;
+      }
+      return result;
     },current:()=>mounted&&db.activeProfileId==profile&&
       db.activeProfileIdentity['schoolSyncId']==school&&_catalog.contains(entry)&&_galleryBrandingKey==brandingKey);
   }
@@ -1631,18 +1648,10 @@ class _SchoolDocumentTemplatesScreenState
     super.initState();
     unawaited(_initializeCatalog(preferCached:true).then((_) {
       if (!mounted) return;
-      WindowsSyncEngine.instance.scheduleSoon(delay: Duration.zero);
       unawaited(_initializeCatalog());
       unawaited(_checkMobileSelection());
     }));
     unawaited(_refreshFeature());
-    _featureTimer=Timer.periodic(const Duration(seconds:60),(_){
-      if(WindowsDocumentTemplates.financialKind(_kind))unawaited(_refreshFeature());
-      else if (mounted && !_loading && !_openingDesigner) {
-        unawaited(_initializeCatalog());
-        unawaited(_checkMobileSelection());
-      }
-    });
     final db=FirebaseFirestore.instance,origin=db.activeProfileId;
     _templateChanges=db.collection('school_settings').doc('document_templates')
       .snapshots().listen((_){
@@ -2070,7 +2079,21 @@ class _SchoolDocumentTemplatesScreenState
 
   @override
   Widget build(BuildContext context) { WindowsAppearance.watch(context); return  Scaffold(
-    appBar: AppBar(title: const Text('School document templates')),
+    appBar: AppBar(
+      title: const Text('School document templates'),
+      actions: [
+        IconButton(
+          tooltip: 'Check for new or updated templates',
+          onPressed: () {
+            _cachedThumbnails.clear();
+            _cachedGlobalPreviews.clear();
+            unawaited(_initializeCatalog());
+            unawaited(_refreshFeature());
+          },
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+      ],
+    ),
     body: Padding(
       padding: const EdgeInsets.all(20),
       child: Column(

@@ -37,6 +37,68 @@ final postalPinInputFormatters = <TextInputFormatter>[
   LengthLimitingTextInputFormatter(6),
 ];
 
+final phoneTenDigitInputFormatters = <TextInputFormatter>[
+  FilteringTextInputFormatter.digitsOnly,
+  LengthLimitingTextInputFormatter(10),
+];
+
+String toUpperPersonField(String value) => value.trim().toUpperCase();
+
+String toTitleCaseAddress(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return '';
+  return trimmed.splitMapJoin(
+    RegExp(r'\s+'),
+    onMatch: (m) => m[0]!,
+    onNonMatch: (word) => word.isEmpty
+        ? ''
+        : '${word[0].toUpperCase()}${word.substring(1).toLowerCase()}',
+  );
+}
+
+class UpperCaseTextFormatter extends TextInputFormatter {
+  const UpperCaseTextFormatter();
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
+      return newValue;
+    }
+    return newValue.copyWith(text: newValue.text.toUpperCase());
+  }
+}
+
+class TitleCaseAddressFormatter extends TextInputFormatter {
+  const TitleCaseAddressFormatter();
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
+      return newValue;
+    }
+    final raw = newValue.text;
+    final out = StringBuffer();
+    var startOfWord = true;
+    for (var i = 0; i < raw.length; i++) {
+      final ch = raw[i];
+      if (RegExp(r'\s').hasMatch(ch)) {
+        out.write(ch);
+        startOfWord = true;
+      } else if (startOfWord) {
+        out.write(ch.toUpperCase());
+        startOfWord = false;
+      } else {
+        out.write(ch.toLowerCase());
+      }
+    }
+    return newValue.copyWith(text: out.toString());
+  }
+}
+
 bool isValidPostalPin(String value) => RegExp(r'^[0-9]{6}$').hasMatch(value);
 
 DateTime? parsePersonBirthDate(String value) {

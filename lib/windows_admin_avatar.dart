@@ -136,11 +136,19 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
           {'profilePhoto': true},
         ).timeout(const Duration(seconds: 20));
         if (!own() || (await CentralSchoolCloud.saved())['uid'] != uid) return;
-        final drivePhoto = verifiedSchoolDriveOwnerPhoto(
+        var drivePhoto = verifiedSchoolDriveOwnerPhoto(
           response,
           schoolId: school,
           email: saved['email']?.toString() ?? '',
         );
+        if (drivePhoto.isEmpty &&
+            (saved['googleEmail']?.toString().trim().isNotEmpty ?? false)) {
+          drivePhoto = verifiedSchoolDriveOwnerPhoto(
+            response,
+            schoolId: school,
+            email: saved['googleEmail']!.toString(),
+          );
+        }
         if (drivePhoto.isNotEmpty) source = drivePhoto;
       } catch (_) {
         // Old school scripts, offline mode or missing Drive-owner photos

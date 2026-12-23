@@ -336,8 +336,8 @@ void main() {
     expect(find.byKey(const ValueKey('fees-unpaid-student-list')),findsOneWidget);
     expect(find.byKey(const ValueKey('fees-student-S1')),findsOneWidget);
     expect(find.byKey(const ValueKey('fees-student-S2')),findsOneWidget);
-    expect(find.text('WhatsApp Receipt'),findsOneWidget);
-    expect(find.text('Preview Receipt'),findsOneWidget);
+    expect(find.text('WhatsApp Receipt'),findsNothing);
+    expect(find.text('Preview Receipt'),findsNothing);
     expect(tester.takeException(),isNull);
 
     // This is just a local ledger stream update. It must not create/remove
@@ -365,7 +365,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('fees-student-S1')), findsNothing);
     expect(find.byKey(const ValueKey('fees-student-S2')), findsOneWidget);
-    expect(find.text('WhatsApp Receipt'),findsOneWidget);
+    expect(find.text('WhatsApp Receipt'),findsNothing);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox());
   });

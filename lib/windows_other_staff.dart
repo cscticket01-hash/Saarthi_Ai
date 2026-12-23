@@ -435,6 +435,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                   children: [
                     TextField(
                       controller: name,
+                      inputFormatters: const [UpperCaseTextFormatter()],
                       decoration: const InputDecoration(labelText: 'Name'),
                     ),
                     TextField(
@@ -449,6 +450,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     ),
                     TextField(
                       controller: department,
+                      inputFormatters: const [UpperCaseTextFormatter()],
                       decoration: InputDecoration(
                         labelText: OtherStaffDirectory.categoryFor({'role': role}) == 'Other staff'
                             ? 'Designation *'
