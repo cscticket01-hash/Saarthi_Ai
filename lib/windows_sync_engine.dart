@@ -728,6 +728,10 @@ class WindowsSyncEngine with WidgetsBindingObserver {
       if (_activeProfileId != origin || db.activeProfileId != origin) return;
       final item = row.data();
       if (item['schoolId'] != school || !serverRecoveryCandidate(item)) continue;
+      if (item['failureCode'] == 'FIELD_DELTA_UNAVAILABLE' &&
+          !WindowsFirebaseRemote.recordFieldPatchSupported) {
+        continue;
+      }
       if (await db.recordOutboxFailure(
         row.reference,
         item,
