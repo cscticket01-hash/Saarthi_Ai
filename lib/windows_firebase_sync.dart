@@ -781,9 +781,7 @@ class WindowsFirebaseRemote {
     Future<Map<String,dynamic>> Function(String,String)? readRecord,
     Future<Map<String,dynamic>> Function(Map<String,dynamic>)? prepareData,
   }) async {
-    if (item['wireData'] is Map &&
-        !(item['failureCode'] == 'validation' &&
-            _containsInlineMediaKey(item['wireData']))) {
+    if (item['wireData'] is Map && !_containsInlineMediaKey(item['wireData'])) {
       return item;
     }
     if (recordPointReadSupported &&
