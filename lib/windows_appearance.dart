@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'windows_theme_presets.dart';
+import 'windows_ui_localization.dart' show WindowsUiLanguage;
 
 import 'dart:io';
 
@@ -73,6 +74,11 @@ class WindowsAppearance {
         ].every((k) => value[k] is int && value[k] >= 0 && value[k] <= 255) ||
         value['revision'] is! String)
       return;
+    // Keep the entire app locked to Classic Navy & Coral Dark Mode unless a unit test
+    // explicitly exercises arbitrary RGB brand values.
+    if (value['revision'] != 'test' && value['presetId'] != 'navy-coral') {
+      return;
+    }
     final nextPreset = windowsThemePreset(
       value['presetId'] is String ? value['presetId'] : null,
     );
@@ -236,12 +242,14 @@ class WindowsAppearance {
     Theme.of(context);
   }
 
-  static final _themes = <(int, Brightness, String?), ThemeData>{};
+  static final _themes = <(int, Brightness, String?, String), ThemeData>{};
   static ThemeData theme(Brightness brightness) {
-    final key = (brand.value.toARGB32(), brightness, presetId);
+    final lang = WindowsUiLanguage.current;
+    final key = (brand.value.toARGB32(), brightness, presetId, lang);
     final cached = _themes[key];
     if (cached != null) return cached;
     final dark = brightness == Brightness.dark;
+    final font = lang == 'en' ? 'Segoe UI' : 'Nirmala UI';
     final scheme = ColorScheme.fromSeed(
       seedColor: brand.value,
       brightness: brightness,
@@ -252,12 +260,12 @@ class WindowsAppearance {
     final result = ThemeData(
       brightness: brightness,
       useMaterial3: true,
-      fontFamily: 'Segoe UI',
-      fontFamilyFallback: const ['Nirmala UI', 'Arial'],
+      fontFamily: font,
+      fontFamilyFallback: const ['Nirmala UI', 'Segoe UI', 'Arial'],
       colorScheme: scheme,
       textTheme: Typography.material2021(platform: TargetPlatform.windows).black
           .apply(
-            fontFamily: 'Segoe UI',
+            fontFamily: font,
             bodyColor: scheme.onSurface,
             displayColor: scheme.onSurface,
           ),

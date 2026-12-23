@@ -3189,6 +3189,7 @@ class WindowsSyncEngine with WidgetsBindingObserver {
           // conflict/needsAttention, run a fast bounded self-repair follow-up.
           if (_lastManagedApplyVerified &&
               (details.value['needsAttention'] as num? ?? 0) > 0) {
+            await _autoRepairRecoverableAttention(_activeProfileId, _activeSchoolSyncId);
             _rerunRequested = true;
           }
           // Only admitted work reaches this pull; idle polling is hourly.

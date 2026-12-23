@@ -96,9 +96,11 @@ class _WindowsUniversalSearchPanelState
           data['admissionNo'],
           data['class'],
           data['phone'],
+          data['parentContact'],
           d.id,
         ].map((e) => (e ?? '').toString().toLowerCase()).join(' ');
         if (hay.contains(q)) {
+          final phone = (data['parentContact'] ?? data['phone'] ?? '').toString();
           results.add(_UniversalHit(
             category: _SearchCategory.students,
             id: d.id,
@@ -106,7 +108,7 @@ class _WindowsUniversalSearchPanelState
             subtitle: [
               if ((data['class']?.toString() ?? '').isNotEmpty) 'Class ${data['class']}',
               if ((data['rollNo']?.toString() ?? '').isNotEmpty) 'Roll ${data['rollNo']}',
-              if ((data['phone']?.toString() ?? '').isNotEmpty) data['phone'].toString(),
+              if (phone.isNotEmpty) phone,
             ].join(' • '),
             badge: 'STUDENT',
             data: {'id': d.id, ...data},
@@ -182,17 +184,20 @@ class _WindowsUniversalSearchPanelState
           receiptNo,
           data['studentName'],
           data['studentClass'],
+          data['class'],
           data['rollNo'],
+          data['parentContact'],
           data['mode'],
           data['paymentMode'],
         ].map((e) => (e ?? '').toString().toLowerCase()).join(' ');
         if (hay.contains(q)) {
           final amt = data['amount'] ?? data['installmentAmount'] ?? 0;
+          final dateLabel = data['paymentDate'] ?? data['dateText'] ?? '';
           results.add(_UniversalHit(
             category: _SearchCategory.receipts,
             id: d.id,
             title: 'Receipt $receiptNo',
-            subtitle: '${data['studentName'] ?? 'Student'} • ₹$amt • ${data['paymentDate'] ?? ''}',
+            subtitle: '${data['studentName'] ?? 'Student'} • ₹$amt • $dateLabel',
             badge: 'RECEIPT',
             data: {'id': d.id, ...data},
           ));
@@ -279,6 +284,33 @@ class _WindowsUniversalSearchPanelState
                   child: Stack(
                     alignment: Alignment.centerLeft,
                     children: [
+                      TextField(
+                        controller: _controller,
+                        onChanged: _runSearch,
+                        style: TextStyle(
+                          fontFamily: 'Segoe UI',
+                          color: WindowsAppearance.foreground(Colors.white),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        decoration: InputDecoration(
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.close_rounded, size: 18),
+                                  onPressed: () {
+                                    _controller.clear();
+                                    _runSearch('');
+                                  },
+                                ),
+                        ),
+                      ),
                       if (_query.isEmpty)
                         Positioned.fill(
                           child: IgnorePointer(
@@ -312,30 +344,6 @@ class _WindowsUniversalSearchPanelState
                             ),
                           ),
                         ),
-                      TextField(
-                        controller: _controller,
-                        onChanged: _runSearch,
-                        style: TextStyle(
-                          fontFamily: 'Segoe UI',
-                          color: WindowsAppearance.foreground(Colors.white),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                          suffixIcon: _query.isEmpty
-                              ? null
-                              : IconButton(
-                                  icon: const Icon(Icons.close_rounded, size: 18),
-                                  onPressed: () {
-                                    _controller.clear();
-                                    _runSearch('');
-                                  },
-                                ),
-                        ),
-                      ),
                     ],
                   ),
                 ),

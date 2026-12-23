@@ -1483,10 +1483,6 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
         label: const Text('Check Cloud Health'),
       ),
       OutlinedButton(
-        onPressed: active ? null : () => _tool(_exportDiagnostics),
-        child: const Text('Export Sanitized Report'),
-      ),
-      OutlinedButton(
         onPressed: active
             ? null
             : () => _tool(() => openCleanInstallRestore(context)),
@@ -1530,19 +1526,6 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
                   }),
             child: const Text('Diagnostic Report'),
           ),
-          if (db.activeProfileIdentity['schoolSyncId'] == 'vs-db8afb01a3be46a983c8284714d06e5d')
-            MenuItemButton(onPressed: active ? null : () => _tool(_cloudRecordBackup), child: const Text('TEST Cloud Record Backup')),
-          if (db.activeProfileIdentity['schoolSyncId'] == 'vs-db8afb01a3be46a983c8284714d06e5d')
-            MenuItemButton(
-              onPressed: active
-                  ? null
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return const WindowsDisasterRehearsal(); },
-                      ),
-                    ),
-              child: const Text('TEST Disaster Recovery'),
-            ),
         ],
         builder: (menuContext, controller, child) => OutlinedButton.icon(
           onPressed: () => controller.isOpen ? controller.close() : controller.open(),
@@ -1571,14 +1554,9 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
         'Backup School Data',
         active
             ? null
-            : () => _run(
-                widget.backupRequest ??
-                    () async {
-                      throw StateError(
-                        'Secure school backup export is unavailable in this build.',
-                      );
-                    },
-              ),
+            : widget.backupRequest != null
+                ? () => _run(widget.backupRequest!)
+                : () => _tool(_exportDiagnostics),
       ),
     ],
   );

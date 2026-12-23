@@ -3369,9 +3369,12 @@ class _LocalSchoolDatabase {
     final correctedValidation = userDirectorySave && previous is Map && !isDelete &&
         previous['syncState'] == 'needsAttention' &&
         previous['failureCategory'] == 'validation';
+    final retriableServerEdit = previous is Map && !isDelete &&
+        previous['syncState'] == 'needsAttention' &&
+        previous['failureCategory'] == 'server';
     final blocked = previous is Map &&
         {'conflict','needsAttention'}.contains(previous['syncState']) &&
-        !explicitDirectorySave && !correctedValidation && !isDelete;
+        !explicitDirectorySave && !correctedValidation && !retriableServerEdit && !isDelete;
     final expectedBase=previous is Map?previous['baseCloudRevision']:
       baselineEntry is Map?baselineEntry['revision']:beforeSave?['_syncRevision'];
     final retainedBase=previous is Map?previous['fieldPatchBase']:null;

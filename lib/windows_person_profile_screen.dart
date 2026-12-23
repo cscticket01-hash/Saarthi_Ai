@@ -17,6 +17,7 @@ import 'windows_fee_receipt_preview.dart';
 import 'windows_local_firestore.dart';
 import 'windows_person_fields.dart';
 import 'windows_salary_history.dart';
+import 'windows_sync_engine.dart';
 
 enum WindowsPersonProfileKind { student, teacher, staff }
 
@@ -438,33 +439,36 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     if (confirm != true || !mounted) return;
     final db = FirebaseFirestore.instance;
     final now = DateTime.now().toIso8601String();
-    if (widget.kind == WindowsPersonProfileKind.student) {
-      await db.collection('students_directory').doc(widget.personId).update({
-        'deleted': true,
-        'deletedAt': now,
-        'updatedAt': now,
-      });
-    } else if (widget.kind == WindowsPersonProfileKind.teacher) {
-      await db.collection('teachers_directory').doc(widget.personId).update({
-        'deleted': true,
-        'deletedAt': now,
-        'updatedAt': now,
-      });
-    } else {
-      final doc = await db.collection('school_settings').doc('staff_payroll_directory').get();
-      final rows = (doc.data()?['staff'] as List? ?? [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
-      for (final row in rows) {
-        if (row['id']?.toString() == widget.personId) {
-          row['deleted'] = true;
-          row['active'] = false;
-          row['deletedAt'] = now;
+    await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+      if (widget.kind == WindowsPersonProfileKind.student) {
+        await db.collection('students_directory').doc(widget.personId).update({
+          'deleted': true,
+          'deletedAt': now,
+          'updatedAt': now,
+        });
+      } else if (widget.kind == WindowsPersonProfileKind.teacher) {
+        await db.collection('teachers_directory').doc(widget.personId).update({
+          'deleted': true,
+          'deletedAt': now,
+          'updatedAt': now,
+        });
+      } else {
+        final doc = await db.collection('school_settings').doc('staff_payroll_directory').get();
+        final rows = (doc.data()?['staff'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        for (final row in rows) {
+          if (row['id']?.toString() == widget.personId) {
+            row['deleted'] = true;
+            row['active'] = false;
+            row['deletedAt'] = now;
+          }
         }
+        await db.collection('school_settings').doc('staff_payroll_directory').set({'staff': rows});
       }
-      await db.collection('school_settings').doc('staff_payroll_directory').set({'staff': rows});
-    }
+    });
+    try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -675,9 +679,15 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       ),
     );
     if (saved != true || !mounted) return;
+    final cleanPhone = phoneCtrl.text.trim();
+    if (cleanPhone.isNotEmpty && cleanPhone.length != 10) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Mobile number exact 10 digits ka hona chahiye.')),
+      );
+      return;
+    }
     final db = FirebaseFirestore.instance;
     final cleanAddr = toTitleCaseAddress(addressCtrl.text);
-    final cleanPhone = phoneCtrl.text.trim();
     final updates = <String, dynamic>{
       'name': toUpperPersonField(nameCtrl.text),
       if (widget.kind == WindowsPersonProfileKind.student) ...{
@@ -713,23 +723,26 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       'pinCode': pinCtrl.text.trim(),
       'updatedAt': DateTime.now().toIso8601String(),
     };
-    if (widget.kind == WindowsPersonProfileKind.student) {
-      await db.collection('students_directory').doc(widget.personId).update(updates);
-    } else if (widget.kind == WindowsPersonProfileKind.teacher) {
-      await db.collection('teachers_directory').doc(widget.personId).update(updates);
-    } else {
-      final doc = await db.collection('school_settings').doc('staff_payroll_directory').get();
-      final rows = (doc.data()?['staff'] as List? ?? [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
-      for (final row in rows) {
-        if (row['id']?.toString() == widget.personId) {
-          row.addAll(updates);
+    await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+      if (widget.kind == WindowsPersonProfileKind.student) {
+        await db.collection('students_directory').doc(widget.personId).update(updates);
+      } else if (widget.kind == WindowsPersonProfileKind.teacher) {
+        await db.collection('teachers_directory').doc(widget.personId).update(updates);
+      } else {
+        final doc = await db.collection('school_settings').doc('staff_payroll_directory').get();
+        final rows = (doc.data()?['staff'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        for (final row in rows) {
+          if (row['id']?.toString() == widget.personId) {
+            row.addAll(updates);
+          }
         }
+        await db.collection('school_settings').doc('staff_payroll_directory').set({'staff': rows});
       }
-      await db.collection('school_settings').doc('staff_payroll_directory').set({'staff': rows});
-    }
+    });
+    try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
     await _loadProfileData();
   }
 
@@ -766,23 +779,26 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       'updatedAt': DateTime.now().toIso8601String(),
     };
     final db = FirebaseFirestore.instance;
-    if (widget.kind == WindowsPersonProfileKind.student) {
-      await db.collection('students_directory').doc(widget.personId).update(updates);
-    } else if (widget.kind == WindowsPersonProfileKind.teacher) {
-      await db.collection('teachers_directory').doc(widget.personId).update(updates);
-    } else {
-      final doc = await db.collection('school_settings').doc('staff_payroll_directory').get();
-      final rows = (doc.data()?['staff'] as List? ?? [])
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
-      for (final row in rows) {
-        if (row['id']?.toString() == widget.personId) {
-          row.addAll(updates);
+    await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+      if (widget.kind == WindowsPersonProfileKind.student) {
+        await db.collection('students_directory').doc(widget.personId).update(updates);
+      } else if (widget.kind == WindowsPersonProfileKind.teacher) {
+        await db.collection('teachers_directory').doc(widget.personId).update(updates);
+      } else {
+        final doc = await db.collection('school_settings').doc('staff_payroll_directory').get();
+        final rows = (doc.data()?['staff'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        for (final row in rows) {
+          if (row['id']?.toString() == widget.personId) {
+            row.addAll(updates);
+          }
         }
+        await db.collection('school_settings').doc('staff_payroll_directory').set({'staff': rows});
       }
-      await db.collection('school_settings').doc('staff_payroll_directory').set({'staff': rows});
-    }
+    });
+    try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
     if (!mounted) return;
     setState(() {
       _person = {..._person, ...updates};

@@ -76,12 +76,14 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
       );
     }
     if (connectedPhoto.isNotEmpty) source = connectedPhoto;
-    bool own() =>
-        mounted &&
-        generation == _generation &&
-        FirebaseFirestore.instance.activeProfileId == profile &&
-        FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'] ==
-            school;
+    bool own() {
+      final activeSchool =
+          FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'];
+      return mounted &&
+          generation == _generation &&
+          FirebaseFirestore.instance.activeProfileId == profile &&
+          (school.isEmpty || activeSchool == null || activeSchool == school);
+    }
     // Show this account's unchanged original before any network request. A
     // failed lookup or rate-limited download must not erase an offline photo.
     final cachedRows = await FirebaseFirestore.instance
