@@ -15475,6 +15475,9 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                           (data['teacherId']?.toString().toLowerCase() ?? '').contains(query) ||
                           (data['universalUid']?.toString().toLowerCase() ?? '').contains(query);
 
+                  if (data['deleted'] == true || data['_syncDeleted'] == true) {
+                    return false;
+                  }
                   final statusMatch =
                       _statusFilter ==
                               'All' ||
@@ -18382,6 +18385,9 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                 final uniqueByStudent = <String, dynamic>{};
                 for (final doc in rawDocs) {
                   final data = doc.data() as Map<String, dynamic>;
+                  if (data['deleted'] == true || data['_syncDeleted'] == true) {
+                    continue;
+                  }
                   final key = _studentDirectoryIdentity(data);
                   final existing = uniqueByStudent[key];
 

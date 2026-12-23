@@ -727,7 +727,16 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     for (final row in rows.docs) {
       if (_activeProfileId != origin || db.activeProfileId != origin) return;
       final item = row.data();
-      if (item['schoolId'] != school || !serverRecoveryCandidate(item)) continue;
+      final isStaleMediaValidation =
+          item['syncState'] == 'needsAttention' &&
+          item['failureCode'] == 'validation' &&
+          jsonEncode(item['wireData'] ?? item['fieldPatch'] ?? const {})
+              .toLowerCase()
+              .contains('base64');
+      if (item['schoolId'] != school ||
+          (!serverRecoveryCandidate(item) && !isStaleMediaValidation)) {
+        continue;
+      }
       if (item['failureCode'] == 'FIELD_DELTA_UNAVAILABLE' &&
           !WindowsFirebaseRemote.recordFieldPatchSupported) {
         continue;
@@ -736,7 +745,7 @@ class WindowsSyncEngine with WidgetsBindingObserver {
         row.reference,
         item,
         state: 'retry',
-        failureCategory: item['failureCategory'] as String,
+        failureCategory: (item['failureCategory'] as String?) ?? 'server',
         retryCount: 0,
         retryAtMillis: nowMillis,
         error: 'Self-Repair verified school server recovery; retrying original operation.',

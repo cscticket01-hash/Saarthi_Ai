@@ -285,6 +285,7 @@ Future<Map<String, dynamic>> _prepareManagedRecord(
       result['${prefix}Url'] = asset['url'];
       result['${prefix}FileId'] = asset['fileId'];
       result['${prefix}SourceHash'] = asset['sourceHash'];
+      result.remove('${prefix}Base64');
     }
   }
   for (final key in result.keys.toList()) {

@@ -756,6 +756,22 @@ class WindowsFirebaseRemote {
     }
   }
 
+  static bool _containsInlineMediaKey(Object? value) {
+    if (value is Map) {
+      for (final entry in value.entries) {
+        final k = entry.key.toString().toLowerCase();
+        if (k.endsWith('base64') || _containsInlineMediaKey(entry.value)) {
+          return true;
+        }
+      }
+    } else if (value is List) {
+      for (final v in value) {
+        if (_containsInlineMediaKey(v)) return true;
+      }
+    }
+    return false;
+  }
+
   static bool recordFieldPatchSupported = false;
   static bool recordPointReadSupported = false;
   static Future<Map<String, dynamic>?> prepareQueuedRecord(
@@ -765,7 +781,11 @@ class WindowsFirebaseRemote {
     Future<Map<String,dynamic>> Function(String,String)? readRecord,
     Future<Map<String,dynamic>> Function(Map<String,dynamic>)? prepareData,
   }) async {
-    if (item['wireData'] is Map) return item;
+    if (item['wireData'] is Map &&
+        !(item['failureCode'] == 'validation' &&
+            _containsInlineMediaKey(item['wireData']))) {
+      return item;
+    }
     if (recordPointReadSupported &&
         item['createIntent'] == true &&
         (item['baseCloudRevision'] ?? '') == '') {
