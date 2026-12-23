@@ -2557,7 +2557,20 @@ class _LocalSchoolDatabase {
         if(current is! Map||_jsonStableMap(Map<String,dynamic>.from(current))!=_jsonStableMap(original)) {
           done.complete(null);return;
         }
-        if(current['wireData'] is Map) {done.complete(_decodeMap(Map<String,dynamic>.from(current)));return;}
+        bool hasInlineBase64Key(Object? v) {
+          if (v is Map) {
+            for (final e in v.entries) {
+              if (e.key.toString().toLowerCase().endsWith('base64') ||
+                  hasInlineBase64Key(e.value)) return true;
+            }
+          } else if (v is List) {
+            for (final item in v) {
+              if (hasInlineBase64Key(item)) return true;
+            }
+          }
+          return false;
+        }
+        if(current['wireData'] is Map && !hasInlineBase64Key(current['wireData'])) {done.complete(_decodeMap(Map<String,dynamic>.from(current)));return;}
         final bound={...Map<String,dynamic>.from(current),'wireMode':mode,'wireData':wire};
         queue[id]=bound;_storeCollections(root,collections);await _writeRoot(root);
         done.complete(_decodeMap(bound));
