@@ -116,6 +116,9 @@ Future<void> main() async {
   );
   stage='startup.run_app';
   runApp(const VidyaSaarthiWindowsApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(applyWindowsNativeTitleBar());
+  });
   WindowsRuntimeDiagnostics.record('startup.app_started');
   }catch(error,stack){
     WindowsRuntimeDiagnostics.record(stage,error:error,stack:stack);

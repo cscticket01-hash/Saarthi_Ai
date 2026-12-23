@@ -26,8 +26,14 @@ class WindowsAppearance {
   static Future<void> restore({File? file}) async {
     try {
       final data = jsonDecode(await (file ?? preferenceFile).readAsString());
-      applyBrand(data['brand'], persist: false);
-      mode.value = presetMode;
+      final savedBrand = data['brand'];
+      // Ignore legacy website/light overrides so the Windows app always boots in Dark Mode.
+      if (savedBrand is Map &&
+          savedBrand['presetId'] != 'paper-indigo' &&
+          savedBrand['revision'] != 'default') {
+        applyBrand(savedBrand, persist: false);
+      }
+      mode.value = ThemeMode.dark;
     } catch (_) {
       /* First run or damaged preference uses the dark default. */
     }

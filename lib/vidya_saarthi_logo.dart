@@ -1,8 +1,81 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import 'windows_appearance.dart';
 
-/// Geometric "VS" monogram logo for Vidya Saarthi AI, harmonized with the active theme.
+/// Configures the Windows native title bar: removes "saarthi_ai" text,
+/// merges the white title bar with #121722 dark navy, and sets the VS icon.
+Future<void> applyWindowsNativeTitleBar() async {
+  if (!Platform.isWindows) return;
+  try {
+    final dir = await getApplicationSupportDirectory();
+    final icoFile = File(p.join(dir.path, 'vs_monogram_v1.ico'));
+    if (!await icoFile.exists()) {
+      final canvas = img.Image(width: 64, height: 64, numChannels: 4);
+      img.fill(canvas, color: img.ColorRgba8(0x12, 0x17, 0x22, 0xFF));
+      // Draw crisp angular VS ribbon in Coral (#E87A5D) -> Crimson (#C94A38)
+      final coral = img.ColorRgba8(0xE8, 0x7A, 0x5D, 0xFF);
+      final crimson = img.ColorRgba8(0xC9, 0x4A, 0x38, 0xFF);
+      img.fillPolygon(canvas, vertices: [
+        img.Point(4, 15),
+        img.Point(11, 6),
+        img.Point(32, 43),
+        img.Point(42, 26),
+        img.Point(24, 8),
+        img.Point(34, 8),
+        img.Point(52, 27),
+        img.Point(36, 56),
+        img.Point(26, 56),
+      ], color: coral);
+      img.fillPolygon(canvas, vertices: [
+        img.Point(28, 6),
+        img.Point(54, 6),
+        img.Point(60, 15),
+        img.Point(36, 15),
+      ], color: crimson);
+      final icoBytes = img.encodeIco(canvas);
+      await icoFile.writeAsBytes(Uint8List.fromList(icoBytes), flush: true);
+    }
+
+    final currentPid = pid;
+    final escapedPath = icoFile.path.replaceAll("'", "''");
+    await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      '''
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class WinTitle {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool SetWindowTextW(IntPtr hWnd, string lpString);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr LoadImageW(IntPtr hInst, string name, uint type, int cx, int cy, uint fuLoad);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+  [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+}
+"@
+\$p = Get-Process -Id $currentPid -ErrorAction SilentlyContinue
+if (\$p -and \$p.MainWindowHandle -ne [IntPtr]::Zero) {
+  \$h = \$p.MainWindowHandle
+  [WinTitle]::SetWindowTextW(\$h, " ") | Out-Null
+  \$dark = 1
+  [WinTitle]::DwmSetWindowAttribute(\$h, 20, [ref]\$dark, 4) | Out-Null
+  \$caption = 0x00221712
+  [WinTitle]::DwmSetWindowAttribute(\$h, 35, [ref]\$caption, 4) | Out-Null
+  \$icoSm = [WinTitle]::LoadImageW([IntPtr]::Zero, '$escapedPath', 1, 16, 16, 0x0010)
+  \$icoLg = [WinTitle]::LoadImageW([IntPtr]::Zero, '$escapedPath', 1, 32, 32, 0x0010)
+  if (\$icoSm -ne [IntPtr]::Zero) { [WinTitle]::SendMessageW(\$h, 0x0080, [IntPtr]0, \$icoSm) | Out-Null }
+  if (\$icoLg -ne [IntPtr]::Zero) { [WinTitle]::SendMessageW(\$h, 0x0080, [IntPtr]1, \$icoLg) | Out-Null }
+}
+''',
+    ]);
+  } catch (_) {}
+}
 class VidyaSaarthiLogo extends StatelessWidget {
   const VidyaSaarthiLogo({super.key, this.size = 34});
 

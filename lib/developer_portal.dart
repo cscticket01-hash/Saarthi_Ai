@@ -1453,7 +1453,9 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                       child: Column(
                         children: List.generate(
                           titles.length,
-                          (i) => Padding(
+                          (i) => i == 4
+                              ? const SizedBox.shrink()
+                              : Padding(
                             padding: const EdgeInsets.only(bottom: 8),
                             child: ListTile(
                               selected: _page == i,
@@ -1523,7 +1525,11 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                                 ],
                               ),
                             ),
-                          const Expanded(child: DeveloperWindowsTheme()),
+                          const Expanded(
+                            child: Center(
+                              child: Text('Windows app uses the built-in Classic Navy & Coral Dark theme.'),
+                            ),
+                          ),
                         ],
                       ),
                     )

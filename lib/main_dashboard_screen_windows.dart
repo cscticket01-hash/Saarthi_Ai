@@ -1,5 +1,4 @@
 import 'windows_person_fields.dart';
-import 'vidya_saarthi_logo.dart';
 import 'windows_offline_assistant.dart';
 import 'windows_person_profile_screen.dart';
 import 'windows_universal_search.dart';
@@ -5900,9 +5899,7 @@ Future<void> _printIdCard() async {
         title: Row(
           children: [
             _windowsAdminMenuButton(_openAdminDrawer),
-            const SizedBox(width: 10),
-            const VidyaSaarthiLogo(size: 28),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
              Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -5944,36 +5941,7 @@ Future<void> _printIdCard() async {
         ),
         actions: [
           _buildPortalSessionTimer(_sessionSecondsRemaining),
-          const SizedBox(width: 4),
-          IconButton(
-            tooltip: WindowsAppearance.mode.value == ThemeMode.light
-                ? 'Switch to Dark Mode (Classic Navy & Coral)'
-                : 'Switch to Light Mode (Warm Paper & Indigo)',
-            icon: Icon(
-              WindowsAppearance.mode.value == ThemeMode.light
-                  ? Icons.dark_mode_outlined
-                  : Icons.light_mode_outlined,
-            ),
-            onPressed: () {
-              final toDark = WindowsAppearance.mode.value == ThemeMode.light;
-              WindowsAppearance.applyBrand({
-                'schemaVersion': 1,
-                if (toDark) ...{
-                  'red': 232,
-                  'green': 122,
-                  'blue': 93,
-                  'presetId': 'navy-coral',
-                } else ...{
-                  'red': 45,
-                  'green': 90,
-                  'blue': 136,
-                  'presetId': 'paper-indigo',
-                },
-                'revision': 'user-toggle-${DateTime.now().millisecondsSinceEpoch}',
-              });
-            },
-          ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 8),
 
           AnimatedBuilder(animation: _developerInbox, builder: (context, _) => IconButton(
             tooltip: WindowsUiLanguage.translate('Notifications'),

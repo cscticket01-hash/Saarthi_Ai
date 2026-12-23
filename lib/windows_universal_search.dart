@@ -274,65 +274,70 @@ class _WindowsUniversalSearchPanelState
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Stack(
-                  alignment: Alignment.centerLeft,
-                  children: [
-                    if (_query.isEmpty)
-                      IgnorePointer(
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 350),
-                          transitionBuilder: (child, anim) => FadeTransition(
-                            opacity: anim,
-                            child: SlideTransition(
-                              position: Tween<Offset>(
-                                begin: const Offset(0, 0.35),
-                                end: Offset.zero,
-                              ).animate(anim),
-                              child: child,
-                            ),
-                          ),
-                          child: Align(
-                            key: ValueKey(_hintIndex),
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              _animatedHints[_hintIndex],
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: 'Segoe UI',
-                                color: WindowsAppearance.foreground(Colors.white54),
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w500,
+                child: SizedBox(
+                  height: 36,
+                  child: Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [
+                      if (_query.isEmpty)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 350),
+                              transitionBuilder: (child, anim) => FadeTransition(
+                                opacity: anim,
+                                child: SlideTransition(
+                                  position: Tween<Offset>(
+                                    begin: const Offset(0, 0.35),
+                                    end: Offset.zero,
+                                  ).animate(anim),
+                                  child: child,
+                                ),
+                              ),
+                              child: Align(
+                                key: ValueKey(_hintIndex),
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  _animatedHints[_hintIndex],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'Segoe UI',
+                                    color: WindowsAppearance.foreground(Colors.white54),
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ),
+                      TextField(
+                        controller: _controller,
+                        onChanged: _runSearch,
+                        style: TextStyle(
+                          fontFamily: 'Segoe UI',
+                          color: WindowsAppearance.foreground(Colors.white),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.close_rounded, size: 18),
+                                  onPressed: () {
+                                    _controller.clear();
+                                    _runSearch('');
+                                  },
+                                ),
+                        ),
                       ),
-                    TextField(
-                      controller: _controller,
-                      onChanged: _runSearch,
-                      style: TextStyle(
-                        fontFamily: 'Segoe UI',
-                        color: WindowsAppearance.foreground(Colors.white),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      decoration: InputDecoration(
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                        suffixIcon: _query.isEmpty
-                            ? null
-                            : IconButton(
-                                icon: const Icon(Icons.close_rounded, size: 18),
-                                onPressed: () {
-                                  _controller.clear();
-                                  _runSearch('');
-                                },
-                              ),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
