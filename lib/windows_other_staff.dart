@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'windows_local_firestore.dart';
+import 'windows_sync_engine.dart';
 import 'windows_school_image_cache.dart';
 import 'windows_connect/school_drive_images.dart';
 import 'windows_connect/central_school_cloud.dart';
@@ -212,7 +213,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
     super.initState();
     profile = FirebaseFirestore.instance.activeProfileId;
     _load();
-    _uidRetry = Timer.periodic(const Duration(seconds: 15), (_) {
+    _uidRetry = Timer.periodic(const Duration(minutes: 2), (_) {
       unawaited(_resolveUids());
     });
   }
@@ -239,6 +240,8 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
 
   Future<void> _resolveUids() async {
     if (!mounted || _checkingUids) return;
+    final quotaUntil = WindowsSyncEngine.instance.providerQuotaRetryAt;
+    if (quotaUntil != null && quotaUntil.isAfter(DateTime.now())) return;
     final pending = staff.where((person) {
       final generation = person['mobileStableId'];
       return generation is String &&
@@ -277,7 +280,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
         endpoint: saved['endpoint'].toString(),
       );
       final token = await CentralSchoolCloud.firebaseToken();
-      for (final person in pending) {
+      for (final person in pending.take(5)) {
         if (!mounted) break;
         OtherStaffDirectory.requireSchool(profile);
         final generation = person['mobileStableId'];

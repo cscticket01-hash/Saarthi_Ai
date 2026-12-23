@@ -12,6 +12,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'india_address_fields.dart';
 import 'windows_appearance.dart';
+import 'windows_calculation_engine.dart';
 import 'windows_connect/school_drive_images.dart';
 import 'windows_document_templates.dart';
 import 'windows_fee_receipt_preview.dart';
@@ -1084,24 +1085,18 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final cardBg = WindowsAppearance.background(const Color(0xFF172229));
     final primary = WindowsAppearance.primary;
 
-    final presentCount = _attendanceRows
-        .where((r) => (r['status']?.toString().toLowerCase() ?? '') == 'present')
-        .length;
-    final absentCount = _attendanceRows
-        .where((r) => (r['status']?.toString().toLowerCase() ?? '') == 'absent')
-        .length;
-    final totalAtt = _attendanceRows.length;
-    final attPercent = totalAtt == 0 ? '—' : '${((presentCount / totalAtt) * 100).round()}%';
+    final attSummary = WindowsCalculationEngine.calculateAttendance(_attendanceRows);
+    final presentCount = attSummary.present;
+    final absentCount = attSummary.absent;
+    final attPercent = attSummary.totalDays == 0 ? '—' : attSummary.percentageLabel;
 
-    final totalFeePaid = _feePayments.fold<double>(
-      0,
-      (sum, p) => sum + ((p['amount'] as num?)?.toDouble() ?? (p['installmentAmount'] as num?)?.toDouble() ?? 0),
+    final feeSummary = WindowsCalculationEngine.summarizeFeeRecords(
+      ledgers: _feeLedgers,
+      payments: _feePayments,
     );
-    final totalSalaryPaid = _salaryEntries.fold<int>(
-          0,
-          (sum, e) => sum + ((e['amountPaise'] as num?)?.toInt() ?? 0),
-        ) /
-        100.0;
+    final totalFeePaid = feeSummary.paidPaise / 100.0;
+    final salarySummary = WindowsCalculationEngine.summarizeSalaryEntries(_salaryEntries);
+    final totalSalaryPaid = salarySummary.totalPaidPaise / 100.0;
 
     return Scaffold(
       backgroundColor: bg,

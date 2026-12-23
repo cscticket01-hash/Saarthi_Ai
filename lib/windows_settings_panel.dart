@@ -904,23 +904,6 @@ class WindowsAppUpdateCard extends StatelessWidget {
                 ]),
                 const SizedBox(height: 10),
               ],
-              if (update?.updateAvailable == true && update!.releaseNotes.trim().isNotEmpty) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: WindowsAppearance.background(Colors.white.withValues(alpha: 0.05)),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    update.releaseNotes.trim(),
-                    maxLines: 5,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white70), fontSize: 13),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
               if (state.downloading || state.launching) ...[
                 LinearProgressIndicator(
                   value: state.launching ? 1 : state.progress,
