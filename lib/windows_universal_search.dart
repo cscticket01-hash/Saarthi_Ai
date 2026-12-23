@@ -40,6 +40,8 @@ class _UniversalHit {
 class _WindowsUniversalSearchPanelState
     extends State<WindowsUniversalSearchPanel> {
   final TextEditingController _controller = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
+  bool _hasFocus = false;
   _SearchCategory _filter = _SearchCategory.all;
   bool _searching = false;
   List<_UniversalHit> _hits = const [];
@@ -61,9 +63,13 @@ class _WindowsUniversalSearchPanelState
   @override
   void initState() {
     super.initState();
+    _focusNode.addListener(() {
+      if (!mounted) return;
+      setState(() => _hasFocus = _focusNode.hasFocus);
+    });
     _hintIndex = _hintRng.nextInt(_animatedWords.length);
     _hintTimer = Timer.periodic(const Duration(milliseconds: 65), (_) {
-      if (!mounted || _query.isNotEmpty) return;
+      if (!mounted || _hasFocus || _query.isNotEmpty) return;
       final word = _animatedWords[_hintIndex];
       setState(() {
         if (_pauseTicks > 0) {
@@ -73,7 +79,7 @@ class _WindowsUniversalSearchPanelState
         if (!_erasing) {
           if (_charCount < word.length) {
             _charCount++;
-            if (_charCount == word.length) _pauseTicks = 24;
+            if (_charCount == word.length) _pauseTicks = 85;
           } else {
             _erasing = true;
           }
@@ -97,6 +103,7 @@ class _WindowsUniversalSearchPanelState
   @override
   void dispose() {
     _hintTimer?.cancel();
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -318,6 +325,7 @@ class _WindowsUniversalSearchPanelState
                     children: [
                       TextField(
                         controller: _controller,
+                        focusNode: _focusNode,
                         onChanged: _runSearch,
                         style: TextStyle(
                           fontFamily: 'Segoe UI',
@@ -343,7 +351,7 @@ class _WindowsUniversalSearchPanelState
                                 ),
                         ),
                       ),
-                      if (_query.isEmpty)
+                      if (!_hasFocus && _query.isEmpty)
                         Positioned.fill(
                           child: IgnorePointer(
                             child: Align(
@@ -357,9 +365,9 @@ class _WindowsUniversalSearchPanelState
                                         fontFamily: 'Segoe UI',
                                         color: WindowsAppearance.foreground(
                                           const Color(0xFFB7C2D0),
-                                        ),
+                                        ).withValues(alpha: 0.42),
                                         fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w500,
                                       ),
                                     ),
                                     TextSpan(
@@ -369,9 +377,9 @@ class _WindowsUniversalSearchPanelState
                                       ),
                                       style: TextStyle(
                                         fontFamily: 'Segoe UI',
-                                        color: WindowsAppearance.primary,
+                                        color: WindowsAppearance.primary.withValues(alpha: 0.55),
                                         fontSize: 13.5,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ],

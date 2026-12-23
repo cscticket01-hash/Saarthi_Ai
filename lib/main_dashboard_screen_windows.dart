@@ -15274,49 +15274,14 @@ errorBuilder: (_, __, ___) => _teacherFallback(
       body: Column(
         children: [
           Container(
+            width: double.infinity,
             padding:
                 const EdgeInsets.all(14),
             color:
                 WindowsAppearance.background(const Color(0xFF111B21)),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
-                  controller:
-                      _searchController,
-                  onChanged: (_) =>
-                      setState(() {}),
-                  style:  TextStyle(fontFamily: 'Segoe UI', 
-                    color: WindowsAppearance.foreground(Colors.white),
-                  ),
-                  decoration:
-                      InputDecoration(
-                    hintText:
-                        'Search teacher, subject, mobile...',
-                    hintStyle:
-                         TextStyle(fontFamily: 'Segoe UI', 
-                      color:
-                          WindowsAppearance.foreground(Colors.white30),
-                    ),
-                    prefixIcon:
-                              Icon(
-                      Icons.search_rounded,
-                      color: WindowsAppearance.foreground(Colors
-                          .purpleAccent),
-                    ),
-                    filled: true,
-                    fillColor:
-                        WindowsAppearance.background(const Color(0xFF0B141A)),
-                    border:
-                        OutlineInputBorder(
-                      borderRadius:
-                          BorderRadius
-                              .circular(13),
-                      borderSide:
-                          BorderSide.none,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
                 Wrap(
                   spacing: 7,
                   runSpacing: 7,
@@ -15635,15 +15600,15 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                       [
                                         if ((data['subject']?.toString().trim() ?? '').isNotEmpty)
                                           data['subject'].toString().trim(),
-                                        if ((data['designation']?.toString().trim() ?? '').isNotEmpty)
-                                          data['designation'].toString().trim(),
+                                        if ((data['qualification']?.toString().trim() ?? '').isNotEmpty)
+                                          data['qualification'].toString().trim(),
                                       ].isEmpty
-                                          ? (data['teacherId']?.toString() ?? 'Teacher')
+                                          ? 'Teacher'
                                           : [
                                               if ((data['subject']?.toString().trim() ?? '').isNotEmpty)
                                                 data['subject'].toString().trim(),
-                                              if ((data['designation']?.toString().trim() ?? '').isNotEmpty)
-                                                data['designation'].toString().trim(),
+                                              if ((data['qualification']?.toString().trim() ?? '').isNotEmpty)
+                                                data['qualification'].toString().trim(),
                                             ].join(' • '),
                                       style: TextStyle(
                                         fontFamily: 'Segoe UI',
@@ -16825,8 +16790,13 @@ class _AddTeacherScreenState
                           ElevatedButton
                               .styleFrom(
                         backgroundColor:
-                            WindowsAppearance.background(Colors
-                                .purpleAccent),
+                            WindowsAppearance.primary,
+                        foregroundColor:
+                            WindowsAppearance.onPrimary,
+                        disabledBackgroundColor:
+                            WindowsAppearance.primary.withValues(alpha: 0.45),
+                        disabledForegroundColor:
+                            WindowsAppearance.onPrimary.withValues(alpha: 0.7),
                         shape:
                             RoundedRectangleBorder(
                           borderRadius:
@@ -16848,14 +16818,14 @@ class _AddTeacherScreenState
                                   CircularProgressIndicator(
                                 strokeWidth:
                                     2,
-                                color: WindowsAppearance.foreground(Colors.white),
+                                color: WindowsAppearance.onPrimary,
                               ),
                             )
                           :  Icon(
                               Icons
                                   .save_rounded,
                               color:
-                                  null,
+                                  WindowsAppearance.onPrimary,
                             ),
                       label: Text(
                         _saving
@@ -16864,7 +16834,7 @@ class _AddTeacherScreenState
                         style:
                              TextStyle(fontFamily: 'Segoe UI', 
                           color:
-                              null,
+                              WindowsAppearance.onPrimary,
                           fontWeight:
                               FontWeight
                                   .w800,
@@ -16908,6 +16878,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     final originProfile=FirebaseFirestore.instance.activeProfileId;
     final nameCtrl = TextEditingController();
     final parentCtrl = TextEditingController();
+    final motherCtrl = TextEditingController();
     final rollCtrl = TextEditingController();
     final contactCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
@@ -16975,6 +16946,8 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                       TextField(controller: nameCtrl, inputFormatters: const [UpperCaseTextFormatter()], style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Student Full Name *')),
                       const SizedBox(height: 10),
                       TextField(controller: parentCtrl, inputFormatters: const [UpperCaseTextFormatter()], style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration("Parent's / Guardian Name *")),
+                      const SizedBox(height: 10),
+                      TextField(controller: motherCtrl, inputFormatters: const [UpperCaseTextFormatter()], style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Mother Name')),
                       const SizedBox(height: 10),
                       TextField(
                         controller: contactCtrl,
@@ -17211,6 +17184,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                                   'action': 'add_student',
                                   'name': name,
                                   'parentName': parent,
+                                  'motherName': motherCtrl.text.trim(),
                                   'studentClass': selectedClass,
                                   'roll': normalizedNewRoll,
                                   'contact': contact,
@@ -17289,6 +17263,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                               'mobileStableId': SchoolPersonIdentity.newGeneration(),
                               'name': name,
                               'parentName': parent,
+                              'motherName': motherCtrl.text.trim(),
                               'class': selectedClass,
                               'rollNo': normalizedNewRoll,
                               'parentContact': contact,

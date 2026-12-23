@@ -438,24 +438,61 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                       inputFormatters: const [UpperCaseTextFormatter()],
                       decoration: const InputDecoration(labelText: 'Name'),
                     ),
-                    TextField(
-                      controller: employee,
-                      decoration: const InputDecoration(
-                        labelText: 'Employee ID',
+                    if (existing != null &&
+                        (_confirmedUids[existing['mobileStableId']]?.isNotEmpty ?? false))
+                      TextField(
+                        controller: employee,
+                        decoration: const InputDecoration(
+                          labelText: 'Employee ID',
+                        ),
                       ),
-                    ),
-                    InputDecorator(
-                      decoration: const InputDecoration(labelText: 'Category'),
-                      child: Text(OtherStaffDirectory.categoryFor({'role': role})),
-                    ),
-                    TextField(
-                      controller: department,
-                      inputFormatters: const [UpperCaseTextFormatter()],
-                      decoration: InputDecoration(
-                        labelText: OtherStaffDirectory.categoryFor({'role': role}) == 'Other staff'
-                            ? 'Designation *'
-                            : 'Designation (optional)',
-                      ),
+                    Builder(
+                      builder: (context) {
+                        const baseDesignations = <String>[
+                          'Office Staff',
+                          'Other Staff',
+                          'Driver',
+                          'Peon',
+                          'Principal',
+                          'Guard',
+                          'Support Staff',
+                          'Other',
+                        ];
+                        final currentDesig = department.text.trim();
+                        final matched = baseDesignations.firstWhere(
+                          (d) => d.toLowerCase() == currentDesig.toLowerCase(),
+                          orElse: () => '',
+                        );
+                        final options = <String>[
+                          ...baseDesignations,
+                          if (currentDesig.isNotEmpty && matched.isEmpty) currentDesig,
+                        ];
+                        final selectedVal = matched.isNotEmpty
+                            ? matched
+                            : (currentDesig.isNotEmpty ? currentDesig : null);
+                        return DropdownButtonFormField<String>(
+                          value: selectedVal,
+                          decoration: const InputDecoration(
+                            labelText: 'Designation *',
+                          ),
+                          hint: const Text('Select designation'),
+                          items: [
+                            for (final d in options)
+                              DropdownMenuItem(value: d, child: Text(d)),
+                          ],
+                          onChanged: saving
+                              ? null
+                              : (v) {
+                                  if (v == null) return;
+                                  setD(() {
+                                    department.text = v.toUpperCase();
+                                    role = v == 'Office Staff'
+                                        ? 'Office staff'
+                                        : 'Other staff';
+                                  });
+                                },
+                        );
+                      },
                     ),
                     TextField(
                       controller: mobile,
@@ -658,7 +695,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              for (final r in ['Teachers', ...OtherStaffDirectory.roles])
+              for (final r in const ['Teachers', 'Other Office Staff'])
                 Padding(
                   padding: const EdgeInsets.all(6),
                   child: ChoiceChip(
@@ -678,31 +715,17 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     Padding(
                       padding: const EdgeInsets.all(12),
                       child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
                         children: [
-                          Expanded(
-                            child: TextField(
-                              onChanged: (v) =>
-                                  setState(() => search = v.toLowerCase()),
-                              decoration: const InputDecoration(
-                                labelText: 'Search staff name / Employee ID',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
                           OutlinedButton.icon(
                             onPressed: () {
-                              final rows = staff.where((p) =>
-                                  OtherStaffDirectory.categoryFor(p) == category &&
-                                  p['active'] != false &&
-                                  '${p['name']} ${p['employeeId']} ${OtherStaffDirectory.suggestedDesignation(p)}'
-                                      .toLowerCase()
-                                      .contains(search)).toList();
+                              final rows = staff.where((p) => p['active'] != false).toList();
                               WindowsBulkIdDownloader.download(
                                 context,
                                 kind: 'otherStaffId',
-                                title: 'Download $category ID Cards',
+                                title: 'Download Other Office Staff ID Cards',
                                 rows: rows,
-                                defaultFilename: '${category.replaceAll(' ', '_')}_ID_Cards.pdf',
+                                defaultFilename: 'Other_Office_Staff_ID_Cards.pdf',
                               );
                             },
                             icon: const Icon(Icons.badge_outlined),
@@ -712,9 +735,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                           FilledButton.icon(
                             onPressed: () => _edit(),
                             icon: const Icon(Icons.person_add),
-                            label: Text(category == 'Office staff'
-                                ? 'Add Office Staff'
-                                : 'Add Other Staff'),
+                            label: const Text('Add Staff'),
                           ),
                         ],
                       ),
@@ -727,13 +748,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     Expanded(
                       child: ListView(
                         children: [
-                          for (final person in staff.where(
-                            (p) =>
-                                OtherStaffDirectory.categoryFor(p) == category &&
-                                '${p['name']} ${p['employeeId']} ${OtherStaffDirectory.suggestedDesignation(p)}'
-                                    .toLowerCase()
-                                    .contains(search),
-                          ))
+                          for (final person in staff)
                             ListTile(
                               onTap: () {
                                 Navigator.of(context).push(
@@ -761,9 +776,13 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                   : const Icon(Icons.person),
                               title: Text(person['name']?.toString() ?? ''),
                               subtitle: Text([
-                                person['employeeId'] ?? person['id'],
-                                if ((person['designation']?.toString().trim() ?? '').isNotEmpty)
-                                  person['designation'].toString().trim(),
+                                if ((_confirmedUids[person['mobileStableId']]?.isNotEmpty ?? false) &&
+                                    (person['employeeId']?.toString().trim().isNotEmpty ?? false))
+                                  person['employeeId'].toString().trim(),
+                                if (OtherStaffDirectory.suggestedDesignation(person).isNotEmpty)
+                                  OtherStaffDirectory.suggestedDesignation(person)
+                                else
+                                  OtherStaffDirectory.categoryFor(person),
                               ].join(' • ')),
                               trailing: const Icon(Icons.chevron_right_rounded),
                             ),

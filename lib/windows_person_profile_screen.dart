@@ -10,11 +10,13 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'india_address_fields.dart';
 import 'windows_appearance.dart';
 import 'windows_connect/school_drive_images.dart';
 import 'windows_document_templates.dart';
 import 'windows_fee_receipt_preview.dart';
 import 'windows_local_firestore.dart';
+import 'windows_local_settings.dart';
 import 'windows_person_fields.dart';
 import 'windows_salary_history.dart';
 import 'windows_sync_engine.dart';
@@ -50,6 +52,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
   late Map<String, dynamic> _person;
 
   bool _loading = true;
+  bool _openingIdCard = false;
   List<Map<String, dynamic>> _feeLedgers = const [];
   List<Map<String, dynamic>> _feePayments = const [];
   List<Map<String, dynamic>> _examResults = const [];
@@ -83,30 +86,56 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     };
   }
 
+  bool get _hasActiveUid {
+    for (final k in const ['universalUid', 'studentUid', 'studentUidTest', 'uid']) {
+      final v = _person[k]?.toString().trim() ?? '';
+      if (v.isNotEmpty) return true;
+    }
+    return false;
+  }
+
+  String _formatClassLabel(String raw) {
+    final t = raw.trim();
+    if (t.isEmpty) return '';
+    return t.toLowerCase().startsWith('class ') ? t : 'Class $t';
+  }
+
+  String get _headerBadgeLabel {
+    if (widget.kind == WindowsPersonProfileKind.staff) {
+      final d = _person['designation']?.toString().trim() ?? '';
+      if (d.isNotEmpty) return d.toUpperCase();
+      final r = _person['role']?.toString().trim() ?? '';
+      if (r.isNotEmpty) return r.toUpperCase();
+    }
+    return widget.kind.name.toUpperCase();
+  }
+
   String get _subtitle {
     return switch (widget.kind) {
       WindowsPersonProfileKind.student => [
           if ((_person['class']?.toString().trim() ?? '').isNotEmpty)
-            'Class ${_person['class']}',
+            _formatClassLabel(_person['class'].toString()),
           if ((_person['rollNo']?.toString().trim() ?? '').isNotEmpty)
             'Roll ${_person['rollNo']}',
           if ((_person['admissionNo']?.toString().trim() ?? '').isNotEmpty)
             'Adm ${_person['admissionNo']}',
         ].join(' • '),
       WindowsPersonProfileKind.teacher => [
-          if ((_person['designation']?.toString().trim() ?? '').isNotEmpty)
-            _person['designation'].toString().trim(),
           if ((_person['subject']?.toString().trim() ?? '').isNotEmpty)
             _person['subject'].toString().trim(),
-          if ((_person['teacherId']?.toString().trim() ?? '').isNotEmpty)
+          if ((_person['qualification']?.toString().trim() ?? '').isNotEmpty)
+            _person['qualification'].toString().trim(),
+          if (_hasActiveUid && (_person['teacherId']?.toString().trim() ?? '').isNotEmpty)
             'ID ${_person['teacherId']}',
         ].join(' • '),
       WindowsPersonProfileKind.staff => [
-          if ((_person['role']?.toString().trim() ?? '').isNotEmpty)
-            _person['role'].toString().trim(),
           if ((_person['designation']?.toString().trim() ?? '').isNotEmpty)
             _person['designation'].toString().trim(),
-          if ((_person['employeeId']?.toString().trim() ?? '').isNotEmpty)
+          if ((_person['role']?.toString().trim() ?? '').isNotEmpty &&
+              _person['role']?.toString().trim().toUpperCase() !=
+                  _person['designation']?.toString().trim().toUpperCase())
+            _person['role'].toString().trim(),
+          if (_hasActiveUid && (_person['employeeId']?.toString().trim() ?? '').isNotEmpty)
             'ID ${_person['employeeId']}',
         ].join(' • '),
     };
@@ -313,6 +342,8 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
   }
 
   Future<void> _openIdCard() async {
+    if (_openingIdCard) return;
+    if (mounted) setState(() => _openingIdCard = true);
     try {
       final templateKind = switch (widget.kind) {
         WindowsPersonProfileKind.student => 'studentId',
@@ -371,6 +402,8 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
           SnackBar(content: Text('ID card unavailable: $e')),
         );
       }
+    } finally {
+      if (mounted) setState(() => _openingIdCard = false);
     }
   }
 
@@ -421,7 +454,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       builder: (ctx) => AlertDialog(
         title: Text('Delete $_personName?'),
         content: Text(
-          'Kya aap $_personName ka record delete karna chahte hain? Recycle Bin me 30 din tak safe rahega.',
+          'Are you sure you want to delete $_personName? Recycle Bin me 30 din tak safe rahega.',
         ),
         actions: [
           TextButton(
@@ -437,6 +470,70 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       ),
     );
     if (confirm != true || !mounted) return;
+    await WindowsLocalSecurity.initialize();
+    if (!mounted) return;
+    if (WindowsLocalSecurity.configured) {
+      final passCtrl = TextEditingController();
+      String? passErr;
+      final unlocked = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: const Text('App Lock Verification'),
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Delete confirm karne ke liye App Lock password dalein.',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: passCtrl,
+                    obscureText: true,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: 'App Lock Password',
+                      errorText: passErr,
+                      border: const OutlineInputBorder(),
+                    ),
+                    onSubmitted: (_) {
+                      if (WindowsLocalSecurity.verifyPassword(passCtrl.text)) {
+                        Navigator.pop(ctx, true);
+                      } else {
+                        setDlg(() => passErr = 'Galat password.');
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                onPressed: () {
+                  if (WindowsLocalSecurity.verifyPassword(passCtrl.text)) {
+                    Navigator.pop(ctx, true);
+                  } else {
+                    setDlg(() => passErr = 'Galat password.');
+                  }
+                },
+                child: const Text('Verify & Delete'),
+              ),
+            ],
+          ),
+        ),
+      );
+      passCtrl.dispose();
+      if (unlocked != true || !mounted) return;
+    }
     final db = FirebaseFirestore.instance;
     final now = DateTime.now().toIso8601String();
     await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
@@ -483,9 +580,16 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     );
     final dobCtrl = TextEditingController(text: (_person['dateOfBirth'] ?? _person['dob'] ?? '').toString());
     final joiningCtrl = TextEditingController(text: (_person['joiningDate'] ?? _person['admissionDate'] ?? '').toString());
-    final districtCtrl = TextEditingController(text: (_person['district'] ?? '').toString().toUpperCase());
-    final stateCtrl = TextEditingController(text: (_person['state'] ?? '').toString().toUpperCase());
+    final countryCtrl = TextEditingController(
+      text: (_person['country']?.toString().trim().isNotEmpty == true)
+          ? _person['country'].toString()
+          : 'India',
+    );
+    final districtCtrl = TextEditingController(text: (_person['district'] ?? '').toString());
+    final stateCtrl = TextEditingController(text: (_person['state'] ?? '').toString());
     final pinCtrl = TextEditingController(text: (_person['pinCode'] ?? _person['pin'] ?? _person['pincode'] ?? '').toString());
+    final rawHostel = (_person['hostelFacility']?.toString().trim() ?? '').toLowerCase();
+    var hostelFacility = rawHostel == 'yes' ? 'Yes' : 'No';
 
     final classCtrl = TextEditingController(text: (_person['class'] ?? '').toString().toUpperCase());
     final rollCtrl = TextEditingController(text: (_person['rollNo'] ?? '').toString().toUpperCase());
@@ -500,57 +604,70 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
 
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
-        title: Text(
-          'Edit $_personName',
-          style: TextStyle(color: WindowsAppearance.foreground(Colors.white)),
-        ),
-        content: SizedBox(
-          width: 480,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  inputFormatters: const [UpperCaseTextFormatter()],
-                  decoration: const InputDecoration(labelText: 'Full Name'),
-                ),
-                const SizedBox(height: 10),
-                if (widget.kind == WindowsPersonProfileKind.student) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: classCtrl,
-                          inputFormatters: const [UpperCaseTextFormatter()],
-                          decoration: const InputDecoration(labelText: 'Class'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: rollCtrl,
-                          inputFormatters: const [UpperCaseTextFormatter()],
-                          decoration: const InputDecoration(labelText: 'Roll No'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+          title: Text(
+            'Edit $_personName',
+            style: TextStyle(color: WindowsAppearance.foreground(Colors.white)),
+          ),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   TextField(
-                    controller: fatherCtrl,
+                    controller: nameCtrl,
                     inputFormatters: const [UpperCaseTextFormatter()],
-                    decoration: const InputDecoration(labelText: 'Father / Parent Name'),
+                    decoration: const InputDecoration(labelText: 'Full Name'),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: motherCtrl,
-                    inputFormatters: const [UpperCaseTextFormatter()],
-                    decoration: const InputDecoration(labelText: 'Mother Name'),
-                  ),
-                  const SizedBox(height: 10),
+                  if (widget.kind == WindowsPersonProfileKind.student) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: classCtrl,
+                            inputFormatters: const [UpperCaseTextFormatter()],
+                            decoration: const InputDecoration(labelText: 'Class'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: rollCtrl,
+                            inputFormatters: const [UpperCaseTextFormatter()],
+                            decoration: const InputDecoration(labelText: 'Roll No'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: fatherCtrl,
+                      inputFormatters: const [UpperCaseTextFormatter()],
+                      decoration: const InputDecoration(labelText: 'Father / Parent Name'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: motherCtrl,
+                      inputFormatters: const [UpperCaseTextFormatter()],
+                      decoration: const InputDecoration(labelText: 'Mother Name'),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      value: hostelFacility,
+                      decoration: const InputDecoration(labelText: 'Hostel Facility'),
+                      items: const [
+                        DropdownMenuItem(value: 'No', child: Text('Hostel Facility: No')),
+                        DropdownMenuItem(value: 'Yes', child: Text('Hostel Facility: Yes')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setDlg(() => hostelFacility = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
                 ] else if (widget.kind == WindowsPersonProfileKind.teacher) ...[
                   TextField(
                     controller: designationCtrl,
@@ -633,34 +750,17 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                   decoration: const InputDecoration(labelText: 'Address (1st Letter Capital)'),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: districtCtrl,
-                        inputFormatters: const [UpperCaseTextFormatter()],
-                        decoration: const InputDecoration(labelText: 'District'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: stateCtrl,
-                        inputFormatters: const [UpperCaseTextFormatter()],
-                        decoration: const InputDecoration(labelText: 'State'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      width: 110,
-                      child: TextField(
-                        controller: pinCtrl,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: postalPinInputFormatters,
-                        decoration: const InputDecoration(labelText: 'PIN (6)'),
-                      ),
-                    ),
-                  ],
+                IndiaAddressFields(
+                  country: countryCtrl,
+                  state: stateCtrl,
+                  district: districtCtrl,
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: pinCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: postalPinInputFormatters,
+                  decoration: const InputDecoration(labelText: 'PIN Code (6 digits)'),
                 ),
               ],
             ),
@@ -677,6 +777,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
           ),
         ],
       ),
+    ),
     );
     if (saved != true || !mounted) return;
     final cleanPhone = phoneCtrl.text.trim();
@@ -696,6 +797,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         'fatherName': toUpperPersonField(fatherCtrl.text),
         'parentName': toUpperPersonField(fatherCtrl.text),
         'motherName': toUpperPersonField(motherCtrl.text),
+        'hostelFacility': hostelFacility,
         'phone': cleanPhone,
         'parentContact': cleanPhone,
         'dob': dobCtrl.text.trim(),
@@ -718,6 +820,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       'email': emailCtrl.text.trim().toLowerCase(),
       'address': cleanAddr,
       'streetAddress': cleanAddr,
+      'country': countryCtrl.text.trim(),
       'district': toUpperPersonField(districtCtrl.text),
       'state': toUpperPersonField(stateCtrl.text),
       'pinCode': pinCtrl.text.trim(),
@@ -1006,7 +1109,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         backgroundColor: cardBg,
         elevation: 0,
         title: Text(
-          '$_personName • Profile',
+          'Profile',
           style: TextStyle(
             fontFamily: 'Segoe UI',
             color: WindowsAppearance.foreground(Colors.white),
@@ -1060,7 +1163,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 child: Text(
-                                  widget.kind.name.toUpperCase(),
+                                  _headerBadgeLabel,
                                   style: TextStyle(
                                     color: primary,
                                     fontSize: 10,
@@ -1089,9 +1192,15 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                       runSpacing: 8,
                       children: [
                         OutlinedButton.icon(
-                          onPressed: _openIdCard,
-                          icon: const Icon(Icons.badge_outlined, size: 17),
-                          label: const Text('ID Card'),
+                          onPressed: _openingIdCard ? null : _openIdCard,
+                          icon: _openingIdCard
+                              ? const SizedBox(
+                                  width: 15,
+                                  height: 15,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.badge_outlined, size: 17),
+                          label: Text(_openingIdCard ? 'Opening...' : 'ID Card'),
                         ),
                         FilledButton.icon(
                           onPressed: _openInlineEditDialog,
@@ -1214,19 +1323,18 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final fields = <(String, String)>[
       ('Name', _personName),
       if (widget.kind == WindowsPersonProfileKind.student) ...[
-        ('Class', (_person['class'] ?? '').toString()),
-        ('Roll No', (_person['rollNo'] ?? '').toString()),
         ('Admission No', (_person['admissionNo'] ?? '').toString()),
         ('Father / Parent Name', (_person['fatherName'] ?? _person['parentName'] ?? '').toString()),
         ('Mother Name', (_person['motherName'] ?? '').toString()),
+        ('Hostel Facility', (_person['hostelFacility']?.toString().trim().isNotEmpty == true ? _person['hostelFacility'] : 'No').toString()),
       ] else if (widget.kind == WindowsPersonProfileKind.teacher) ...[
-        ('Teacher ID', (_person['teacherId'] ?? '').toString()),
+        if (_hasActiveUid) ('Teacher ID', (_person['teacherId'] ?? '').toString()),
         ('Designation', (_person['designation'] ?? '').toString()),
         ('Subject', (_person['subject'] ?? '').toString()),
         ('Qualification', (_person['qualification'] ?? '').toString()),
         ('Assigned Classes', (_person['assignedClasses'] ?? '').toString()),
       ] else ...[
-        ('Employee ID', (_person['employeeId'] ?? '').toString()),
+        if (_hasActiveUid) ('Employee ID', (_person['employeeId'] ?? '').toString()),
         ('Role', (_person['role'] ?? '').toString()),
         ('Designation', (_person['designation'] ?? '').toString()),
       ],
