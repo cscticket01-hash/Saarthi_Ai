@@ -249,4 +249,58 @@ void main(){
     expect((await db.collection('_windows_firebase_outbox').get()).docs,isEmpty);
     expect((await db.collection('students_directory').doc('S1').get()).data()?['mobileLinkToken'],before['mobileLinkToken']);
   });
+
+  test('student photo edit strips *Base64 from set/before and replaces stale cached wireData', () async {
+    final ref = db.collection('students_directory').doc('Class 1_Roll_1');
+    await db.applySyncedDocument(ref, {
+      ...person('r1'),
+      'id': 'Class 1_Roll_1',
+      'class': 'Class 1',
+      'rollNo': '1',
+    });
+    await ref.update({
+      'photoBase64': 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      'photoFileId': '',
+      'photoSourceHash': '',
+    });
+    final q = await queued();
+    // Simulate legacy stale wireData containing photoBase64 in before.
+    await q.reference.update({
+      'wireMode': 'fieldPatch1',
+      'wireData': {
+        'schoolId': school,
+        '_syncFieldPatch': {
+          'version': 1,
+          'set': {'photoUrl': 'https://drive.google.com/file/d/old/view'},
+          'remove': [],
+          'before': {
+            'photoBase64': {'exists': false, 'revision': 'absent'},
+          },
+          'identity': {'mobileStableId': person('r1')['mobileStableId']},
+        },
+      },
+    });
+    final staleItem = (await q.reference.get()).data()!;
+    final prepared = await WindowsFirebaseRemote.prepareQueuedRecord(
+      q.reference,
+      staleItem,
+      school,
+      prepareData: (src) async {
+        final copy = Map<String, dynamic>.from(src);
+        copy.remove('photoBase64');
+        copy['photoUrl'] = 'https://drive.google.com/file/d/new123/view';
+        copy['photoFileId'] = 'new123';
+        copy['photoSourceHash'] = 'hash123';
+        return copy;
+      },
+    );
+    expect(prepared, isNotNull);
+    final patch = prepared!['wireData']['_syncFieldPatch'] as Map<String, dynamic>;
+    final setMap = patch['set'] as Map<String, dynamic>;
+    final beforeMap = patch['before'] as Map<String, dynamic>;
+    expect(setMap.containsKey('photoBase64'), isFalse);
+    expect(beforeMap.containsKey('photoBase64'), isFalse);
+    expect(setMap['photoFileId'], 'new123');
+    expect(jsonEncode(prepared['wireData']).toLowerCase().contains('photobase64'), isFalse);
+  });
 }
