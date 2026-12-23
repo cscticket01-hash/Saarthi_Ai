@@ -19713,7 +19713,7 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
         _busy = false;
         _waitingAuth = false;
         _error = e.toString().replaceFirst('Bad state: ', '');
-        _status = 'Setup ruk gaya.';
+        _status = 'Setup paused.';
       });
     } finally {
       _auth?.close();

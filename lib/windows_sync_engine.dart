@@ -2799,10 +2799,14 @@ class WindowsSyncEngine with WidgetsBindingObserver {
             unawaited(activateCurrentConnections(allowPairing: false));
             return;
           }
+          final forceFreshCheck = _failures > 0 ||
+              (_manualSync &&
+                  ((details.value['needsAttention'] as num? ?? 0) > 0 ||
+                      (details.value['pending'] as num? ?? 0) > 0));
           final health = await ManagedSchoolSession.callForSchool(
             _activeSchoolSyncId,
             'managed/storage/check',
-            {},
+            forceFreshCheck ? const {'fresh': true} : const <String, dynamic>{},
           );
           metrics['storageChecks'] = metrics['storageChecks']! + 1;
           if (health['recordSyncVersion'] != 2 ||
@@ -2839,6 +2843,9 @@ class WindowsSyncEngine with WidgetsBindingObserver {
               health['recordFieldPatchVersion'] == 1;
           WindowsFirebaseRemote.recordPointReadSupported =
               health['recordPointReadVersion'] == 1;
+          if (!WindowsFirebaseRemote.recordFieldPatchSupported) {
+            WindowsRuntimeDiagnostics.record('sync.field_patch_unsupported');
+          }
           _recordDeltasSupported =
               health['recordDeltaRecordsVersion'] == 1 &&
               health['brokerRecordDeltaRecordsVersion'] == 1;
