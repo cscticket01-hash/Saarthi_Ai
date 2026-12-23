@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'windows_ui_localization.dart' as ui;
 
 enum WindowsAdminPage {
-  dashboard, students, fees, exams, teachers, salary, support,
+  dashboard, students, fees, storeExtra, exams, teachers, salary, support,
   expenses, attendance, templates,
 }
 
@@ -21,6 +21,7 @@ class WindowsAdminSidebar extends StatelessWidget {
     (WindowsAdminPage.dashboard, 'Dashboard', 'School overview & notices', Icons.dashboard_rounded, Color(0xFF00D9A5)),
     (WindowsAdminPage.students, 'Student Records', 'Students, profiles & ID cards', Icons.people_alt_rounded, Color(0xFF00A884)),
     (WindowsAdminPage.fees, 'Fees Collection', 'Collect fees, receipts & dues', Icons.payments_rounded, Colors.greenAccent),
+    (WindowsAdminPage.storeExtra, 'Store & Extra Fees', 'Books, uniform, bag & event fees', Icons.shopping_bag_rounded, Colors.tealAccent),
     (WindowsAdminPage.exams, 'Exam Center', 'Marks, results & report cards', Icons.fact_check_rounded, Colors.orangeAccent),
     (WindowsAdminPage.teachers, 'Teachers', 'Directory, profiles & schedules', Icons.school_rounded, Colors.purpleAccent),
     (WindowsAdminPage.salary, 'Staff Salary', 'Teachers, staff & workers', Icons.account_balance_wallet_rounded, Colors.purpleAccent),
