@@ -180,6 +180,10 @@ class VidyaSaarthiWindowsApp extends StatelessWidget {
                 const WindowsStartupGate(child: WindowsAdminSecurityGate(child: WindowsStudentImport())),
             '/first-run': (_) => const WindowsFirstRunSecuritySetup(),
             '/admin-setup': (_) => const WindowsAdminSetupScreen(),
+            '/school-login': (_) => WindowsStartupFlow(
+                  initializeConnections: initializeConnections,
+                  offerRestore: false,
+                ),
             '/local-login': (_) =>
                 const WindowsStartupGate(child: WindowsLocalDashboardGate()),
             '/dashboard': (_) => const WindowsLocalDashboardGate(),
@@ -564,7 +568,7 @@ class _WindowsStartupGateState extends State<WindowsStartupGate> {
     if (WindowsLocalSecurity.verifyPassword(password)) {
       setState((){_unlocking=true;_success=true;_error=null;});
       _password.clear();
-      final successAnimation=Future<void>.delayed(const Duration(milliseconds:850));
+      final successAnimation=Future<void>.delayed(const Duration(milliseconds:220));
       final origin = FirebaseFirestore.instance.activeProfileId;
       void own() {
         if (FirebaseFirestore.instance.activeProfileId != origin)
@@ -581,10 +585,8 @@ class _WindowsStartupGateState extends State<WindowsStartupGate> {
           await FirebaseAuth.instance.bootstrapLocalUser();
         }
         own();
-        await Future.wait([
-          ManagedSchoolSession.refreshAppearanceAtUnlock(),
-          successAnimation,
-        ]);
+        unawaited(ManagedSchoolSession.refreshAppearanceAtUnlock());
+        await successAnimation;
         own();
         if (!mounted) return;
         if (mounted)
@@ -667,14 +669,6 @@ class _WindowsStartupGateState extends State<WindowsStartupGate> {
                         color: WindowsAppearance.foreground(Colors.white),
                         fontSize: 21,
                         fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'App Lock • Enter your saved local password.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontFamily: 'Segoe UI', 
-                        color: WindowsAppearance.foreground(Colors.white60),
                       ),
                     ),
                     const SizedBox(height: 20),

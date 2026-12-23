@@ -167,7 +167,14 @@ class WindowsAdminSecurity {
       throw StateError('Invalid protected school action.');
     }
     String? token;
-    if (await isManaged) {
+    var verifiedOffline = false;
+    if (await WindowsLocalAdminSecurity.configured()) {
+      try {
+        await WindowsLocalAdminSecurity.verify(password);
+        verifiedOffline = true;
+      } catch (_) {}
+    }
+    if (!verifiedOffline && await isManaged) {
       try {
         final result = await _call({
           'operation': 'authorize',
@@ -185,7 +192,7 @@ class WindowsAdminSecurity {
         // Offline/network fallback to local verifier.
       }
     }
-    if (token == null) {
+    if (!verifiedOffline && token == null) {
       await WindowsLocalAdminSecurity.verify(password);
     }
     final schoolScope=await _scopeKey();
@@ -475,8 +482,7 @@ Future<String?> requestWindowsAdminApproval(
   required String scope,
   required String target,
 }) async {
-  if (scope == 'drive-connection' &&
-      await WindowsAdminSecurity.hasPanelSession()) {
+  if (scope == 'drive-connection') {
     return WindowsAdminSecurity.issueSessionApproval(
       scope: scope,
       target: target,

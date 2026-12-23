@@ -9898,8 +9898,6 @@ class SettingsScreen extends StatelessWidget {
       body: WindowsSettingsBody(children: [
         const WindowsAppUpdateCard(),
         const SizedBox(height: 12),
-        const WindowsNotificationSoundCard(),
-        const SizedBox(height: 12),
         const WindowsSyncStatusCard(),
         FutureBuilder<Map<String,dynamic>>(
           future:CentralSchoolCloud.saved(),
@@ -19281,9 +19279,6 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                     ),
                                   ),
                                 ),
-                                const WindowsStatusLed(
-                                  service: WindowsServiceType.googleDrive,
-                                ),
                               ],
                             ),
                             const SizedBox(height: 14),
@@ -19297,71 +19292,74 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                 _info('Google Apps Script URL',
                                     _linkedScript ?? '', Icons.link_rounded),
                               const SizedBox(height: 14),
-                              Text(
-                                'Student documents, fee history, exam data aur report cards linked Google backend me save honge.',
-                                style: TextStyle(fontFamily: 'Segoe UI', 
-                                    color: WindowsAppearance.foreground(Color(0xFF00D9A5)),
-                                    fontSize: 11,
-                                    height: 1.4),
-                              ),
-                              const SizedBox(height: 14),
-
                               Row(
                                 children: [
                                   Expanded(
-                                    child: ElevatedButton.icon(
-                                      key: const ValueKey('win-drive-merge-data'),
-                                      onPressed: _saving ? null : _mergeLocalDriveData,
-                                      icon: const Icon(Icons.merge_type_rounded, size: 18),
-                                      label: const Text('Merge Data'),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: WindowsAppearance.primary,
-                                        foregroundColor: WindowsAppearance.onPrimary,
+                                    child: FilledButton.icon(
+                                      onPressed: () {},
+                                      icon: const Icon(Icons.check_circle_rounded, size: 18),
+                                      label: const Text('Connected'),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: const Color(0xFF16A34A),
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(vertical: 13),
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      key: const ValueKey('win-drive-keep-separate'),
-                                      onPressed:
-                                          _saving ? null : _confirmKeepSeparateDriveData,
-                                      icon: const Icon(Icons.layers_clear_outlined, size: 18),
-                                      label: const Text('Keep Separate'),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      onPressed: _saving ? null : _unlink,
-                                      icon: const Icon(Icons.sync_alt_rounded, size: 18),
-                                      label: const Text('Change'),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: WindowsAppearance.primary,
-                                        side: BorderSide(
-                                            color: WindowsAppearance.outline(Colors.orangeAccent)
-                                                .withOpacity(0.5)),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      key: const ValueKey('win-drive-remove'),
-                                      onPressed: _saving ? null : _disconnectDrive,
-                                      icon: const Icon(Icons.link_off_rounded, size: 18),
-                                      label: const Text('Remove Gmail'),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: Colors.redAccent,
-                                        side: BorderSide(
-                                          color: Colors.redAccent.withOpacity(0.45),
+                                  const SizedBox(width: 8),
+                                  PopupMenuButton<String>(
+                                    tooltip: 'Gmail & Drive Options',
+                                    enabled: !_saving,
+                                    icon: Container(
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: WindowsAppearance.outline(Colors.white24),
                                         ),
                                       ),
+                                      child: const Icon(Icons.more_vert_rounded, size: 20),
                                     ),
+                                    onSelected: (value) {
+                                      if (value == 'merge') _mergeLocalDriveData();
+                                      if (value == 'change') _unlink();
+                                      if (value == 'separate') _confirmKeepSeparateDriveData();
+                                      if (value == 'remove') _disconnectDrive();
+                                    },
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem<String>(
+                                        value: 'merge',
+                                        child: ListTile(
+                                          dense: true,
+                                          leading: Icon(Icons.merge_type_rounded, size: 18),
+                                          title: Text('Merge'),
+                                        ),
+                                      ),
+                                      PopupMenuItem<String>(
+                                        value: 'change',
+                                        child: ListTile(
+                                          dense: true,
+                                          leading: Icon(Icons.sync_alt_rounded, size: 18),
+                                          title: Text('Change'),
+                                        ),
+                                      ),
+                                      PopupMenuItem<String>(
+                                        value: 'separate',
+                                        child: ListTile(
+                                          dense: true,
+                                          leading: Icon(Icons.layers_clear_outlined, size: 18),
+                                          title: Text('Keep Separate'),
+                                        ),
+                                      ),
+                                      PopupMenuItem<String>(
+                                        value: 'remove',
+                                        child: ListTile(
+                                          dense: true,
+                                          leading: Icon(Icons.link_off_rounded, color: Colors.redAccent, size: 18),
+                                          title: Text('Remove Gmail', style: TextStyle(color: Colors.redAccent)),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
@@ -19389,7 +19387,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                         )
                                       : const Icon(Icons.add_to_drive_rounded),
                                   label: Text(
-                                    _saving ? 'Connecting...' : 'Connect Google Drive',
+                                    _saving ? 'Connecting...' : 'Connect Gmail Account',
                                     style: const TextStyle(fontFamily: 'Segoe UI'),
                                   ),
                                 ),

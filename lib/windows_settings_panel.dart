@@ -868,7 +868,9 @@ class WindowsAppUpdateCard extends StatelessWidget {
           sync: false,
           success: state.phase == WindowsUpdatePhase.upToDate,
           title: 'App Update',
-          subtitle: 'Windows master app update • Current v$windowsAppVersion',
+          subtitle: update?.updateAvailable == true
+              ? 'Current v$windowsAppVersion • New update v${update!.latestVersion}'
+              : 'Current v$windowsAppVersion',
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

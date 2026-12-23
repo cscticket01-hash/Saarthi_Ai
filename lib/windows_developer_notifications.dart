@@ -611,6 +611,42 @@ class _DeveloperInboxScreenState extends State<DeveloperInboxScreen> {
             onPressed: inbox.busy ? null : () => inbox.refresh(),
             icon: const Icon(Icons.refresh),
           ),
+          PopupMenuButton<String>(
+            tooltip: 'Notification settings',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (value) {
+              if (value == 'sound') {
+                showDialog<void>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Notification Sound'),
+                    content: const SizedBox(
+                      width: 420,
+                      child: WindowsNotificationSoundCard(),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                );
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem<String>(
+                value: 'sound',
+                child: Row(
+                  children: [
+                    Icon(Icons.volume_up_outlined, size: 18),
+                    SizedBox(width: 10),
+                    Text('Notification Sound'),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ],
       ),
       body: !inbox.current

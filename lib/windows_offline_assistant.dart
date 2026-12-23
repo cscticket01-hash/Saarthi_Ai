@@ -57,17 +57,14 @@ class _WindowsOfflineAssistantOverlayState
     _pos.value = (right: nextRight, bottom: cur.bottom);
   }
 
-  void _dodgeIfNearPoint(Offset globalPos) {
-    if (!mounted || _dragging) return;
-    final size = MediaQuery.sizeOf(context);
-    _dodgeRect(Rect.fromCenter(center: globalPos, width: 64, height: 48), size.width, size.height);
-  }
-
   void _handleFocusChange() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _dragging) return;
       final focusCtx = FocusManager.instance.primaryFocus?.context;
       if (focusCtx == null) return;
+      final isTextInput = focusCtx.widget is EditableText ||
+          focusCtx.findAncestorWidgetOfExactType<EditableText>() != null;
+      if (!isTextInput) return;
       final focusRo = focusCtx.findRenderObject();
       if (focusRo is! RenderBox || !focusRo.hasSize) return;
       final focusOrigin = focusRo.localToGlobal(Offset.zero);
@@ -97,11 +94,7 @@ class _WindowsOfflineAssistantOverlayState
         final maxRight = (maxW - 155.0).clamp(12.0, maxW);
         return Stack(
           children: [
-            Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: (event) => _dodgeIfNearPoint(event.position),
-              child: widget.child,
-            ),
+            widget.child,
             ValueListenableBuilder<({double right, double bottom})>(
               valueListenable: _pos,
               builder: (context, p, child) {

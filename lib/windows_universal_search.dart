@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 
@@ -44,21 +45,52 @@ class _WindowsUniversalSearchPanelState
   List<_UniversalHit> _hits = const [];
   String _query = '';
   Timer? _hintTimer;
+  final Random _hintRng = Random();
   int _hintIndex = 0;
+  int _charCount = 0;
+  bool _erasing = false;
+  int _pauseTicks = 0;
 
-  static const _animatedHints = <String>[
-    'Search Students (Name, Roll, Class)...',
-    'Search Teachers (Name, Subject, ID)...',
-    'Search Staff & Other Staff...',
-    'Search Receipts (Receipt No, Student)...',
+  static const _animatedWords = <String>[
+    'Student',
+    'Teacher',
+    'Staff',
+    'Receipt',
   ];
 
   @override
   void initState() {
     super.initState();
-    _hintTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+    _hintIndex = _hintRng.nextInt(_animatedWords.length);
+    _hintTimer = Timer.periodic(const Duration(milliseconds: 65), (_) {
       if (!mounted || _query.isNotEmpty) return;
-      setState(() => _hintIndex = (_hintIndex + 1) % _animatedHints.length);
+      final word = _animatedWords[_hintIndex];
+      setState(() {
+        if (_pauseTicks > 0) {
+          _pauseTicks--;
+          return;
+        }
+        if (!_erasing) {
+          if (_charCount < word.length) {
+            _charCount++;
+            if (_charCount == word.length) _pauseTicks = 24;
+          } else {
+            _erasing = true;
+          }
+        } else {
+          if (_charCount > 0) {
+            _charCount--;
+          } else {
+            _erasing = false;
+            var next = _hintRng.nextInt(_animatedWords.length);
+            if (next == _hintIndex && _animatedWords.length > 1) {
+              next = (_hintIndex + 1 + _hintRng.nextInt(_animatedWords.length - 1)) %
+                  _animatedWords.length;
+            }
+            _hintIndex = next;
+          }
+        }
+      });
     });
   }
 
@@ -314,34 +346,38 @@ class _WindowsUniversalSearchPanelState
                       if (_query.isEmpty)
                         Positioned.fill(
                           child: IgnorePointer(
-                            child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 350),
-                              transitionBuilder: (child, anim) => FadeTransition(
-                                opacity: anim,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0, 0.35),
-                                    end: Offset.zero,
-                                  ).animate(anim),
-                                  child: child,
-                                ),
-                              ),
-                              child: Align(
-                                key: ValueKey(_hintIndex),
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  _animatedHints[_hintIndex],
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontFamily: 'Segoe UI',
-                                    color: WindowsAppearance.foreground(
-                                      const Color(0xFFB7C2D0),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: 'Search ',
+                                      style: TextStyle(
+                                        fontFamily: 'Segoe UI',
+                                        color: WindowsAppearance.foreground(
+                                          const Color(0xFFB7C2D0),
+                                        ),
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                                    TextSpan(
+                                      text: _animatedWords[_hintIndex].substring(
+                                        0,
+                                        _charCount.clamp(0, _animatedWords[_hintIndex].length),
+                                      ),
+                                      style: TextStyle(
+                                        fontFamily: 'Segoe UI',
+                                        color: WindowsAppearance.primary,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
                                 ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),
