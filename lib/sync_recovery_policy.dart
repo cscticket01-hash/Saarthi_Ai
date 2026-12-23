@@ -72,27 +72,27 @@ class SyncRecoveryDecision {
   final SyncTimeoutStage timeoutStage;
   String get message => switch (kind) {
     SyncFailureKind.networkPath =>
-      'School server se connection nahi ho paa raha. Kaise theek hoga: Internet / Wi-Fi check karein; network aate hi Self-Repair apne aap sync karega.',
+      'Unable to connect to the school server. Check your internet / Wi-Fi connection; Self-Repair will sync automatically once online.',
     SyncFailureKind.timeout =>
-      'School server response timed out. Kaise theek hoga: Server busy hai — thodi der wait karein, Self-Repair apne aap retry karega.',
+      'School server response timed out. The server is busy — Self-Repair will retry automatically.',
     SyncFailureKind.server =>
-      'School server temporarily unavailable. Kaise theek hoga: Kuch second wait karein, Self-Repair apne aap protocol refresh karke retry karega.',
+      'School server is temporarily unavailable. Self-Repair will refresh and retry automatically.',
     SyncFailureKind.quota =>
-      'Cloud / Google Drive request limit reached. Kaise theek hoga: Cooldown khatam hote hi Self-Repair apne aap resume karega.',
+      'Cloud / Google Drive request limit reached. Self-Repair will resume automatically after cooldown.',
     SyncFailureKind.authorization =>
-      'School / Google Drive authorization expire ho gayi hai. Kaise theek hoga: Settings -> Advanced Settings mein Google Drive dubara connect karein.',
+      'School / Google Drive authorization expired. Reconnect Google Drive in Settings -> Advanced Settings.',
     SyncFailureKind.configuration =>
-      'Google Drive / School Script setup mismatch. Kaise theek hoga: Settings -> Advanced Settings mein Connect Google Drive check karein; Self-Repair agle cycle mein re-verify karega.',
+      'Google Drive / School Script setup needs an update. Open Settings -> Advanced Settings to reconnect Google Drive.',
     SyncFailureKind.conflict =>
-      'Local aur Cloud record version mein conflict hai. Kaise theek hoga: Sync & Backup Control Center -> View full queue mein conflict review karein (dono copies safe hain).',
+      'Local and Cloud versions of this record differ. Review both versions in Sync & Backup Control Center -> View full queue (both copies are safe).',
     SyncFailureKind.validation =>
-      'Record data validation fail hua. Kaise theek hoga: Student/Teacher record khol kar required fields (Name/Class/Roll/DOB) check karke Save karein.',
+      'Record data validation failed. Open the student or staff record, verify required fields (Name/Class/Roll/DOB), and save again.',
     SyncFailureKind.localStorage =>
-      'Local storage ya folder access fail hua. Kaise theek hoga: Settings -> Advanced Settings -> Local Data folder permission aur disk space check karein.',
+      'Local storage or folder access failed. Check folder permissions and free disk space in Settings -> Advanced Settings.',
     SyncFailureKind.fileMissing =>
-      'Attached photo/document file nahi mili. Kaise theek hoga: Student/Document khol kar file dubara attach karein.',
+      'Attached photo or document file was not found. Open the record and re-attach the file.',
     SyncFailureKind.unknown =>
-      'Sync diagnosis zaroori hai. Kaise theek hoga: Sync & Backup Control Center -> Sync Now ya Queue -> Retry chalayein; pending data safe hai.',
+      'Sync check required. Run Sync Now or Retry from Sync & Backup Control Center; all pending data is safe.',
   };
   Duration delay(int attempts, {double? jitter}) {
     final local = schoolRetryDelay(

@@ -6881,8 +6881,8 @@ Widget _buildOverviewCards() {
                 if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
                   return _adminEmptyState(
                     icon: Icons.notifications_none_rounded,
-                    title: 'Abhi koi notice published nahi hai',
-                    subtitle: 'Left panel se pehla notice publish karein.',
+                    title: 'No notices published yet',
+                    subtitle: 'Publish your first notice from the left panel.',
                   );
                 }
 

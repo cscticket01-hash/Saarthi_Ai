@@ -1602,12 +1602,12 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
     data: Theme.of(context).copyWith(
       colorScheme: _darkDashboard(context)
           ? Theme.of(context).colorScheme.copyWith(
-              primary: const Color(0xFFC7ABEC),
-              onPrimary: const Color(0xFF251B30),
-              tertiary: const Color(0xFFAF93CE),
-              surface: const Color(0xFF15151A),
-              onSurface: const Color(0xFFF0ECF4),
-              outlineVariant: const Color(0xFF57545F),
+              primary: WindowsAppearance.primary,
+              onPrimary: const Color(0xFF101820),
+              tertiary: WindowsAppearance.primary.withValues(alpha: 0.85),
+              surface: WindowsAppearance.background(const Color(0xFF151C28)),
+              onSurface: WindowsAppearance.foreground(const Color(0xFFF0F4F8)),
+              outlineVariant: WindowsAppearance.outline(const Color(0xFF334155)),
             )
           : Theme.of(context).colorScheme,
       outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
@@ -1618,12 +1618,12 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
     child: Scaffold(
       key: _scaffoldKey,
       backgroundColor: _darkDashboard(context)
-          ? const Color(0xFF0C0D10)
+          ? WindowsAppearance.background(const Color(0xFF0E131B))
           : WindowsAppearance.background(const Color(0xFF071626)),
 
       appBar: AppBar(
         backgroundColor: _darkDashboard(context)
-            ? const Color(0xFF141518)
+            ? WindowsAppearance.background(const Color(0xFF121722))
             : WindowsAppearance.background(const Color(0xFF0A1D30)),
         automaticallyImplyLeading: false,
         leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),

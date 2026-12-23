@@ -223,10 +223,24 @@ class WindowsFeeSettingsLayout extends StatelessWidget {
         if (v != null) row.onFrequency?.call(v);
       },
     ));
-    final action = SizedBox(width: 48, child: editing ? IconButton.outlined(key: ValueKey('delete-fee-${row.id}'),
+    final action = SizedBox(width: 48, child: editing ? IconButton(key: ValueKey('delete-fee-${row.id}'),
       tooltip: 'Delete fee row ${index + 1}', onPressed: saving ? null : row.onDelete,
-      style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)), foregroundColor: WindowsAppearance.foreground(const Color(0xFFAF4054)), side: BorderSide(color: WindowsAppearance.outline(const Color(0xFFAF4054)))),
-      icon: const Icon(Icons.delete_outline)) : const SizedBox());
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+        foregroundColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.hovered) || states.contains(WidgetState.focused)
+              ? const Color(0xFFFF6B7A)
+              : _muted),
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.hovered)
+              ? const Color(0xFFFF6B7A).withValues(alpha: 0.14)
+              : Colors.transparent),
+        side: WidgetStateProperty.resolveWith((states) =>
+          BorderSide(color: states.contains(WidgetState.hovered)
+              ? const Color(0xFFFF6B7A).withValues(alpha: 0.45)
+              : _border.withValues(alpha: 0.5))),
+      ),
+      icon: const Icon(Icons.delete_outline, size: 19)) : const SizedBox());
     if (!wide) return Container(padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(border: Border.all(color: _border), borderRadius: BorderRadius.circular(10)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [name, const SizedBox(height: 10),

@@ -251,7 +251,7 @@ class _WindowsUniversalSearchPanelState
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: WindowsAppearance.outline(Colors.white).withValues(
-            alpha: WindowsAppearance.mode.value == ThemeMode.light ? 0.55 : 0.12,
+            alpha: WindowsAppearance.mode.value == ThemeMode.light ? 0.55 : 0.24,
           ),
           width: 1.2,
         ),
@@ -335,7 +335,9 @@ class _WindowsUniversalSearchPanelState
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontFamily: 'Segoe UI',
-                                    color: WindowsAppearance.foreground(Colors.white54),
+                                    color: WindowsAppearance.foreground(
+                                      const Color(0xFFB7C2D0),
+                                    ),
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w500,
                                   ),
