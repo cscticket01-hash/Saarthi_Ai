@@ -76,5 +76,79 @@ void main() {
       expect(att.halfDay, 1);
       expect(att.percentage, 62.5);
     });
+
+    test('computes store profit, remaining stock, and net school balance', () {
+      final store = WindowsCalculationEngine.calculateStoreSummary(
+        catalog: const [
+          {'id': 'bag', 'name': 'SCHOOL BAG', 'category': 'Store Item', 'costPrice': 300, 'price': 450, 'stockQty': 10},
+          {'id': 'pen', 'name': 'PEN', 'category': 'Store Item', 'costPrice': 6, 'price': 10, 'stockQty': 3},
+          {'id': 'fn', 'name': 'ANNUAL FUNCTION', 'category': 'Event Fee', 'price': 200},
+        ],
+        sales: const [
+          {
+            'amount': 1100,
+            'items': [
+              {'id': 'bag', 'name': 'SCHOOL BAG', 'category': 'Store Item', 'qty': 2, 'unitCost': 300, 'lineTotal': 900},
+              {'id': 'fn', 'name': 'ANNUAL FUNCTION', 'category': 'Event Fee', 'qty': 1, 'lineTotal': 200},
+            ],
+          },
+        ],
+      );
+      expect(store.totalRevenuePaise, 110000);
+      expect(store.storeRevenuePaise, 90000);
+      expect(store.eventRevenuePaise, 20000);
+      expect(store.totalCostPaise, 60000);
+      expect(store.storeProfitPaise, 30000); // ₹300 profit
+      expect(store.remainingStockUnits, 13);
+      expect(store.lowStockItemCount, 1); // pen has 3 <= 5
+
+      expect(
+        WindowsCalculationEngine.calculateNetSchoolBalancePaise(
+          tuitionFeesPaise: 500000,
+          storeAndExtraPaise: 110000,
+          expensesPaise: 250000,
+        ),
+        360000,
+      );
+
+      final audit = WindowsCalculationEngine.calculateAuditSummary(
+        payments: const [
+          {'amount': 2000, 'paymentMode': 'Cash'},
+          {
+            'amount': 450,
+            'paymentMode': 'UPI',
+            'paymentCategory': 'store_extra',
+            'items': [
+              {'id': 'bag', 'name': 'SCHOOL BAG', 'category': 'Store Item', 'qty': 1, 'unitCost': 300, 'lineTotal': 450},
+            ],
+          },
+          {'amount': 999, 'deleted': true},
+        ],
+        ledgers: const [
+          {'balance': 1500},
+        ],
+        expenses: const [
+          {'amount': 500},
+        ],
+        salaries: const [
+          {'amountPaise': 100000}, // ₹1000
+        ],
+        catalog: const [
+          {'id': 'bag', 'name': 'SCHOOL BAG', 'category': 'Store Item', 'costPrice': 300, 'price': 450, 'stockQty': 9},
+        ],
+      );
+      expect(audit.tuitionIncomePaise, 200000);
+      expect(audit.storeExtraIncomePaise, 45000);
+      expect(audit.totalIncomePaise, 245000);
+      expect(audit.cashIncomePaise, 200000);
+      expect(audit.bankUpiIncomePaise, 45000);
+      expect(audit.expensesPaise, 50000);
+      expect(audit.salaryPaidPaise, 100000);
+      expect(audit.storeCostPaise, 30000);
+      expect(audit.totalOutflowPaise, 180000);
+      expect(audit.netSurplusPaise, 65000);
+      expect(audit.pendingDuesPaise, 150000);
+      expect(audit.closingStockUnits, 9);
+    });
   });
 }

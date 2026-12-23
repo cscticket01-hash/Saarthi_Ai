@@ -1,4 +1,7 @@
 import 'windows_person_fields.dart';
+import 'windows_calculation_engine.dart';
+import 'windows_school_audit.dart';
+import 'windows_store_extra_fees.dart';
 import 'windows_offline_assistant.dart';
 import 'windows_person_profile_screen.dart';
 import 'windows_universal_search.dart';
@@ -6492,6 +6495,19 @@ Widget _buildOverviewCards() {
 
           _overviewCard(
             width: itemWidth,
+            icon: Icons.shopping_bag_rounded,
+            title: 'Store & Extra Fees',
+            subtitle: 'Books, uniform, bag & event fees',
+            accent: Colors.tealAccent,
+            onTap: () => _openAdminModule(
+              const WindowsStoreExtraFeesScreen(),
+              sectionKey: _windowsFeesCollectionLock,
+              sectionTitle: 'Store & Extra Fees',
+            ),
+          ),
+
+          _overviewCard(
+            width: itemWidth,
             icon: Icons.fact_check_rounded,
             title: windowsTr('exam'),
             subtitle: 'Marks, results & report cards',
@@ -7406,6 +7422,11 @@ class _AdminAnalyticsData {
     required this.totalTeachers,
     required this.totalFees,
     required this.totalExpenses,
+    required this.storeRevenue,
+    required this.storeProfit,
+    required this.remainingStockUnits,
+    required this.lowStockCount,
+    required this.netSchoolBalance,
     required this.passStudents,
     required this.failStudents,
     required this.studentAttendance,
@@ -7421,6 +7442,11 @@ class _AdminAnalyticsData {
   final int totalTeachers;
   final double totalFees;
   final double totalExpenses;
+  final double storeRevenue;
+  final double storeProfit;
+  final int remainingStockUnits;
+  final int lowStockCount;
+  final double netSchoolBalance;
   final int passStudents;
   final int failStudents;
   final double studentAttendance;
@@ -7800,16 +7826,37 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
               .map((doc) => doc.data())
               .toList() ??
           <Map<String, dynamic>>[];
-      var feeRecords = snapshots[2]?.docs
+      final allFeeDocs = snapshots[2]?.docs
               .map((doc) => doc.data())
+              .where((r) => r['deleted'] != true && r['_syncDeleted'] != true)
               .toList() ??
           <Map<String, dynamic>>[];
+      var feeRecords = allFeeDocs
+          .where((r) => r['paymentCategory'] != 'store_extra')
+          .toList();
       if (feeRecords.isEmpty) {
         feeRecords = snapshots[3]?.docs
                 .map((doc) => doc.data())
                 .toList() ??
             <Map<String, dynamic>>[];
       }
+      final extraSales = allFeeDocs
+          .where((r) => r['paymentCategory'] == 'store_extra')
+          .toList();
+      final catalogDocs = snapshots[6]?.docs
+              .where((d) => d.id == 'store_extra_fees_catalog')
+              .toList() ??
+          const [];
+      final catalogItems = catalogDocs.isEmpty
+          ? const <Map<String, dynamic>>[]
+          : (catalogDocs.first.data()['items'] as List? ?? const [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+      final storeSummary = WindowsCalculationEngine.calculateStoreSummary(
+        catalog: catalogItems,
+        sales: extraSales,
+      );
 
       final expenses = await _analyticsLoadExpenses();
 
@@ -7945,11 +7992,29 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
               rolloverMonth: _academicYearRolloverMonth, today: _now(), closedWeekdays: weeklyClosed)
           : _analyticsAttendanceTrend(teachers, teacherAttendance,
               const ['attendanceHistory', 'monthlyAttendance', 'attendanceByMonth']);
+      final monthStoreSales = extraSales.where((s) => _analyticsMonth(s) == _selectedMonth).toList();
+      final monthStoreSummary = WindowsCalculationEngine.calculateStoreSummary(
+        catalog: catalogItems,
+        sales: monthStoreSales,
+      );
+      final netSchoolBalancePaise =
+          WindowsCalculationEngine.calculateNetSchoolBalancePaise(
+        tuitionFeesPaise:
+            WindowsCalculationEngine.parseRupeesToPaise(feesByMonth[_selectedMonth]),
+        storeAndExtraPaise: monthStoreSummary.totalRevenuePaise,
+        expensesPaise:
+            WindowsCalculationEngine.parseRupeesToPaise(expensesByMonth[_selectedMonth]),
+      );
       final result = _AdminAnalyticsData(
         totalStudents: students.length,
         totalTeachers: teachers.length,
         totalFees: feesByMonth[_selectedMonth],
         totalExpenses: expensesByMonth[_selectedMonth],
+        storeRevenue: monthStoreSummary.totalRevenuePaise / 100.0,
+        storeProfit: monthStoreSummary.storeProfitPaise / 100.0,
+        remainingStockUnits: storeSummary.remainingStockUnits,
+        lowStockCount: storeSummary.lowStockItemCount,
+        netSchoolBalance: netSchoolBalancePaise / 100.0,
         passStudents: passFailByMonth[_selectedMonth].pass.toInt(),
         failStudents: passFailByMonth[_selectedMonth].fail.toInt(),
         studentAttendance: studentMonths[_selectedMonth],
@@ -8369,6 +8434,18 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
               'Admin Panel',
               style: TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.w800),
             )),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (appearanceContext) {
+                    WindowsAppearance.watch(appearanceContext);
+                    return const WindowsSchoolAuditScreen();
+                  },
+                ),
+              ),
+              icon: const Icon(Icons.fact_check_outlined, size: 17),
+              label: const Text('School Audit'),
+            ),
           ],
         ),
       ),
@@ -8592,7 +8669,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
               title: 'Total Students',
               value: '${data.totalStudents}',
               subtitle: 'Live student records',
-              trend: '—',
+              trend: '',
               icon: Icons.groups_rounded,
               color: WindowsAppearance.foreground(const Color(0xFF00D9D0)),
             ),
@@ -8601,7 +8678,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
               title: 'Total Teachers',
               value: '${data.totalTeachers}',
               subtitle: 'Teacher directory',
-              trend: '—',
+              trend: '',
               icon: Icons.person_rounded,
               color: WindowsAppearance.foreground(Colors.purpleAccent),
             ),
@@ -8616,12 +8693,45 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
             ),
             _metricCard(
               width: width,
+              title: 'Store & Extra Earning',
+              value: _money(data.storeRevenue),
+              subtitle: 'Store Profit: ${_money(data.storeProfit)}',
+              trend: '',
+              icon: Icons.shopping_bag_rounded,
+              color: WindowsAppearance.foreground(Colors.tealAccent),
+            ),
+            _metricCard(
+              width: width,
+              title: 'Store Remaining Stock',
+              value: '${data.remainingStockUnits} pcs',
+              subtitle: data.lowStockCount > 0
+                  ? '${data.lowStockCount} item(s) low stock'
+                  : 'Stock healthy',
+              trend: '',
+              icon: Icons.inventory_2_outlined,
+              color: WindowsAppearance.foreground(
+                data.lowStockCount > 0 ? Colors.orangeAccent : Colors.lightBlueAccent,
+              ),
+            ),
+            _metricCard(
+              width: width,
               title: 'Total School Expenses',
               value: _money(data.totalExpenses),
               subtitle: _periodLabel(_selectedMonth),
               trend: _trend(data.expensesByMonth),
               icon: Icons.monetization_on_rounded,
               color: WindowsAppearance.foreground(Colors.amberAccent),
+            ),
+            _metricCard(
+              width: width,
+              title: 'Net School Balance',
+              value: _money(data.netSchoolBalance),
+              subtitle: 'Earning - Expenses (${_periodLabel(_selectedMonth)})',
+              trend: '',
+              icon: Icons.account_balance_rounded,
+              color: WindowsAppearance.foreground(
+                data.netSchoolBalance >= 0 ? Colors.greenAccent : Colors.redAccent,
+              ),
             ),
             _metricCard(
               width: width,
@@ -11632,70 +11742,10 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     }
   }
 
-  String _whatsappNumber(String raw) {
-    var digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.startsWith('0') && digits.length > 10) {
-      digits = digits.substring(1);
-    }
-    if (digits.length == 10) digits = '91$digits';
-    return digits;
-  }
-
-  String _receiptText(Map<String, dynamic> data) {
-    final items = Map<String, dynamic>.from(data['feeItems'] ?? {});
-    final itemLines = items.entries
-        .where((e) => _toDouble(e.value) > 0)
-        .map((e) => '${e.key}: ${_money(_toDouble(e.value))}')
-        .join('\n');
-
-    final driveUrl = data['driveUrl']?.toString() ?? '';
-
-    final schoolName = data['schoolName']?.toString().trim().isNotEmpty == true
-        ? data['schoolName'].toString().trim()
-        : '';
-
-    return '$schoolName\n\n'
-        'FEES RECEIPT\n'
-        'Receipt No: ${data['receiptNo'] ?? ''}\n'
-        'Date: ${data['dateText'] ?? ''} ${data['timeText'] ?? ''}\n'
-        'Student: ${data['studentName'] ?? ''}\n'
-        '${(data['studentUid']?.toString().trim().isNotEmpty ?? false) ? 'Student UID: ${data['studentUid']}\n' : ''}'
-        'Class: ${data['class'] ?? ''} | Roll: ${data['rollNo'] ?? ''}\n'
-        'Month: ${_monthName(data['month']?.toString() ?? _selectedMonth)}\n\n'
-        '$itemLines\n\n'
-        'Received: ${_money(_toDouble(data['installmentAmount']))}\n'
-        'Total Paid: ${_money(_toDouble(data['totalPaid']))}\n'
-        'Balance: ${_money(_toDouble(data['balance']))}\n'
-        'Mode: ${data['paymentMode'] ?? ''}\n'
-        '${driveUrl.isNotEmpty ? '\nPDF Receipt: $driveUrl\n' : ''}'
-        '\nThank you.';
-  }
-
-  void _openWhatsAppFromPayment(Map<String, dynamic> data) {
-    final contact = data['parentContact']?.toString() ?? '';
-    final number = _whatsappNumber(contact);
-    if (number.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Parent WhatsApp number missing hai.')),
-      );
-      return;
-    }
-
-    final message = Uri.encodeComponent(_receiptText(data));
-    html.window.open('https://wa.me/$number?text=$message', '_blank');
-  }
-
   Future<Uint8List> _buildReceiptPdf(Map<String, dynamic> data) async {
     final bytes = await WindowsDocumentTemplates.selected('receipt', data);
     if (bytes == null) throw StateError('School receipt could not be generated.');
     return bytes;
-  }
-
-  Future<Map<String, dynamic>?> _loadLastPayment(Map<String, dynamic>? ledger) async {
-    final paymentId = ledger?['lastPaymentId']?.toString() ?? '';
-    if (paymentId.isEmpty) return null;
-    final doc = await FirebaseFirestore.instance.collection('fee_payments').doc(paymentId).get();
-    return doc.data();
   }
 
   Future<void> _previewLastReceipt(Map<String, dynamic>? ledger) async {
@@ -11708,19 +11758,6 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
       await WindowsFeeReceiptPreview.open(context, data);
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Receipt error: $e')));
-    }
-  }
-
-  Future<void> _whatsappLastReceipt(Map<String, dynamic>? ledger) async {
-    try {
-      final data = await _loadLastPayment(ledger);
-      if (data == null) throw Exception('Receipt record nahi mila.');
-      _openWhatsAppFromPayment(data);
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('WhatsApp receipt error: $e')),
-      );
     }
   }
 
@@ -21910,6 +21947,7 @@ class _FeeTransactionHistoryScreenState
         if (!mounted || _originProfile != FirebaseFirestore.instance.activeProfileId) return;
         setState(() {
           _payments = snapshot.docs.where((d) => d.data()['_syncDeleted'] != true &&
+            d.data()['paymentCategory'] != 'store_extra' &&
             (d.data()['schoolId'] == null || d.data()['schoolId'] == FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'])).map((d) => {
             ...d.data(), 'paymentId': d.id, 'studentClass': d.data()['class'] ?? d.data()['studentClass'] ?? '',
           }).toList()..sort((a, b) => (b['receiptNo']?.toString() ?? '').compareTo(a['receiptNo']?.toString() ?? ''));

@@ -56,6 +56,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
   bool _openingIdCard = false;
   List<Map<String, dynamic>> _feeLedgers = const [];
   List<Map<String, dynamic>> _feePayments = const [];
+  List<Map<String, dynamic>> _storeSales = const [];
   List<Map<String, dynamic>> _examResults = const [];
   List<Map<String, dynamic>> _salaryEntries = const [];
   List<Map<String, dynamic>> _attendanceRows = const [];
@@ -66,7 +67,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
   void initState() {
     super.initState();
     _person = Map<String, dynamic>.from(widget.personData);
-    final tabCount = widget.kind == WindowsPersonProfileKind.student ? 4 : 3;
+    final tabCount = widget.kind == WindowsPersonProfileKind.student ? 5 : 3;
     _tabController = TabController(length: tabCount, vsync: this);
     _loadProfileData();
   }
@@ -223,6 +224,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
 
       List<Map<String, dynamic>> ledgers = const [];
       List<Map<String, dynamic>> payments = const [];
+      List<Map<String, dynamic>> storeSales = const [];
       List<Map<String, dynamic>> results = const [];
       List<Map<String, dynamic>> salaries = const [];
       List<Map<String, dynamic>> schedules = const [];
@@ -243,18 +245,32 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                   a['monthKey']?.toString() ?? a['month']?.toString() ?? ''));
 
         final paySnap = await db.collection('fee_payments').get();
-        payments = paySnap.docs
+        final allStudentPayments = paySnap.docs
             .map((d) => {'id': d.id, ...d.data()})
             .where((r) =>
                 r['deleted'] != true &&
                 r['_syncDeleted'] != true &&
                 candidateIds.contains(r['studentId']?.toString() ?? ''))
+            .toList();
+
+        payments = allStudentPayments
+            .where((r) => r['paymentCategory'] != 'store_extra')
             .toList()
           ..sort((a, b) => (b['paymentDate']?.toString() ??
                   b['timestamp']?.toString() ??
                   '')
               .compareTo(a['paymentDate']?.toString() ??
                   a['timestamp']?.toString() ??
+                  ''));
+
+        storeSales = allStudentPayments
+            .where((r) => r['paymentCategory'] == 'store_extra')
+            .toList()
+          ..sort((a, b) => (b['createdAtIso']?.toString() ??
+                  b['paymentDate']?.toString() ??
+                  '')
+              .compareTo(a['createdAtIso']?.toString() ??
+                  a['paymentDate']?.toString() ??
                   ''));
 
         final examsSnap = await db.collection('exams').get();
@@ -318,6 +334,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         _documents = docMap.values.toList();
         _feeLedgers = ledgers;
         _feePayments = payments;
+        _storeSales = storeSales;
         _examResults = results;
         _salaryEntries = salaries;
         _teacherSchedules = schedules;
@@ -1095,6 +1112,10 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       payments: _feePayments,
     );
     final totalFeePaid = feeSummary.paidPaise / 100.0;
+    final storeSummary = WindowsCalculationEngine.summarizeFeeRecords(
+      payments: _storeSales,
+    );
+    final totalStorePaid = storeSummary.paidPaise / 100.0;
     final salarySummary = WindowsCalculationEngine.summarizeSalaryEntries(_salaryEntries);
     final totalSalaryPaid = salarySummary.totalPaidPaise / 100.0;
 
@@ -1219,6 +1240,8 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                     if (widget.kind == WindowsPersonProfileKind.student) ...[
                       _statPill('Fees Paid', '₹${totalFeePaid.toStringAsFixed(0)} (${_feePayments.length} receipts)'),
                       const SizedBox(width: 10),
+                      _statPill('Store & Events', '₹${totalStorePaid.toStringAsFixed(0)} (${_storeSales.length} bills)'),
+                      const SizedBox(width: 10),
                       _statPill('Exam Results', '${_examResults.length} records'),
                     ] else ...[
                       _statPill('Salary Paid', '₹${totalSalaryPaid.toStringAsFixed(0)} (${_salaryEntries.length} txns)'),
@@ -1241,6 +1264,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                   ? const [
                       Tab(icon: Icon(Icons.person_outline), text: 'Overview'),
                       Tab(icon: Icon(Icons.payments_outlined), text: 'Fees & Receipts'),
+                      Tab(icon: Icon(Icons.shopping_bag_outlined), text: 'Store & Events'),
                       Tab(icon: Icon(Icons.school_outlined), text: 'Marksheets & Exams'),
                       Tab(icon: Icon(Icons.folder_copy_outlined), text: 'Documents'),
                     ]
@@ -1260,6 +1284,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                         ? [
                             _buildOverviewTab(cardBg),
                             _buildFeesTab(cardBg, primary),
+                            _buildStoreEventsTab(cardBg, primary),
                             _buildExamsTab(cardBg, primary),
                             _buildDocumentsTab(cardBg, primary),
                           ]
@@ -1272,6 +1297,69 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildStoreEventsTab(Color cardBg, Color primary) {
+    if (_storeSales.isEmpty) {
+      return Center(
+        child: Text(
+          'Abhi tak koi Store purchase ya Event fee record nahi hai.',
+          style: TextStyle(color: WindowsAppearance.foreground(Colors.white60)),
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        for (final s in _storeSales)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.shopping_bag_outlined, color: primary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${s['itemsSummary'] ?? 'Store / Event Fee'}',
+                        style: TextStyle(
+                          color: WindowsAppearance.foreground(Colors.white),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Receipt: ${s['receiptNumber'] ?? ''} • ${s['paymentDate'] ?? ''} • ${s['paymentMode'] ?? 'Cash'}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: WindowsAppearance.foreground(Colors.white60),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  WindowsCalculationEngine.formatPaiseToRupees(
+                    WindowsCalculationEngine.parseRupeesToPaise(s['amount']),
+                  ),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: WindowsAppearance.foreground(Colors.greenAccent),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 

@@ -1220,14 +1220,6 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _syncSummaryStrip([
-          _syncSummary('Current Upload',
-            transferActive ? '$uploadCount pending uploads' : 'No active upload',
-            Icons.upload_outlined, Colors.lightBlueAccent, minHeight: 164),
-          _syncSummary('Last Synced',
-            newestDeviceAckAt > 0
-                ? '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(newestDeviceAckAt)))} · ${lastProviderVerifiedAt >= lastDeviceAckAt && transfers is num ? '${(transfers / 1000000).toStringAsFixed(2)} sec' : 'School Server ACK'}'
-                : 'No verified ACK yet',
-            Icons.cloud_done_outlined, Colors.greenAccent, minHeight: 164),
           _syncSummary('System Health', '',
             Icons.health_and_safety_outlined, Colors.tealAccent, minHeight: 164,
             detail: WindowsSyncSystemHealth(
@@ -1367,12 +1359,7 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
                   TextButton.icon(
                     onPressed: () => _jump(_queueKey),
                     icon: const Icon(Icons.arrow_forward),
-                    label: const Text('View full queue'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => _jump(_activityKey),
-                    icon: const Icon(Icons.history),
-                    label: const Text('View full sync history'),
+                    label: const Text('View pending items'),
                   ),
                 ],
               );
@@ -1411,17 +1398,6 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
             );
           },
         ),
-        const SizedBox(height: 12),
-        _syncSummaryStrip([
-          _syncSummary('Upload Queue', '$uploadCount uploads waiting',
-            Icons.cloud_upload_outlined, Colors.lightBlueAccent),
-          _syncSummary('Successful Today', today is int ? '$today' : 'Unknown',
-            Icons.check_circle_outline, Colors.greenAccent),
-          _syncSummary('Retry', '$retryCount', Icons.replay, Colors.amberAccent),
-          _syncSummary('Failed', '$failedCount', Icons.error_outline, Colors.redAccent),
-          _syncSummary('Engine Status', phaseLabel, Icons.bolt, phaseColor),
-        ]),
-
       ],
     );
   }
@@ -1440,19 +1416,6 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
     spacing: 12,
     runSpacing: 12,
     children: [
-      FilledButton.icon(
-        onPressed: active || busy ? null : () => _tool(_runSystemDiagnosis),
-        icon: const Icon(Icons.health_and_safety_outlined),
-        label: const Text('Run System Diagnosis'),
-      ),
-      OutlinedButton.icon(
-        onPressed: active || busy || engine.isPaused
-            ? null : () => _tool(_runSafeRepair),
-        icon: const Icon(Icons.build_circle_outlined),
-        label: const Text('Run Safe Repair'),
-      ),
-      // Keep the approved three-entry ⋮ menu compact. Schedule preferences
-      // live with other diagnostic/administrative controls, not next to Pause.
       MenuAnchor(
         menuChildren: [
           for (final minutes in WindowsSyncEngine.autoSyncIntervals)
@@ -1477,61 +1440,11 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
           label: const Text('Auto Sync (Interval)'),
         ),
       ),
-      OutlinedButton.icon(
-        onPressed: busy ? null : () => _tool(_checkCloudHealth),
-        icon: const Icon(Icons.cloud_done_outlined),
-        label: const Text('Check Cloud Health'),
-      ),
       OutlinedButton(
         onPressed: active
             ? null
             : () => _tool(() => openCleanInstallRestore(context)),
-        child: const Text('Restore Existing School — fresh install only'),
-      ),
-      MenuAnchor(
-        menuChildren: [
-          MenuItemButton(onPressed: () => _jump(_statusKey), child: const Text('Measured Status')),
-          MenuItemButton(onPressed: active ? null : () => _tool(() => _binaryAction('inventory')), child: const Text('Check / continue file inventory')),
-          MenuItemButton(onPressed: active ? null : () => _tool(() => _binaryAction('restart')), child: const Text('Restart file inventory check')),
-          MenuItemButton(onPressed: active ? null : _administratorBinaryRetry, child: const Text('Review capped file retry')),
-          MenuItemButton(onPressed: active ? null : () => _tool(() => _binaryAction('inspect')), child: const Text('Verify local file bytes')),
-          MenuItemButton(onPressed: active ? null : () => _tool(() => _binaryAction('repair')), child: const Text('Recover next missing file')),
-          MenuItemButton(onPressed: active ? null : () => _tool(engine.reportCurrentSyncMonitor), child: const Text('Report current measured sync status')),
-          MenuItemButton(onPressed: active ? null : () => _tool(_verifyStudentRecords), child: const Text('Verify student cloud records')),
-          MenuItemButton(onPressed: busy ? null : () => _tool(_storageDetails), child: const Text('Local Storage Details')),
-          MenuItemButton(onPressed: busy ? null : () => _tool(_cloudStorageDetails), child: const Text('School Drive Usage')),
-          MenuItemButton(onPressed: active ? null : () => _tool(_exportDiagnostics), child: const Text('Export Sanitized Report')),
-          MenuItemButton(onPressed: active ? null : () => _tool(_restoreRehearsal), child: const Text('Verify Backup Restore')),
-          MenuItemButton(
-            onPressed: active
-                ? null
-                : () => _tool(() async {
-                    final ok = await WindowsLocalStorage.healthCheck();
-                    if (mounted)
-                      setState(
-                        () => localHealth = ok
-                            ? 'Integrity/read-write check passed'
-                            : 'Check failed — retained for diagnosis',
-                      );
-                  }),
-            child: const Text('Local Data Health'),
-          ),
-          MenuItemButton(
-            onPressed: active
-                ? null
-                : () => _tool(() async {
-                    final report = await engine.safeQueueDiagnostics();
-                    if (mounted && db.activeProfileId == origin)
-                      setState(() => diagnostics = report);
-                  }),
-            child: const Text('Diagnostic Report'),
-          ),
-        ],
-        builder: (menuContext, controller, child) => OutlinedButton.icon(
-          onPressed: () => controller.isOpen ? controller.close() : controller.open(),
-          icon: const Icon(Icons.tune),
-          label: const Text('Advanced Tools'),
-        ),
+        child: const Text('Restore School Data'),
       ),
     ],
   );
@@ -1541,7 +1454,6 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
     runSpacing: 6,
     children: [
       _nav(Icons.dashboard_outlined, 'Overview', () => _jump(_overviewKey)),
-      _nav(Icons.history, 'Smart Repair History', () => _jump(_activityKey)),
       _nav(
         Icons.delete_outline,
         'Recycle Bin',
@@ -1628,7 +1540,7 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
         automaticallyImplyLeading: false,
         leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),
         title: Row(children: [
-          const Flexible(child: Text('Sync Engine 4.0 — Live Sync',
+          const Flexible(child: Text('Sync & Backup',
             overflow: TextOverflow.ellipsis)),
           if (MediaQuery.sizeOf(context).width >= 900)
             if (db.activeProfileIdentity['schoolName'] case final String schoolName)
@@ -1954,286 +1866,7 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
                               ),
                           ],
                           if (!showQueue) ...[
-                            SizedBox(key: _statusKey),
-                            const Text(
-                              'Measured status & recovery',
-                              style: TextStyle(fontFamily: 'Segoe UI', fontSize: 22),
-                            ),
-                            WindowsSyncPerformance(summary: engine.performanceSummary),
-                            Wrap(
-                              spacing: 12,
-                              runSpacing: 12,
-                              children: [
-                                metric(
-                                  'Pending uploads',
-                                  '${details['pending'] ?? 0}',
-                                ),
-                                metric(
-                                  'Last verified cloud ACK',
-                                  stamp(details['lastCloudAckMillis']),
-                                ),
-                                metric('Local database health', localHealth),
-                                metric('School cloud health', cloudHealth),
-                                metric(
-                                  'Conflict count',
-                                  details['items'] is! List
-                                      ? '0'
-                                      : '${items.where((item) => item['syncState'] == 'conflict').length}',
-                                ),
-                                metric(
-                                  'Failed / needs review',
-                                  details['items'] is! List
-                                      ? '0'
-                                      : '${items.where((item) => {'failed', 'needsAttention'}.contains(item['syncState'])).length}',
-                                ),
-                                metric('Local PC volume usage', diskLabel),
-                                if (storageEvidence != null)
-                                  metric(
-                                    'School Drive storage',
-                                    '${storageEvidence!['partial'] == true ? 'At least ' : ''}${bytesLabel(storageEvidence!['driveBytes'] as int)} — measured ${stamp(storageEvidence!['measuredAt'])}',
-                                  ),
-                                if (lastBackupAt != null)
-                                  metric(
-                                    'Last local backup',
-                                    stamp(lastBackupAt),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            ExpansionTile(
-                              tilePadding: EdgeInsets.zero,
-                              title: const Text(
-                                'Detailed Sync Telemetry',
-                                style: TextStyle(fontFamily: 'Segoe UI', fontSize: 15, fontWeight: FontWeight.w600),
-                              ),
-                              children: [
-                                Wrap(
-                                  spacing: 12,
-                                  runSpacing: 12,
-                                  children: [
-                                    metric(
-                                      'Retained verified cloud receipts',
-                                      '${details['verifiedReceiptCount'] ?? 'Not measured'}',
-                                    ),
-                                metric(
-                                  'Last verified cloud ACK',
-                                  stamp(details['lastCloudAckMillis']),
-                                ),
-                                metric(
-                                  'Last complete reconciliation',
-                                  engine.lastVerifiedCheckpoint
-                                          ?.toLocal()
-                                          .toString() ??
-                                      'Not yet verified',
-                                ),
-                                metric(
-                                  'Internet connectivity',
-                                  cloudEvidence == null
-                                      ? 'Not independently verified'
-                                      : 'Authenticated school API network path verified in this session',
-                                ),
-                                metric(
-                                  'Next record batch window',
-                                  details['batchTransport'] is Map
-                                      ? '${details['batchTransport']['nextLimit']} records (max 10)'
-                                      : 'Not measured',
-                                ),
-                                metric(
-                                  'Last broker batch request',
-                                  details['batchTransport'] is Map
-                                      ? '${((details['batchTransport']['requestMicros'] as num) / 1000).toStringAsFixed(1)} ms · ${details['batchTransport']['successfulReceipts']}/${details['batchTransport']['submitted']} successful receipts'
-                                      : 'Not measured',
-                                ),
-                                metric(
-                                  'Batch measurement time',
-                                  stamp(details['batchTransport'] is Map
-                                      ? details['batchTransport']['observedAt'] : null),
-                                ),
-                                metric(
-                                  'Last Sheet audit page',
-                                  details['sheetIntegrity'] is Map
-                                      ? '${details['sheetIntegrity']['collection']}: ${details['sheetIntegrity']['checked']} checked, ${(details['sheetIntegrity']['findings'] as List).length} findings · ${details['sheetIntegrity']['coverage']}'
-                                      : 'Not measured / capability unavailable',
-                                ),
-                                metric('Local database health', localHealth),
-                                metric('School cloud health', cloudHealth),
-                                metric(
-                                  'Current sync activity',
-                                  engine.isSyncing
-                                      ? 'Syncing'
-                                      : busy
-                                      ? 'Checking'
-                                      : engine.isPaused
-                                      ? 'Paused'
-                                      : _syncStalledFor(details)
-                                      ? 'Sync stalled — pending upload not admitted'
-                                      : !engine.automaticSyncEnabled
-                                      ? 'Automatic sync off'
-                                      : switch (details['displayState']) {
-                                          'pending' => 'Pending — awaiting sync admission',
-                                          'waiting' => 'Waiting for retry or verification',
-                                          'needsAttention' => 'Needs review',
-                                          'offline' => 'Offline',
-                                          'paused' => 'Paused',
-                                          'syncing' => 'Preparing changed data',
-                                          'idle' => 'Idle',
-                                          _ => (details['pending'] is num &&
-                                                  details['pending'] > 0)
-                                              ? 'Pending — awaiting sync admission'
-                                              : 'Not measured',
-                                        },
-                                ),
-                                metric(
-                                  'Pending downloads',
-                                  'Partial — observed record inventories below; unmeasured categories are Unknown',
-                                ),
-                                metric(
-                                  'Binary inventory',
-                                  binaryEvidence?['inventory']?.toString() ??
-                                      'UNKNOWN',
-                                ),
-                                metric(
-                                  'Known files / verified locally',
-                                  binaryEvidence == null
-                                      ? 'Unknown'
-                                      : '${binaryEvidence!['knownFiles']} / ${binaryEvidence!['verifiedFiles']}',
-                                ),
-                                metric(
-                                  'Pending / failed / interrupted files',
-                                  binaryEvidence == null
-                                      ? 'Unknown'
-                                      : '${binaryEvidence!['pending']} / ${binaryEvidence!['failed']} / ${binaryEvidence!['interrupted']}',
-                                ),
-                                metric(
-                                  'Missing / damaged files',
-                                  binaryEvidence == null
-                                      ? 'Unknown'
-                                      : '${binaryEvidence!['missing']} / ${binaryEvidence!['damaged']}',
-                                ),
-                                metric(
-                                  'Verified local cloud-copy bytes',
-                                  binaryEvidence == null
-                                      ? 'Unknown'
-                                      : bytesLabel(
-                                          binaryEvidence!['verifiedBytes']
-                                              as int,
-                                        ),
-                                ),
-                                metric(
-                                  'Last verified binary download',
-                                  stamp(
-                                    binaryEvidence?['lastVerifiedDownloadAt'],
-                                  ),
-                                ),
-                                metric(
-                                  'Next file retry / capped files',
-                                  binaryEvidence == null
-                                      ? 'Unknown'
-                                      : '${stamp(binaryEvidence!['retryAt'])} / ${binaryEvidence!['retryBlocked']}',
-                                ),
-                                metric(
-                                  'Media inventory scope',
-                                  'Application media folders; archives/native documents excluded',
-                                ),
-                                metric(
-                                  'Pending protected restores',
-                                  '${details['pendingRestores'] ?? 'Unknown'}',
-                                ),
-                                metric(
-                                  'Conflict count',
-                                  details['items'] is! List
-                                      ? 'Not measured'
-                                      : '${items.where((item) => item['syncState'] == 'conflict').length}',
-                                ),
-                                metric(
-                                  'Failed / needs review',
-                                  details['items'] is! List
-                                      ? 'Not measured'
-                                      : '${items.where((item) => {'failed', 'needsAttention'}.contains(item['syncState'])).length}',
-                                ),
-                                metric(
-                                  'Documents pending',
-                                  details['items'] is! List
-                                      ? 'Not measured'
-                                      : '${items.where((item) => item['_queueCollection'] == '_windows_document_outbox' || item['collection'] == 'documents').length}',
-                                ),
-                                metric('Local PC volume usage', diskLabel),
-                                metric(
-                                  'Local application storage',
-                                  localBytes == null
-                                      ? 'Not measured'
-                                      : '${localBytesPartial ? 'At least ' : ''}${bytesLabel(localBytes!)} — all local profiles and backups',
-                                ),
-                                metric(
-                                  'School Drive storage',
-                                  storageEvidence == null
-                                      ? 'Not measured'
-                                      : '${storageEvidence!['partial'] == true ? 'At least ' : ''}${bytesLabel(storageEvidence!['driveBytes'] as int)} — measured ${stamp(storageEvidence!['measuredAt'])}',
-                                ),
-                                metric(
-                                  'Last local backup',
-                                  stamp(lastBackupAt),
-                                ),
-                                metric(
-                                  'Next hourly reconciliation',
-                                  !engine.automaticSyncEnabled
-                                      ? 'Automatic sync paused'
-                                      : engine.lastVerifiedCheckpoint == null
-                                      ? 'Due at next permitted sync'
-                                      : engine.lastVerifiedCheckpoint!
-                                            .add(const Duration(hours: 1))
-                                            .toLocal()
-                                            .toString(),
-                                ),
-                                if (cloudEvidence != null) ...[
-                                  metric(
-                                    'Firebase school authorization',
-                                    'Authenticated school request accepted',
-                                  ),
-                                  metric(
-                                    'Render API availability',
-                                    'Authenticated response verified in this session',
-                                  ),
-                                  metric(
-                                    'School Apps Script',
-                                    'Signed storage response verified in this session',
-                                  ),
-                                  metric(
-                                    'Drive school root',
-                                    cloudEvidence!['driveRootVerified'] == true
-                                        ? 'Verified by current owner response'
-                                        : 'Not independently verified',
-                                  ),
-                                  metric(
-                                    'Google Sheets access',
-                                    cloudEvidence!['sheetsAccessVerified'] ==
-                                            true
-                                        ? 'Existing tab read verified'
-                                        : 'Not independently verified',
-                                  ),
-                                  metric(
-                                    'Cloud record backup',
-                                    cloudEvidence!['recordBackupVersion'] ==
-                                                4 &&
-                                            cloudEvidence!['lastVerifiedRecordBackupAt']
-                                                is num &&
-                                            (cloudEvidence!['lastVerifiedRecordBackupAt']
-                                                    as num) >
-                                                0
-                                        ? 'Verified at ${DateTime.fromMillisecondsSinceEpoch((cloudEvidence!['lastVerifiedRecordBackupAt'] as num).toInt()).toLocal()} — records and tombstones only'
-                                        : 'No verified current-generation record backup',
-                                  ),
-                                ],
-                                metric(
-                                  'Next recovery retry',
-                                  engine.nextRetryAt?.toLocal().toString() ??
-                                      'No retry scheduled',
-                                ),
-                              ],
-                            ),
-                              ],
-                            ),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 12),
                             SizedBox(key: _backupKey),
                             SizedBox(key: _settingsKey),
                             SwitchListTile(
@@ -2253,136 +1886,9 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
                               const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 12),
                                 child: Text(
-                                  'Operation in progress. Cloud requests have bounded timeouts; local records stay accessible.',
+                                  'Syncing in progress. Local records stay accessible.',
                                 ),
                               ),
-                            const Divider(height: 32),
-                            if (studentAudit != null) ...[
-                              const Text(
-                                'Student cloud snapshot — current school',
-                                style: TextStyle(fontFamily: 'Segoe UI', fontSize: 20),
-                              ),
-                              Text(
-                                'Local: ${studentAudit!['localCount']} • Cloud: ${studentAudit!['cloudCount']} • Matching: ${(studentAudit!['matched'] as List).length}',
-                              ),
-                              for (final key in [
-                                'missingCloud',
-                                'different',
-                                'cloudOnly',
-                                'pendingIds',
-                              ])
-                                SelectableText(
-                                  '$key (${(studentAudit![key] as List).length}): ${(studentAudit![key] as List).take(100).join(', ')}',
-                                ),
-                              Text(
-                                'Measured: ${studentAudit!['measuredAt']}. Metadata snapshot only; lists show up to 100 IDs. No records changed.',
-                              ),
-                              const Divider(height: 32),
-                            ],
-                            if (categoryCounts != null) ...[
-                              const Text(
-                                'Local records by category — current school',
-                                style: TextStyle(fontFamily: 'Segoe UI', fontSize: 20),
-                              ),
-                              for (final entry in categoryCounts!.entries)
-                                ListTile(
-                                  title: Text(entry.key.replaceAll('_', ' ')),
-                                  trailing: Text('${entry.value}'),
-                                ),
-                              const Text(
-                                'These counts describe local active records. Cloud completeness requires verified reconciliation.',
-                              ),
-                              const Divider(height: 32),
-                            ],
-                            if (ownSchool && binaryDownloads != null) ...[
-                              const Text(
-                                'Verified cloud file copies — current school',
-                                style: TextStyle(fontFamily: 'Segoe UI', fontSize: 20),
-                              ),
-                              const Text(
-                                'Showing up to 50 known application files. Export requires actual hash-verified bytes; metadata alone is never an available file.',
-                              ),
-                              for (final row in binaryDownloads!.entries.take(
-                                50,
-                              ))
-                                ListTile(
-                                  title: Text('${row['name']}'),
-                                  subtitle: Text(
-                                    '${row['state']} • ${row['sizeBytes']} bytes',
-                                  ),
-                                  trailing: OutlinedButton(
-                                    onPressed: active
-                                        ? null
-                                        : () => _run(
-                                            () => _exportVerifiedBinary(row),
-                                          ),
-                                    child: const Text('Save verified copy'),
-                                  ),
-                                ),
-                            ],
-                            ExpansionTile(
-                              tilePadding: EdgeInsets.zero,
-                              title: const Text(
-                                'Synced table details',
-                                style: TextStyle(fontFamily: 'Segoe UI', fontSize: 16, fontWeight: FontWeight.w600),
-                              ),
-                              children: [
-                                for (final raw
-                                    in (details['downloads'] as List? ??
-                                            <dynamic>[])
-                                        .where(
-                                          (row) =>
-                                              row is Map &&
-                                              row['schoolId'] ==
-                                                  db.activeProfileIdentity['schoolSyncId'],
-                                        ))
-                                  Builder(
-                                    builder: (context) {WindowsAppearance.watch(context);
-                                      final row = Map<String, dynamic>.from(
-                                        raw as Map,
-                                      );
-                                      return ListTile(
-                                        dense: true,
-                                        title: Text(
-                                          '${row['collection']} • ${row['state'] == 'downloading' && !engine.isSyncing ? 'Interrupted / retry required' : row['state']}',
-                                        ),
-                                        subtitle: Text(
-                                          'Verified records: ${row['verified']} • Observed: ${stamp(row['observedAt'])}',
-                                        ),
-                                      );
-                                    },
-                                  ),
-                              ],
-                            ),
-                            const Divider(height: 32),
-                            const Divider(height: 32),
-                            const Text(
-                              'Recovery History — this school',
-                              style: TextStyle(fontFamily: 'Segoe UI', fontSize: 20),
-                            ),
-                            if (engine.recoveryHistory.isEmpty)
-                              const Text(
-                                'No recovery events recorded for this school.',
-                              ),
-                            SizedBox(key: _activityKey),
-                            for (final event in recentRepairHistory(engine.recoveryHistory,DateTime.now().millisecondsSinceEpoch).reversed)
-                              ListTile(
-                                title: Text(
-                                  '${event['category']} • ${event['outcome']}',
-                                ),
-                                subtitle: Text(
-                                  '${event['atUtc']}${event['attempt'] is num ? ' • attempt ${event['attempt']}' : ''}'
-                                '${event['collection'] == null ? '' : '\n${event['collection']} • ${event['documentId'] ?? 'record not identified'}'}',
-                                ),
-                              ),
-                            if (diagnostics != null) ...[
-                              const Divider(height: 32),
-                              const Text('Sanitized diagnostic evidence'),
-                              SelectableText(
-                                const JsonEncoder.withIndent('  ')
-                                    .convert(diagnostics),
-                              ),
-                            ],
                           ],
                         ],
                       ],
