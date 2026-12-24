@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 
@@ -105,15 +106,29 @@ class WindowsAdminSecurity {
   }
 
   static Future<bool> configured() async {
+    final localConfigured = await WindowsLocalAdminSecurity.configured();
+    if (localConfigured) {
+      if (await isManaged) {
+        unawaited(_refreshServerStatusSilently());
+      }
+      return true;
+    }
     if (await isManaged) {
       try {
-        final result = await _call({'operation': 'status'});
+        final result = await _call({'operation': 'status'})
+            .timeout(const Duration(seconds: 4));
         return result['configured'] == true;
       } catch (_) {
         // Offline fallback to cached local credential status.
       }
     }
-    return WindowsLocalAdminSecurity.configured();
+    return false;
+  }
+
+  static Future<void> _refreshServerStatusSilently() async {
+    try {
+      await _call({'operation': 'status'}).timeout(const Duration(seconds: 6));
+    } catch (_) {}
   }
 
   static Future<void> enroll({
@@ -318,28 +333,35 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
   }
 
   Future<void> _load() async {
-    setState(() { _loading=true; _error=null; });
+    _error = null;
     try {
       final managed = await WindowsAdminSecurity.isManaged;
       if (!managed) {
-        if(await WindowsAdminSecurity.hasPanelSession()){
-          if(mounted)setState(() { _legacy=true;_configured=true;_opened=true;_loading=false; });
+        if (await WindowsAdminSecurity.hasPanelSession()) {
+          if (mounted) setState(() { _legacy = true; _configured = true; _opened = true; _loading = false; });
           return;
         }
-        final configured=await WindowsAdminSecurity.configured();
-        if(mounted)setState(() { _legacy=true;_configured=configured;_opened=!configured&&!widget.requireConfigured;_loading=false; });
+        final configured = await WindowsLocalAdminSecurity.configured();
+        if (mounted) setState(() { _legacy = true; _configured = configured; _opened = !configured && !widget.requireConfigured; _loading = false; });
         return;
       }
-      if(await WindowsAdminSecurity.hasPanelSession()) {
-        if(mounted)setState(() { _configured=true;_opened=true;_loading=false; });
+      if (await WindowsAdminSecurity.hasPanelSession()) {
+        if (mounted) setState(() { _configured = true; _opened = true; _loading = false; });
         return;
       }
+      final localConfigured = await WindowsLocalAdminSecurity.configured();
+      if (localConfigured) {
+        if (mounted) setState(() { _legacy = false; _configured = true; _loading = false; });
+        unawaited(WindowsAdminSecurity.configured());
+        return;
+      }
+      setState(() => _loading = true);
       final configured = await WindowsAdminSecurity.configured();
-      if(mounted) setState(() { _legacy=!managed; _configured=configured; _loading=false; });
+      if (mounted) setState(() { _legacy = !managed; _configured = configured; _loading = false; });
     } catch (e) {
-      if(mounted) setState(() {
-        _loading=false;
-        _error=e.toString().replaceFirst('Bad state: ', '');
+      if (mounted) setState(() {
+        _loading = false;
+        _error = e.toString().replaceFirst('Bad state: ', '');
       });
     }
   }

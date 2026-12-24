@@ -1365,27 +1365,6 @@ class WindowsDocumentTemplates {
                 child: Text(notice, textAlign: TextAlign.center),
               ),
             Expanded(child: FittedDocumentPreview(bytes: bytes)),
-            if (onDownload != null || onPrint != null)
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Wrap(
-                  spacing: 12,
-                  children: [
-                    if (onPrint != null)
-                      OutlinedButton.icon(
-                        onPressed: onPrint,
-                        icon: const Icon(Icons.print),
-                        label: Text(printLabel),
-                      ),
-                    if (onDownload != null)
-                      FilledButton.icon(
-                        onPressed: onDownload,
-                        icon: const Icon(Icons.download),
-                        label: const Text('Download PDF'),
-                      ),
-                  ],
-                ),
-              ),
           ],
         ),
       ),

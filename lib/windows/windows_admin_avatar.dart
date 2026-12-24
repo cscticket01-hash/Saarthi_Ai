@@ -61,7 +61,16 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
     final saved = await CentralSchoolCloud.saved();
     final school = saved['schoolId']?.toString() ?? '',
         uid = saved['uid']?.toString() ?? '';
-    var source = saved['photoUrl']?.toString() ?? '';
+    var source = (saved['googlePhotoUrl'] ?? saved['photoUrl'] ?? '').toString();
+    if (source.startsWith('data:image/')) {
+      try {
+        final decoded = Uint8List.fromList(UriData.parse(source).contentAsBytes());
+        if (decoded.isNotEmpty && mounted) {
+          setState(() => bytes = decoded);
+          return;
+        }
+      } catch (_) {}
+    }
     if (uid.isEmpty) return;
     var connectedPhoto = await WindowsGoogleProfileStore().photo(
       uid: uid,
@@ -169,8 +178,8 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
           .timeout(const Duration(seconds: 12));
       if (!own() || (await CentralSchoolCloud.saved())['uid'] != uid) return;
       if (response.statusCode != 200 ||
-          response.bodyBytes.length > 20 * 1024 * 1024 ||
-          !(response.headers['content-type'] ?? '').startsWith('image/'))
+          response.bodyBytes.isEmpty ||
+          response.bodyBytes.length > 20 * 1024 * 1024)
         return;
       // Validate without re-encoding, preserving all original animation frames.
       final codec = await ui.instantiateImageCodec(response.bodyBytes);

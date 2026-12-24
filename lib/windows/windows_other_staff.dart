@@ -744,8 +744,16 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
     if (changed == true && mounted) await _load();
   }
 
+  String _staffFilter = 'All';
+
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final visibleStaff = staff.where((p) {
+      if (_staffFilter == 'Active') return p['active'] != false;
+      if (_staffFilter == 'Inactive') return p['active'] == false;
+      return true;
+    }).toList();
+    return Scaffold(
     appBar: AppBar(title: const Text('Teachers & Other Staff')),
     body: Column(
       children: [
@@ -771,29 +779,53 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
               : Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              final rows = staff.where((p) => p['active'] != false).toList();
-                              WindowsBulkIdDownloader.download(
-                                context,
-                                kind: 'otherStaffId',
-                                title: 'Download Other Office Staff ID Cards',
-                                rows: rows,
-                                defaultFilename: 'Other_Office_Staff_ID_Cards.pdf',
-                              );
-                            },
-                            icon: const Icon(Icons.badge_outlined),
-                            label: const Text('Bulk ID Cards'),
+                          Row(
+                            children: [
+                              Icon(Icons.groups_rounded, color: WindowsAppearance.primary, size: 22),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Other Office Staff Directory',
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  final rows = staff.where((p) => p['active'] != false).toList();
+                                  WindowsBulkIdDownloader.download(
+                                    context,
+                                    kind: 'otherStaffId',
+                                    title: 'Download Other Office Staff ID Cards',
+                                    rows: rows,
+                                    defaultFilename: 'Other_Office_Staff_ID_Cards.pdf',
+                                  );
+                                },
+                                icon: const Icon(Icons.badge_outlined),
+                                label: const Text('Bulk ID Cards'),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton.icon(
+                                onPressed: () => _edit(),
+                                icon: const Icon(Icons.person_add),
+                                label: const Text('Add Staff'),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          FilledButton.icon(
-                            onPressed: () => _edit(),
-                            icon: const Icon(Icons.person_add),
-                            label: const Text('Add Staff'),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              for (final f in const ['All', 'Active', 'Inactive'])
+                                ChoiceChip(
+                                  label: Text(f),
+                                  selected: _staffFilter == f,
+                                  onSelected: (_) => setState(() => _staffFilter = f),
+                                ),
+                            ],
                           ),
                         ],
                       ),
@@ -807,7 +839,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                       child: ListView(
                         padding: const EdgeInsets.all(12),
                         children: [
-                          for (final person in staff)
+                          for (final person in visibleStaff)
                             Material(
                               color: Colors.transparent,
                               child: InkWell(
@@ -906,4 +938,5 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
       ],
     ),
   );
+  }
 }
