@@ -28,6 +28,7 @@ enum _ResizeEdge { left, top, right, bottom }
 class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTickerProviderStateMixin {
   String side='front',field='logo',shape='rectangle',tool='draw',assignRole='logo';
   bool manual=false,saving=false,dirty=false,syncMask=false;
+  double previewZoom=1.0;
   String? error, failedRole, failedSide;
   bool get clean => loaded?.cleanTemplate == true && widget.publishClean != null;
   Timer? validationTimer;
@@ -846,6 +847,38 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
     return Padding(padding:EdgeInsets.all(padding*scale),child:rotated?RotatedBox(quarterTurns:3,child:text):text);
   }
 
+  Future<void> _editExactBox(Map<String,dynamic> row) async {
+    final xCtrl=TextEditingController(text:n(row,'x').toStringAsFixed(1));
+    final yCtrl=TextEditingController(text:n(row,'y').toStringAsFixed(1));
+    final wCtrl=TextEditingController(text:n(row,'width').toStringAsFixed(1));
+    final hCtrl=TextEditingController(text:n(row,'height').toStringAsFixed(1));
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text('Set Coordinates • ${label(row['key']?.toString()??'')}'),
+      content:SizedBox(width:320,child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Row(children:[
+          Expanded(child:TextField(controller:xCtrl,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'X'))),
+          const SizedBox(width:10),
+          Expanded(child:TextField(controller:yCtrl,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Y'))),
+        ]),
+        const SizedBox(height:10),
+        Row(children:[
+          Expanded(child:TextField(controller:wCtrl,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Width'))),
+          const SizedBox(width:10),
+          Expanded(child:TextField(controller:hCtrl,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Height'))),
+        ]),
+      ])),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Apply')),
+      ],
+    ));
+    final nx=double.tryParse(xCtrl.text.trim()),ny=double.tryParse(yCtrl.text.trim());
+    final nw=double.tryParse(wCtrl.text.trim()),nh=double.tryParse(hCtrl.text.trim());
+    xCtrl.dispose();yCtrl.dispose();wCtrl.dispose();hCtrl.dispose();
+    if(ok!=true||nx==null||ny==null||nw==null||nh==null||nw<=0||nh<=0)return;
+    change((){row['x']=nx;row['y']=ny;row['width']=nw;row['height']=nh;row['manual']=true;});
+  }
+
   Widget controls(){
     final row=selection;
     final remembered=rememberedSizes[sizeKey(row??{'key':field})];
@@ -859,6 +892,11 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           selected:tool==t,onSelected:saving?null:(_)=>setState(()=>tool=t)),
         IconButton(tooltip:'Undo',onPressed:saving||undo.isEmpty?null:()=>history(true),icon:const Icon(Icons.undo)),
         IconButton(tooltip:'Redo',onPressed:saving||redo.isEmpty?null:()=>history(false),icon:const Icon(Icons.redo)),
+        for(final z in const [1.0,1.5,2.0])ChoiceChip(
+          label:Text('${z==z.toInt()?z.toInt():z}x'),
+          selected:previewZoom==z,
+          onSelected:saving?null:(_)=>setState(()=>previewZoom=z),
+        ),
         TextButton(onPressed:saving?null:()=>change((){slots=copy(loaded!.automatic);selected=-1;}),child:const Text('Reset to automatic')),
         if(!clean) TextButton.icon(onPressed:saving?null:()=>change((){slots=GlobalIdCardReview.fitOutputRegions(loaded!.pages,slots);selected=-1;}),icon:const Icon(Icons.fit_screen),label:const Text('Fit readable text boxes')),
       ]),
@@ -867,6 +905,12 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
           selected:shape==s,onSelected:saving?null:(_){setState(()=>shape=s);if(row!=null&&imageRole)change((){row['oval']=s=='circle'||s=='oval';row['manual']=true;});}),
         if(row!=null)...[
           TextButton.icon(onPressed:saving?null:()=>change((){row['roleConfidence']='medium';row['manual']=true;}),icon:const Icon(Icons.check),label:const Text('Confirm selection')),
+          TextButton.icon(onPressed:saving?null:()=>_editExactBox(row),icon:const Icon(Icons.tune),label:const Text('Set X/Y/W/H')),
+          TextButton.icon(onPressed:saving?null:(){
+            final peers=slots.where((s)=>!identical(s,row)&&s['side']==side&&GlobalIdCardReview.textFields.contains(s['key'])).toList();
+            if(peers.isEmpty)return;
+            change((){row['x']=peers.first['x'];row['manual']=true;});
+          },icon:const Icon(Icons.format_align_left),label:const Text('Align Left')),
           TextButton.icon(onPressed:saving?null:()=>change((){slots.removeAt(selected);selected=-1;}),icon:const Icon(Icons.delete_outline),label:const Text('Remove selection')),
           if(row['key']=='')...[
             DropdownButton<String>(value:assignRole,items:[for(final role in roles.where((v)=>v.isNotEmpty&&v!='__static'))DropdownMenuItem(value:role,child:Text(label(role)))],
@@ -946,8 +990,10 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
         if(manual&&editable&&selectedRow!=null&&GlobalIdCardReview.textFields.contains(selectedRow['key']))...[
           styleControls(selectedRow),const SizedBox(height:8),
         ],
-        if(image!=null&&w>0&&h>0)Center(child:ConstrainedBox(
-          constraints:BoxConstraints(maxWidth:math.min(860.0,MediaQuery.sizeOf(context).height*.48*w/h)),
+        if(image!=null&&w>0&&h>0)Center(child:SingleChildScrollView(
+          scrollDirection:Axis.horizontal,
+          child:ConstrainedBox(
+          constraints:BoxConstraints(maxWidth:math.min(860.0*previewZoom,MediaQuery.sizeOf(context).height*.48*previewZoom*w/h)),
           child:AspectRatio(key:previewKey,aspectRatio:w/h,child:LayoutBuilder(builder:(ctx,c)=>GestureDetector(
           behavior:HitTestBehavior.opaque,dragStartBehavior:DragStartBehavior.down,
           onTapUp:manual&&!saving?(e)=>hit(design(e.localPosition,c,w,h)):null,
@@ -968,7 +1014,7 @@ class _TrackerState extends State<DeveloperGlobalIdMappingTracker> with SingleTi
             if (manual && !saving && tool == 'resize' && validSelection)
               for (final edge in _ResizeEdge.values)
                 resizeHandle(edge, dragRect ?? rect(slots[selected]), c, w, h),
-          ])))))),
+          ]))))))),
         const SizedBox(height:12),
         Text('Field tracking',style:Theme.of(context).textTheme.titleSmall),
         Wrap(spacing:6,runSpacing:4,children:[for(final key in checklist)ActionChip(
