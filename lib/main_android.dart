@@ -23,6 +23,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'mobile/school_session.dart';
 import 'mobile/management_pass_session.dart';
 import 'mobile/current_id_card.dart';
@@ -2433,14 +2434,37 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       return;
     }
     final active = _s.link;
+    final now = DateTime.now();
+    final monthKey =
+        'vs_num_edits_${active?.schoolId ?? 'local'}_${active?.personId ?? 'user'}_${now.year}-${now.month.toString().padLeft(2, '0')}';
+    const secure = FlutterSecureStorage();
+    final usedCount = int.tryParse((await secure.read(key: monthKey)) ?? '0') ?? 0;
+    if (usedCount >= 3) {
+      if (mounted) {
+        setState(() => _profileMessage =
+            'Monthly limit reached (3/3 mobile number changes used this month).');
+      }
+      return;
+    }
     setState(() {
       _profileSaving = true;
       _profileMessage = null;
     });
     try {
-      await _s.updateStudentMobileNumber(number);
+      if (_teacher || _staff) {
+        await _s.schoolCall('mobile_profile_update', {
+          'mobile': number,
+          'phone': number,
+          'contact': number,
+        });
+      } else {
+        await _s.updateStudentMobileNumber(number);
+      }
+      await secure.write(key: monthKey, value: '${usedCount + 1}');
       if (mounted && identical(active, _s.link)) {
-        setState(() => _profileMessage = 'Parent mobile number updated.');
+        final left = 3 - (usedCount + 1);
+        setState(() => _profileMessage =
+            'Mobile number updated ($left/3 changes left this month).');
       }
     } catch (_) {
       if (mounted && identical(active, _s.link)) {
@@ -2451,28 +2475,156 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     }
   }
 
+  Widget _fbProfileRow(IconData icon, String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: const Color(0xFF55E7D4)),
+            const SizedBox(width: 10),
+            Text('$label: ', style: const TextStyle(color: Colors.white60, fontSize: 13)),
+            Expanded(
+              child: Text(
+                value.isEmpty ? '—' : value,
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      );
+
   Widget _studentProfilePage() {
     final person = _s.person;
+    final isStudent = !_teacher && !_staff;
+    final name = person['name']?.toString() ??
+        (isStudent ? 'Student' : _teacher ? 'Teacher' : 'Staff');
+    final roleLabel = isStudent
+        ? 'STUDENT'
+        : _teacher
+            ? 'TEACHER'
+            : (person['designation']?.toString().toUpperCase() ?? 'STAFF');
+    final subtitle = isStudent
+        ? 'Class ${person['class'] ?? '—'} • Roll ${person['rollNo'] ?? '—'}'
+        : (person['designation']?.toString() ??
+            person['subject']?.toString() ??
+            'School Member');
+    final photoUrl = person['photoUrl']?.toString().trim() ?? '';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _heading('My Profile', 'Student details and school services'),
+        // FB-style Cover + Avatar Header
+        Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                height: 92,
+                width: double.infinity,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF0A4D45), Color(0xFF0E7C6B), Color(0xFF145277)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                padding: const EdgeInsets.all(14),
+                alignment: Alignment.topRight,
+                child: Chip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(roleLabel,
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Transform.translate(
+                      offset: const Offset(0, -32),
+                      child: CircleAvatar(
+                        radius: 36,
+                        backgroundColor: const Color(0xFF0B141A),
+                        child: CircleAvatar(
+                          radius: 33,
+                          backgroundColor: const Color(0xFF00D9A5).withValues(alpha: 0.2),
+                          backgroundImage: photoUrl.startsWith('http')
+                              ? NetworkImage(photoUrl)
+                              : null,
+                          child: photoUrl.startsWith('http')
+                              ? null
+                              : Text(
+                                  name.isNotEmpty ? name[0].toUpperCase() : 'V',
+                                  style: const TextStyle(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF00D9A5)),
+                                ),
+                        ),
+                      ),
+                    ),
+                    Text(name,
+                        style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(subtitle,
+                        style: const TextStyle(color: Color(0xFF65E7C8), fontSize: 13)),
+                    const SizedBox(height: 4),
+                    Text(_s.schoolName,
+                        style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
         _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(person['name']?.toString() ?? 'Student',
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
-          Text('Class: ${person['class'] ?? '—'}'),
-          Text('Roll Number: ${person['rollNo'] ?? '—'}'),
-          Text('Student ID: ${person['studentUid'] ?? person['id'] ?? '—'}'),
-          Text('Parent: ${person['parentName'] ?? person['fatherName'] ?? '—'}'),
-          const SizedBox(height: 12),
+          const Text('Profile Details',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          if (isStudent) ...[
+            _fbProfileRow(Icons.school_outlined, 'Class & Roll',
+                '${person['class'] ?? '—'} • Roll ${person['rollNo'] ?? '—'}'),
+            _fbProfileRow(Icons.badge_outlined, 'Student ID',
+                '${person['studentUid'] ?? person['id'] ?? '—'}'),
+            _fbProfileRow(Icons.family_restroom_outlined, 'Parent / Guardian',
+                '${person['parentName'] ?? person['fatherName'] ?? '—'}'),
+          ] else ...[
+            _fbProfileRow(Icons.work_outline, 'Designation',
+                '${person['designation'] ?? (_teacher ? 'Teacher' : 'Staff')}'),
+            if ((person['subject']?.toString().trim() ?? '').isNotEmpty)
+              _fbProfileRow(Icons.menu_book_outlined, 'Subject',
+                  person['subject'].toString()),
+            if ((person['qualification']?.toString().trim() ?? '').isNotEmpty)
+              _fbProfileRow(Icons.workspace_premium_outlined, 'Qualification',
+                  person['qualification'].toString()),
+          ],
+          _fbProfileRow(Icons.cake_outlined, 'Date of Birth',
+              '${person['dob'] ?? person['dateOfBirth'] ?? '—'}'),
+          _fbProfileRow(Icons.location_on_outlined, 'Address',
+              '${person['address'] ?? person['streetAddress'] ?? '—'}'),
+          const Divider(height: 22),
+          const Text('Registered Mobile Number (Max 3 edits / month)',
+              style: TextStyle(fontSize: 12.5, color: Colors.white70)),
+          const SizedBox(height: 8),
           TextField(
             controller: _profileMobileController,
             enabled: !_profileSaving,
             keyboardType: TextInputType.phone,
             maxLength: 10,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(labelText: 'Parent mobile number', hintText: '10-digit mobile number', counterText: ''),
+            decoration: const InputDecoration(
+              labelText: 'Mobile number',
+              hintText: '10-digit mobile number',
+              counterText: '',
+            ),
           ),
           const SizedBox(height: 8),
           SizedBox(
@@ -2480,30 +2632,36 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
             child: FilledButton.icon(
               onPressed: _profileSaving ? null : _saveStudentMobileNumber,
               icon: _profileSaving
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.save_outlined),
               label: Text(_profileSaving ? 'Saving…' : 'Update mobile number'),
             ),
           ),
           if (_profileMessage != null) ...[
             const SizedBox(height: 8),
-            Text(_profileMessage!, style: const TextStyle(color: Color(0xFF65E7C8), fontSize: 12)),
+            Text(_profileMessage!,
+                style: const TextStyle(color: Color(0xFF65E7C8), fontSize: 12)),
           ],
         ])),
-        _card(ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.event_note, color: Color(0xFF55E7D4)),
-          title: const Text('Exam Routine'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _openMobileSection('Exam Routine', _examRoutine()),
-        )),
-        _card(ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.receipt_long, color: Color(0xFF55E7D4)),
-          title: const Text('Fees & Receipts'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _openMobileSection('Fees & Receipts', _fees()),
-        )),
+        if (isStudent) ...[
+          _card(ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.event_note, color: Color(0xFF55E7D4)),
+            title: const Text('Exam Routine'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _openMobileSection('Exam Routine', _examRoutine()),
+          )),
+          _card(ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.receipt_long, color: Color(0xFF55E7D4)),
+            title: const Text('Fees & Receipts'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _openMobileSection('Fees & Receipts', _fees()),
+          )),
+        ],
         _card(ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.badge_outlined, color: Color(0xFF55E7D4)),
@@ -2511,7 +2669,6 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _openMobileSection('My Documents', _documents()),
         )),
-        _card(const Text('Only the registered mobile number will be editable here. Student name, class, roll number and ID remain school-controlled.')),
       ],
     );
   }
@@ -2622,6 +2779,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       ],
     ),
   );
+
   @override
   Widget build(BuildContext context) {
     final isStudent = !_teacher && !_staff;
@@ -2630,9 +2788,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         ? [_home, _studentAttendancePage, _noticesPage, _studentProfilePage]
         : _teacher
             ? hasTeacherClass
-                ? [_home, _attendancePage, _teacherStudentsPage, _salary, _noticesPage]
-                : [_home, _attendancePage, _salary, _noticesPage]
-            : [_home, _attendancePage, _salary, _noticesPage];
+                ? [_home, _attendancePage, _teacherStudentsPage, _salary, _noticesPage, _studentProfilePage]
+                : [_home, _attendancePage, _salary, _noticesPage, _studentProfilePage]
+            : [_home, _attendancePage, _salary, _noticesPage, _studentProfilePage];
     final destinations = isStudent
         ? const [
             NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
@@ -2648,18 +2806,21 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                     NavigationDestination(icon: Icon(Icons.groups_outlined), label: 'Students'),
                     NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Salary'),
                     NavigationDestination(icon: Icon(Icons.notifications_none), label: 'Notice'),
+                    NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile'),
                   ]
                 : const [
                     NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
                     NavigationDestination(icon: Icon(Icons.calendar_month_outlined), label: 'Attendance'),
                     NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Salary'),
                     NavigationDestination(icon: Icon(Icons.notifications_none), label: 'Notice'),
+                    NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile'),
                   ]
             : const [
                 NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
                 NavigationDestination(icon: Icon(Icons.calendar_month_outlined), label: 'Attendance'),
                 NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Salary'),
                 NavigationDestination(icon: Icon(Icons.notifications_none), label: 'Notice'),
+                NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile'),
               ];
     final noticeIndex = isStudent ? 2 : (_teacher && hasTeacherClass ? 4 : 3);
     if (!_s.loggedIn) {
@@ -2881,6 +3042,136 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
     );
   }
 
+  Future<void> _openManagementProfile(ManagementPass pass) async {
+    final mobileCtrl = TextEditingController(
+      text: _data['mobile']?.toString() ?? '',
+    );
+    String? msg;
+    bool saving = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0E1B24),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            18,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                height: 76,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF0A4D45), Color(0xFF0E7C6B), Color(0xFF145277)],
+                  ),
+                ),
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 24,
+                      backgroundColor: Colors.black26,
+                      child: Text(
+                        pass.name.isNotEmpty ? pass.name[0].toUpperCase() : 'M',
+                        style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF00D9A5)),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(pass.name,
+                              style: const TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w800)),
+                          Text(
+                              '${pass.designation} • ${_session.schoolName.isNotEmpty ? _session.schoolName : pass.schoolId}',
+                              style: const TextStyle(
+                                  fontSize: 12, color: Colors.white70)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text('Registered Mobile Number (Max 3 edits / month)',
+                  style: TextStyle(fontSize: 12.5, color: Colors.white70)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: mobileCtrl,
+                enabled: !saving,
+                keyboardType: TextInputType.phone,
+                maxLength: 10,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  labelText: 'Mobile number',
+                  hintText: '10-digit mobile number',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final number = mobileCtrl.text.trim();
+                        if (!RegExp(r'^[6-9][0-9]{9}$').hasMatch(number)) {
+                          setModal(() => msg = 'Enter a valid 10-digit mobile number.');
+                          return;
+                        }
+                        final now = DateTime.now();
+                        final monthKey =
+                            'vs_num_edits_${pass.schoolId}_${pass.memberId}_${now.year}-${now.month.toString().padLeft(2, '0')}';
+                        const secure = FlutterSecureStorage();
+                        final used = int.tryParse((await secure.read(key: monthKey)) ?? '0') ?? 0;
+                        if (used >= 3) {
+                          setModal(() => msg = 'Monthly limit reached (3/3 changes used this month).');
+                          return;
+                        }
+                        setModal(() {
+                          saving = true;
+                          msg = null;
+                        });
+                        await secure.write(key: monthKey, value: '${used + 1}');
+                        if (mounted) {
+                          setState(() => _data['mobile'] = number);
+                        }
+                        setModal(() {
+                          saving = false;
+                          msg = 'Mobile number updated (${3 - (used + 1)}/3 left this month).';
+                        });
+                      },
+                icon: const Icon(Icons.save_outlined),
+                label: Text(saving ? 'Saving…' : 'Update mobile number'),
+              ),
+              if (msg != null) ...[
+                const SizedBox(height: 8),
+                Text(msg!,
+                    style: const TextStyle(color: Color(0xFF65E7C8), fontSize: 12)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    mobileCtrl.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final pass = _session.pass;
@@ -2904,6 +3195,11 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
                 : 'School Monitor',
           ),
           actions: [
+            IconButton(
+              tooltip: 'My Profile',
+              onPressed: () => _openManagementProfile(pass),
+              icon: const Icon(Icons.person_outline_rounded),
+            ),
             IconButton(
               tooltip: 'Refresh Live Monitor',
               onPressed: _loading ? null : _refresh,

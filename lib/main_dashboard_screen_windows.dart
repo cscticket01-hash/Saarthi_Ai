@@ -5832,9 +5832,13 @@ Future<void> _printIdCard() async {
     );
   }
 
+  bool _navBusy = false;
+
   /// Opens the protected Analytics page only after the currently signed-in
   /// Firebase Admin re-authenticates successfully. No password is stored.
   Future<void> _openAdminAnalyticsGate() async {
+    if (_navBusy) return;
+    _navBusy = true;
     WindowsAdminSecurity.clearPanelSession();
     try {
       await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -5842,31 +5846,40 @@ Future<void> _printIdCard() async {
       ));
     } finally {
       WindowsAdminSecurity.clearPanelSession();
+      _navBusy = false;
     }
   }
 
   Future<void> _openAdminDrawer() async {
-    final selection = await _showWindowsAdminDrawer(context, allowAnalytics: true);
-    if (!mounted) return;
-    if (selection == _WindowsAdminDrawerAction.analytics) {
-      await _openAdminAnalyticsGate();
-    } else if (selection == _WindowsAdminDrawerAction.logout) {
-      await _confirmAdminLogoutFromHeader();
-    } else if (selection is WindowsAdminPage &&
-        selection != WindowsAdminPage.dashboard) {
-      final lock = _windowsAdminModuleLock(selection);
-      if (lock != null) {
-        await _openAdminModule(_windowsAdminModule(selection),
-          sectionKey: lock, sectionTitle: _windowsAdminModuleTitle(selection));
-      } else {
-        final module = selection == WindowsAdminPage.support
-            ? WindowsSupportScreen(inbox: _developerInbox) : _windowsAdminModule(selection);
-        await Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (appearanceContext) {
-            WindowsAppearance.watch(appearanceContext);
-            return module;
-          }));
+    if (_navBusy) return;
+    _navBusy = true;
+    try {
+      final selection = await _showWindowsAdminDrawer(context, allowAnalytics: true);
+      if (!mounted) return;
+      if (selection == _WindowsAdminDrawerAction.analytics) {
+        _navBusy = false;
+        await _openAdminAnalyticsGate();
+      } else if (selection == _WindowsAdminDrawerAction.logout) {
+        await _confirmAdminLogoutFromHeader();
+      } else if (selection is WindowsAdminPage &&
+          selection != WindowsAdminPage.dashboard) {
+        final lock = _windowsAdminModuleLock(selection);
+        if (lock != null) {
+          _navBusy = false;
+          await _openAdminModule(_windowsAdminModule(selection),
+            sectionKey: lock, sectionTitle: _windowsAdminModuleTitle(selection));
+        } else {
+          final module = selection == WindowsAdminPage.support
+              ? WindowsSupportScreen(inbox: _developerInbox) : _windowsAdminModule(selection);
+          await Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (appearanceContext) {
+              WindowsAppearance.watch(appearanceContext);
+              return module;
+            }));
+        }
       }
+    } finally {
+      _navBusy = false;
     }
   }
 
@@ -5875,16 +5888,22 @@ Future<void> _printIdCard() async {
     required String sectionKey,
     required String sectionTitle,
   }) async {
-    final unlocked = await _requireWindowsSectionPassword(
-      context,
-      sectionKey,
-      sectionTitle,
-    );
-    if (!unlocked || !mounted) return;
+    if (_navBusy) return;
+    _navBusy = true;
+    try {
+      final unlocked = await _requireWindowsSectionPassword(
+        context,
+        sectionKey,
+        sectionTitle,
+      );
+      if (!unlocked || !mounted) return;
 
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  page; }),
-    );
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  page; }),
+      );
+    } finally {
+      _navBusy = false;
+    }
   }
 
   @override
@@ -8359,43 +8378,56 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
     );
   }
 
+  bool _analyticsNavBusy = false;
+
   Future<void> _openAnalyticsDrawer() async {
-    final selection = await _showWindowsAdminDrawer(context, allowAnalytics: false);
-    if (!mounted || FirebaseFirestore.instance.activeProfileId != _analyticsProfile) return;
-    if (selection == _WindowsAdminDrawerAction.logout) {
-      await _windowsConfirmLogout(context);
-      return;
-    }
-    if (selection is! WindowsAdminPage) return;
-    if (selection == WindowsAdminPage.dashboard) {
-      Navigator.of(context).pop();
-      return;
-    }
-    final module = _windowsAdminModule(selection);
-    final lock = _windowsAdminModuleLock(selection);
-    if (lock != null) {
-      await _openAnalyticsModule(module, sectionKey: lock,
-        sectionTitle: _windowsAdminModuleTitle(selection));
-    } else {
-      await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (appearanceContext) {
-          WindowsAppearance.watch(appearanceContext);
-          return module;
-        }));
+    if (_analyticsNavBusy) return;
+    _analyticsNavBusy = true;
+    try {
+      final selection = await _showWindowsAdminDrawer(context, allowAnalytics: false);
+      if (!mounted || FirebaseFirestore.instance.activeProfileId != _analyticsProfile) return;
+      if (selection == _WindowsAdminDrawerAction.logout) {
+        await _windowsConfirmLogout(context);
+        return;
+      }
+      if (selection is! WindowsAdminPage) return;
+      if (selection == WindowsAdminPage.dashboard) {
+        WindowsAdminSecurity.clearPanelSession();
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        return;
+      }
+      final module = _windowsAdminModule(selection);
+      final lock = _windowsAdminModuleLock(selection);
+      if (lock != null) {
+        _analyticsNavBusy = false;
+        await _openAnalyticsModule(module, sectionKey: lock,
+          sectionTitle: _windowsAdminModuleTitle(selection));
+      } else {
+        WindowsAdminSecurity.clearPanelSession();
+        await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+          builder: (appearanceContext) {
+            WindowsAppearance.watch(appearanceContext);
+            return module;
+          }));
+      }
+    } finally {
+      _analyticsNavBusy = false;
     }
   }
 
   Future<void> _openAnalyticsSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  const AdminSettingsScreen(); },
-      ),
-    );
-
-    if (!mounted) return;
-    await _loadAcademicYearSettingsAndAnalytics();
-    if (!mounted) return;
-    setState(() {});
+    if (_analyticsNavBusy) return;
+    _analyticsNavBusy = true;
+    try {
+      WindowsAdminSecurity.clearPanelSession();
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  const AdminSettingsScreen(); },
+        ),
+      );
+    } finally {
+      _analyticsNavBusy = false;
+    }
   }
 
   Future<void> _openAnalyticsModule(
@@ -8403,16 +8435,23 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
     required String sectionKey,
     required String sectionTitle,
   }) async {
-    final unlocked = await _requireWindowsSectionPassword(
-      context,
-      sectionKey,
-      sectionTitle,
-    );
-    if (!unlocked || !mounted) return;
+    if (_analyticsNavBusy) return;
+    _analyticsNavBusy = true;
+    try {
+      final unlocked = await _requireWindowsSectionPassword(
+        context,
+        sectionKey,
+        sectionTitle,
+      );
+      if (!unlocked || !mounted) return;
 
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  page; }),
-    );
+      WindowsAdminSecurity.clearPanelSession();
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  page; }),
+      );
+    } finally {
+      _analyticsNavBusy = false;
+    }
   }
 
   @override
@@ -18411,17 +18450,20 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                             ),
                           );
                         },
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                         child: Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: WindowsAppearance.background(const Color(0xFF1F2C34)),
-                            borderRadius: BorderRadius.circular(12),
+                            color: WindowsAppearance.background(const Color(0xFF111B21)),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: WindowsAppearance.outline(Colors.white).withOpacity(0.08),
+                            ),
                           ),
                           child: Row(
                             children: [
-                              WindowsPersonAvatar(person: student, radius: 26),
+                              WindowsPersonAvatar(person: student, radius: 24),
                               const SizedBox(width: 14),
                               Expanded(
                                 child: Column(
@@ -18440,7 +18482,11 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      'Roll: ${student['rollNo'] ?? 'N/A'}',
+                                      [
+                                        if ((student['class']?.toString().trim() ?? '').isNotEmpty)
+                                          student['class'].toString().trim(),
+                                        'Roll: ${student['rollNo'] ?? 'N/A'}',
+                                      ].join(' • '),
                                       style: TextStyle(
                                         fontFamily: 'Segoe UI',
                                         color: WindowsAppearance.foreground(Colors.white60),

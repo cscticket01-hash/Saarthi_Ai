@@ -176,11 +176,20 @@ class WindowsDocumentTemplates {
     final entry = await IdCardCatalog.find(templateId);
     if (!entry.kinds.contains(kind) && !(plain && entry.id=='school-id-v1'))
       throw StateError('Selected template is not for this person category.');
-    final manifest = reviewed ?? await entry.manifest();
-    final backgrounds = await entry.backgrounds();
+    final manifestFuture = reviewed != null
+        ? Future<IdCardManifest>.value(reviewed)
+        : entry.manifest();
+    final backgroundsFuture = entry.backgrounds();
+    final loaded = await Future.wait<Object>([manifestFuture, backgroundsFuture]);
+    final manifest = loaded[0] as IdCardManifest;
+    final backgrounds = loaded[1] as Map<String, Uint8List>;
     final cardData = manifest.id == greenBlueStudentTemplateId || (kind=='studentId'&&IdCardCatalog.isGlobalId(manifest.id))
         ? await greenBlueStudentData(data) : data;
-    if(IdCardCatalog.isGlobalId(manifest.id))await IdCardCatalog.requireGlobalAccess(manifest.id);
+    if (IdCardCatalog.isGlobalId(manifest.id) &&
+        !_verifiedGlobalTemplates.contains(manifest.id)) {
+      await IdCardCatalog.requireGlobalAccess(manifest.id);
+      _verifiedGlobalTemplates.add(manifest.id);
+    }
     checkSchool();
     // School Data is authoritative; load only branding used by this manifest.
     String? source(String slot, String prefix) =>
@@ -416,6 +425,9 @@ class WindowsDocumentTemplates {
         : SchoolMediaBudgets.verifyGeneratedPdf(kind,bytes);
   }
 
+  static final Set<String> _verifiedGlobalTemplates = <String>{};
+  static final Map<String, Uint8List> _previewImageCache = <String, Uint8List>{};
+
   static Future<Uint8List?> _image(dynamic raw) async {
     final source = raw?.toString().trim() ?? '';
     if (source.startsWith('data:image/')) {
@@ -427,10 +439,18 @@ class WindowsDocumentTemplates {
     }
     final u = Uri.tryParse(raw?.toString() ?? '');
     if (u == null || u.scheme != 'https') return null;
+    final key = u.toString();
+    final cached = _previewImageCache[key];
+    if (cached != null) return cached;
     try {
-      return await schoolImageBytes(
-        u.toString(),
-      ).timeout(const Duration(seconds: 30), onTimeout: () => null);
+      final bytes = await schoolImageBytes(
+        key,
+      ).timeout(const Duration(seconds: 6), onTimeout: () => null);
+      if (bytes != null && bytes.isNotEmpty) {
+        if (_previewImageCache.length > 64) _previewImageCache.clear();
+        _previewImageCache[key] = bytes;
+      }
+      return bytes;
     } catch (_) {}
     return null;
   }
@@ -447,20 +467,22 @@ class WindowsDocumentTemplates {
   }
 
   static Future<Uint8List?> _personPhoto(Map<String, dynamic> data) async {
-    final url = data['photoUrl']?.toString().trim() ?? '';
-    if (url.isNotEmpty) {
-      final found=await _image(url);
-      if(found!=null)return found;
-    }
     final raw = data['photoBase64']?.toString().trim() ?? '';
     if (raw.isNotEmpty) {
-      final found=await _image(
+      final found = await _image(
         raw.startsWith('data:image/') ? raw : 'data:image/jpeg;base64,$raw',
       );
-      if(found!=null)return found;
+      if (found != null) return found;
     }
-    if(data['atomicPortrait'] is Map)
-      return AtomicPersonPortraitDelivery.cachedBytes(data);
+    if (data['atomicPortrait'] is Map) {
+      final cached = await AtomicPersonPortraitDelivery.cachedBytes(data);
+      if (cached != null && cached.isNotEmpty) return cached;
+    }
+    final url = data['photoUrl']?.toString().trim() ?? '';
+    if (url.isNotEmpty) {
+      final found = await _image(url);
+      if (found != null) return found;
+    }
     return null;
   }
 

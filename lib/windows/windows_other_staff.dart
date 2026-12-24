@@ -805,44 +805,97 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                       ),
                     Expanded(
                       child: ListView(
+                        padding: const EdgeInsets.all(12),
                         children: [
                           for (final person in staff)
-                            ListTile(
-                              onTap: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => WindowsPersonProfileScreen(
-                                      kind: WindowsPersonProfileKind.staff,
-                                      personId: person['id']?.toString() ?? '',
-                                      personData: person,
-                                      onShowAttendanceQr: person['active'] == false
-                                          ? null
-                                          : () => _attendanceQr(person),
+                            Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => WindowsPersonProfileScreen(
+                                        kind: WindowsPersonProfileKind.staff,
+                                        personId: person['id']?.toString() ?? '',
+                                        personData: person,
+                                        onShowAttendanceQr: person['active'] == false
+                                            ? null
+                                            : () => _attendanceQr(person),
+                                      ),
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: WindowsAppearance.background(const Color(0xFF111B21)),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: WindowsAppearance.outline(Colors.white).withOpacity(0.08),
                                     ),
                                   ),
-                                );
-                              },
-                              leading:
-                                  (person['photoUrl']?.toString().isNotEmpty ??
-                                      false)
-                                  ? schoolNetworkImage(
-                                      person['photoUrl'],
-                                      width: 48,
-                                      height: 48,
-                                      fit: BoxFit.cover,
-                                    )
-                                  : const Icon(Icons.person),
-                              title: Text(person['name']?.toString() ?? ''),
-                              subtitle: Text([
-                                if ((_confirmedUids[person['mobileStableId']]?.isNotEmpty ?? false) &&
-                                    (person['employeeId']?.toString().trim().isNotEmpty ?? false))
-                                  person['employeeId'].toString().trim(),
-                                if (OtherStaffDirectory.suggestedDesignation(person).isNotEmpty)
-                                  OtherStaffDirectory.suggestedDesignation(person)
-                                else
-                                  OtherStaffDirectory.categoryFor(person),
-                              ].join(' • ')),
-                              trailing: const Icon(Icons.chevron_right_rounded),
+                                  child: Row(
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 24,
+                                        backgroundColor: WindowsAppearance.primary.withValues(alpha: 0.16),
+                                        child: (person['photoUrl']?.toString().isNotEmpty ?? false)
+                                            ? ClipOval(
+                                                child: schoolNetworkImage(
+                                                  person['photoUrl'],
+                                                  width: 48,
+                                                  height: 48,
+                                                  fit: BoxFit.cover,
+                                                ),
+                                              )
+                                            : Icon(Icons.person, color: WindowsAppearance.primary),
+                                      ),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              person['name']?.toString() ?? '',
+                                              style: TextStyle(
+                                                fontFamily: 'Segoe UI',
+                                                color: WindowsAppearance.foreground(Colors.white),
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 15,
+                                              ),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              [
+                                                if ((_confirmedUids[person['mobileStableId']]?.isNotEmpty ?? false) &&
+                                                    (person['employeeId']?.toString().trim().isNotEmpty ?? false))
+                                                  person['employeeId'].toString().trim(),
+                                                if (OtherStaffDirectory.suggestedDesignation(person).isNotEmpty)
+                                                  OtherStaffDirectory.suggestedDesignation(person)
+                                                else
+                                                  OtherStaffDirectory.categoryFor(person),
+                                              ].join(' • '),
+                                              style: TextStyle(
+                                                fontFamily: 'Segoe UI',
+                                                color: WindowsAppearance.foreground(Colors.white60),
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        color: WindowsAppearance.foreground(Colors.white54),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
                         ],
                       ),

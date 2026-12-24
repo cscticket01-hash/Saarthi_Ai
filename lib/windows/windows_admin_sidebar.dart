@@ -31,52 +31,75 @@ class WindowsAdminSidebar extends StatelessWidget {
     (WindowsAdminPage.templates, 'Templates', 'ID cards, report cards & receipts', Icons.dashboard_customize_rounded, Color(0xFFCE93D8)),
   ];
   @override
-  Widget build(BuildContext context) { WindowsAppearance.watch(context); return  SizedBox(
+  Widget build(BuildContext context) { WindowsAppearance.watch(context); return SizedBox(
     width: width,
-    child: LiquidGlassSurface(
-      enabled: WindowsAppearance.presetId == 'midnight-glass' || WindowsAppearance.presetId == 'aurora-liquid-glass',
-      radius: 0,
-      child: ColoredBox(color: WindowsAppearance.background(const Color(0xFF06131A)), child: SafeArea(
-      child: Column(children: [
-        Expanded(child: ListView(padding: EdgeInsets.zero, children: [header,
-          for (final entry in const <(WindowsAdminPage?, String, String, IconData, Color)>[
-            ...entries,
-            (null, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
-          ]) Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            child: Material(color: WindowsAppearance.primary.withValues(alpha: .07),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: WindowsAppearance.primary.withValues(alpha: .18))),
-              child: ListTile(key: ValueKey('admin-nav-${entry.$1?.name ?? 'mobileLoginCodes'}'),
-                leading: Icon(entry.$4, color: WindowsAppearance.primary),
-                title: ui.Text(entry.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 12.5, fontWeight: FontWeight.w800)),
-                subtitle: ui.Text(entry.$3, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 10, color: WindowsAppearance.foreground(Colors.white54))),
-                trailing: Icon(Icons.chevron_right_rounded, color: WindowsAppearance.primary),
-                onTap: () {
-                  if (entry.$1 == null) {
-                    if (Scaffold.maybeOf(context)?.isDrawerOpen == true) {
-                      Scaffold.maybeOf(context)?.closeDrawer();
-                    }
-                    Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => const WindowsMobileLoginCodes(),
-                    ));
-                  } else {
-                    onSelected(entry.$1!);
-                  }
-                }),
+    child: Material(
+      color: WindowsAppearance.background(const Color(0xFF06131A)),
+      clipBehavior: Clip.hardEdge,
+      child: SafeArea(
+        child: Column(children: [
+          header,
+          const Divider(height: 1),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(top: 4, bottom: 8),
+              physics: const ClampingScrollPhysics(),
+              children: [
+                for (final entry in const <(WindowsAdminPage?, String, String, IconData, Color)>[
+                  ...entries,
+                  (null, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
+                ]) Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  child: Material(
+                    color: WindowsAppearance.primary.withValues(alpha: .07),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(color: WindowsAppearance.primary.withValues(alpha: .18)),
+                    ),
+                    child: ListTile(
+                      key: ValueKey('admin-nav-${entry.$1?.name ?? 'mobileLoginCodes'}'),
+                      leading: Icon(entry.$4, color: WindowsAppearance.primary),
+                      title: ui.Text(entry.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 12.5, fontWeight: FontWeight.w800)),
+                      subtitle: ui.Text(entry.$3, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 10, color: WindowsAppearance.foreground(Colors.white54))),
+                      trailing: Icon(Icons.chevron_right_rounded, color: WindowsAppearance.primary),
+                      onTap: () {
+                        if (entry.$1 == null) {
+                          if (Scaffold.maybeOf(context)?.isDrawerOpen == true) {
+                            Scaffold.maybeOf(context)?.closeDrawer();
+                          }
+                          Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => const WindowsMobileLoginCodes(),
+                          ));
+                        } else {
+                          onSelected(entry.$1!);
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ])),
-        const Divider(height: 1),
-         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: ui.Text('Vidya Saarthi • School Management', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white38), fontSize: 10))),
-        Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-          child: SizedBox(width: double.infinity, child: TextButton.icon(
-            key: const ValueKey('admin-logout'), onPressed: onLogout,
-            style: TextButton.styleFrom(foregroundColor: WindowsAppearance.primary),
-            icon: const Icon(Icons.logout_rounded), label: const ui.Text('Logout')))),
-      ]),
-    ))),
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: ui.Text('Vidya Saarthi • School Management', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white38), fontSize: 10)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: TextButton.icon(
+                key: const ValueKey('admin-logout'),
+                onPressed: onLogout,
+                style: TextButton.styleFrom(foregroundColor: WindowsAppearance.primary),
+                icon: const Icon(Icons.logout_rounded),
+                label: const ui.Text('Logout'),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    ),
   ); }
 }

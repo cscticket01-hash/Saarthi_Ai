@@ -236,6 +236,31 @@ class _AppDownloadButtonsState extends State<AppDownloadButtons> {
   final Map<String, int> _totals = {};
   final Map<String, String> _errors = {};
   final Set<String> _transferred = {};
+  final Map<String, String> _latestVersions = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLatestVersion('windows', 'windows_update');
+    _loadLatestVersion('android', 'android_update');
+  }
+
+  Future<void> _loadLatestVersion(String platform, String docId) async {
+    try {
+      final res = await http
+          .get(Uri.parse(
+              'https://firestore.googleapis.com/v1/projects/saarthi-ai-df12b/databases/(default)/documents/app_config/$docId'))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return;
+      final d = jsonDecode(res.body);
+      final ver = d is Map
+          ? (d['fields'] as Map?)?['versionName']?['stringValue']?.toString().trim()
+          : null;
+      if (ver != null && ver.isNotEmpty && mounted) {
+        setState(() => _latestVersions[platform] = ver);
+      }
+    } catch (_) {}
+  }
 
   String _displayBytes(int bytes) =>
       '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
@@ -362,11 +387,12 @@ class _AppDownloadButtonsState extends State<AppDownloadButtons> {
                 ? '${_displayBytes(received)} received'
                 : 'Preparing secure download…';
 
+    final ver = _latestVersions[platform];
     return _AnimatedDownloadCard(
       title: windows ? 'Windows App' : 'Android App',
       subtitle: windows
-          ? 'Windows desktop installer'
-          : 'Student Android application',
+          ? (ver != null ? 'Windows desktop installer • v$ver' : 'Windows desktop installer')
+          : (ver != null ? 'Student Android application • v$ver' : 'Student Android application'),
       icon: windows ? Icons.desktop_windows_rounded : Icons.android_rounded,
       accent: windows ? const Color(0xFF1475F5) : const Color(0xFF16A76B),
       busy: busy,

@@ -82,7 +82,7 @@ class _NativeIdCardPreviewState extends State<NativeIdCardPreview> {
       if (qr.isEmpty) return const SizedBox.shrink();
       final side = math.min(r.contentWidth, r.contentHeight);
       final pad = IdCardIdentity.isGlobalId(widget.template.id)
-          ? IdCardLayout.qrPadding(qr, side)
+          ? math.max(4.0, IdCardLayout.qrPadding(qr, side))
           : 4.0;
       return Center(
         child: SizedBox.square(

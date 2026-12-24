@@ -17,6 +17,9 @@ Duration managedSchoolRequestTimeout(String action) {
   return const {
         'mobile_complaint',
         'mobile_complaints',
+        'mobile_login_otp_options',
+        'mobile_login_otp_email',
+        'mobile_login_otp_school',
         'mobile_login',
         'mobile_refresh',
         'mobile_dashboard',
