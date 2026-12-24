@@ -19,6 +19,63 @@ Future<File> downloadVerifiedWindowsInstaller({
   Duration idleTimeout = const Duration(seconds: 30),
   Duration overallTimeout = const Duration(minutes: 15),
   void Function(double progress)? onProgress,
+}) {
+  return _downloadVerifiedWindowsAsset(
+    url: url,
+    digest: digest,
+    sizeBytes: sizeBytes,
+    destination: destination,
+    expectedAssetPattern: (version) => 'Vidya_Saarthi_Setup_$version.exe',
+    client: client,
+    createClient: createClient,
+    headerTimeout: headerTimeout,
+    idleTimeout: idleTimeout,
+    overallTimeout: overallTimeout,
+    onProgress: onProgress,
+  );
+}
+
+/// Downloads a verified Windows `data/` delta patch ZIP from GitHub Releases.
+Future<File> downloadVerifiedWindowsPatchZip({
+  required String url,
+  required String digest,
+  required int sizeBytes,
+  required File destination,
+  http.Client? client,
+  http.Client Function()? createClient,
+  Duration headerTimeout = const Duration(seconds: 30),
+  Duration idleTimeout = const Duration(seconds: 30),
+  Duration overallTimeout = const Duration(minutes: 10),
+  void Function(double progress)? onProgress,
+}) {
+  return _downloadVerifiedWindowsAsset(
+    url: url,
+    digest: digest,
+    sizeBytes: sizeBytes,
+    destination: destination,
+    expectedAssetPattern: (version) =>
+        'Vidya_Saarthi_Windows_Patch_$version.zip',
+    client: client,
+    createClient: createClient,
+    headerTimeout: headerTimeout,
+    idleTimeout: idleTimeout,
+    overallTimeout: overallTimeout,
+    onProgress: onProgress,
+  );
+}
+
+Future<File> _downloadVerifiedWindowsAsset({
+  required String url,
+  required String digest,
+  required int sizeBytes,
+  required File destination,
+  required String Function(String version) expectedAssetPattern,
+  http.Client? client,
+  http.Client Function()? createClient,
+  Duration headerTimeout = const Duration(seconds: 30),
+  Duration idleTimeout = const Duration(seconds: 30),
+  Duration overallTimeout = const Duration(minutes: 15),
+  void Function(double progress)? onProgress,
 }) async {
   final uri = Uri.tryParse(url);
   final hash = digest.replaceFirst('sha256:', '');
@@ -28,9 +85,12 @@ Future<File> downloadVerifiedWindowsInstaller({
       uri.userInfo.isNotEmpty ||
       uri.hasQuery ||
       uri.hasFragment ||
-      !RegExp(
-        r'^/cscticket01-hash/Saarthi_Ai/releases/download/windows-v[0-9]+\.[0-9]+\.[0-9]+/Vidya_Saarthi_Setup_[0-9]+\.[0-9]+\.[0-9]+\.exe$',
-      ).hasMatch(uri.path) ||
+      uri.pathSegments.length != 6 ||
+      uri.pathSegments[0] != 'cscticket01-hash' ||
+      uri.pathSegments[1] != 'Saarthi_Ai' ||
+      uri.pathSegments[2] != 'releases' ||
+      uri.pathSegments[3] != 'download' ||
+      !RegExp(r'^windows-v[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(uri.pathSegments[4]) ||
       !RegExp(r'^[a-f0-9]{64}$').hasMatch(hash) ||
       sizeBytes <= 0) {
     throw StateError(
@@ -39,7 +99,7 @@ Future<File> downloadVerifiedWindowsInstaller({
   }
   final parts = uri.pathSegments;
   final version = parts[4].substring('windows-v'.length);
-  if (parts[5] != 'Vidya_Saarthi_Setup_$version.exe')
+  if (parts[5] != expectedAssetPattern(version))
     throw StateError('Installer version does not match its release.');
   final targetKey = destination.absolute.path;
   if (!_activeInstallerTargets.add(targetKey))

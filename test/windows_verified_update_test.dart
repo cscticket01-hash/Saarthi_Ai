@@ -135,4 +135,18 @@ void main() {
       throwsStateError,
     );
   });
+
+  test('verified delta patch zip downloads only after hash and size check', () async {
+    const patchUrl =
+        'https://github.com/cscticket01-hash/Saarthi_Ai/releases/download/windows-v2.1.999/Vidya_Saarthi_Windows_Patch_2.1.999.zip';
+    final target = File('${dir.path}/patch.zip');
+    final file = await downloadVerifiedWindowsPatchZip(
+      url: patchUrl,
+      digest: 'sha256:$digest',
+      sizeBytes: bytes.length,
+      destination: target,
+      client: MockClient((_) async => http.Response.bytes(bytes, 200)),
+    );
+    expect(await file.readAsBytes(), bytes);
+  });
 }

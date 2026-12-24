@@ -78,4 +78,42 @@ void main() {
       windowsRelease('2.1.223', includeInstaller: false),
     ]), isNull);
   });
+
+  test('picks up verified delta patch zip and manifest when present', () {
+    final selected = latestPublishedWindowsInstaller([
+      {
+        'tag_name': 'windows-v2.1.250',
+        'draft': false,
+        'prerelease': false,
+        'body': 'Patch release',
+        'assets': [
+          {
+            'name': 'Vidya_Saarthi_Setup_2.1.250.exe',
+            'browser_download_url':
+                'https://github.com/cscticket01-hash/Saarthi_Ai/releases/download/windows-v2.1.250/Vidya_Saarthi_Setup_2.1.250.exe',
+            'size': 80000000,
+            'digest': 'sha256:exe-digest',
+          },
+          {
+            'name': 'Vidya_Saarthi_Windows_Patch_2.1.250.zip',
+            'browser_download_url':
+                'https://github.com/cscticket01-hash/Saarthi_Ai/releases/download/windows-v2.1.250/Vidya_Saarthi_Windows_Patch_2.1.250.zip',
+            'size': 4500000,
+            'digest': 'sha256:patch-digest',
+          },
+          {
+            'name': 'windows_patch_manifest.json',
+            'browser_download_url':
+                'https://github.com/cscticket01-hash/Saarthi_Ai/releases/download/windows-v2.1.250/windows_patch_manifest.json',
+            'size': 150,
+          },
+        ],
+      },
+    ]);
+    expect(selected, isNotNull);
+    expect(selected!.hasPatch, true);
+    expect(selected.patchFileName, 'Vidya_Saarthi_Windows_Patch_2.1.250.zip');
+    expect(selected.patchSizeBytes, 4500000);
+    expect(selected.patchDigest, 'sha256:patch-digest');
+  });
 }

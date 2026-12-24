@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 const String windowsAppVersion = String.fromEnvironment(
@@ -20,6 +22,11 @@ class WindowsUpdateInfo {
     required this.releaseNotes,
     this.sha256Digest = '',
     this.sizeBytes = 0,
+    this.patchDownloadUrl = '',
+    this.patchFileName = '',
+    this.patchSha256Digest = '',
+    this.patchSizeBytes = 0,
+    this.patchManifestUrl = '',
   });
 
   final String latestVersion;
@@ -28,6 +35,18 @@ class WindowsUpdateInfo {
   final String releaseNotes;
   final String sha256Digest;
   final int sizeBytes;
+  final String patchDownloadUrl;
+  final String patchFileName;
+  final String patchSha256Digest;
+  final int patchSizeBytes;
+  final String patchManifestUrl;
+
+  bool get hasPatch =>
+      patchDownloadUrl.isNotEmpty &&
+      patchFileName.isNotEmpty &&
+      patchSha256Digest.isNotEmpty &&
+      patchSizeBytes > 0 &&
+      patchManifestUrl.isNotEmpty;
 
   bool get updateAvailable =>
       WindowsUpdateService.compareVersions(latestVersion, windowsAppVersion) >
@@ -142,6 +161,11 @@ class WindowsUpdateService {
             releaseNotes: selected.notes,
             sha256Digest: selected.digest,
             sizeBytes: selected.sizeBytes,
+            patchDownloadUrl: selected.patchUrl,
+            patchFileName: selected.patchFileName,
+            patchSha256Digest: selected.patchDigest,
+            patchSizeBytes: selected.patchSizeBytes,
+            patchManifestUrl: selected.patchManifestUrl,
           );
         }
 
@@ -260,6 +284,171 @@ class WindowsUpdateService {
     return future;
   }
 
+  /// Computes a deterministic SHA-256 fingerprint of root `.exe` and `.dll`
+  /// files in [appDir] to verify native ABI compatibility before delta patching.
+  static Future<String> computeLocalNativeAbiHash(Directory appDir) async {
+    if (!await appDir.exists()) return '';
+    final entries = <File>[];
+    await for (final entity in appDir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final lower = entity.path.split(Platform.pathSeparator).last.toLowerCase();
+      if (lower.endsWith('.exe') || lower.endsWith('.dll')) {
+        entries.add(entity);
+      }
+    }
+    entries.sort((a, b) {
+      final na = a.path.split(Platform.pathSeparator).last.toLowerCase();
+      final nb = b.path.split(Platform.pathSeparator).last.toLowerCase();
+      return na.compareTo(nb);
+    });
+    final buffer = StringBuffer();
+    for (final file in entries) {
+      final name = file.path.split(Platform.pathSeparator).last.toLowerCase();
+      final digest = await sha256.bind(file.openRead()).first;
+      buffer.write('$name:$digest\n');
+    }
+    return sha256.convert(utf8.encode(buffer.toString())).toString();
+  }
+
+  static Future<bool> _isDirectoryWritable(Directory dir) async {
+    try {
+      final probe = File(
+        '${dir.path}${Platform.pathSeparator}.saarthi_write_probe_${pid}_${DateTime.now().microsecondsSinceEpoch}',
+      );
+      await probe.writeAsString('ok', flush: true);
+      await probe.delete();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> _fetchPatchManifest(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme != 'https' || uri.host != 'github.com') {
+      return null;
+    }
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.userAgentHeader, 'Vidya-Saarthi-Windows/$windowsAppVersion');
+      final res = await req.close().timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return null;
+      final body = await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 15));
+      final decoded = jsonDecode(body);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<bool> _tryApplyDeltaPatch(WindowsUpdateInfo update) async {
+    if (!update.hasPatch) return false;
+    final exeFile = File(Platform.resolvedExecutable);
+    final appDir = exeFile.parent;
+    if (!await _isDirectoryWritable(appDir)) return false;
+
+    final manifest = await _fetchPatchManifest(update.patchManifestUrl);
+    if (manifest == null) return false;
+    final remoteAbi = manifest['nativeAbiHash']?.toString().trim().toLowerCase() ?? '';
+    final manifestVersion = manifest['version']?.toString().trim() ?? '';
+    if (remoteAbi.length != 64 || manifestVersion != update.latestVersion) {
+      return false;
+    }
+
+    final localAbi = await computeLocalNativeAbiHash(appDir);
+    if (localAbi != remoteAbi) return false;
+
+    final tempPath = Directory.systemTemp.path;
+    final zipFile = File('$tempPath${Platform.pathSeparator}${update.patchFileName}');
+    final stageDir = Directory('$tempPath${Platform.pathSeparator}Vidya_Saarthi_Patch_${update.latestVersion}');
+    try {
+      await downloadVerifiedWindowsPatchZip(
+        url: update.patchDownloadUrl,
+        digest: update.patchSha256Digest,
+        sizeBytes: update.patchSizeBytes,
+        destination: zipFile,
+        onProgress: (value) {
+          state.value = WindowsUpdateRuntimeState(
+            phase: WindowsUpdatePhase.downloading,
+            update: update,
+            progress: value.clamp(0.0, 1.0).toDouble(),
+            message: 'Chhota delta patch download ho raha hai...',
+          );
+        },
+      );
+
+      if (await stageDir.exists()) {
+        await stageDir.delete(recursive: true);
+      }
+      await stageDir.create(recursive: true);
+      await extractFileToDisk(zipFile.path, stageDir.path);
+
+      final stagedData = Directory('${stageDir.path}${Platform.pathSeparator}data');
+      final stagedAppSo = File('${stagedData.path}${Platform.pathSeparator}app.so');
+      if (!await stagedData.exists() || !await stagedAppSo.exists()) {
+        return false;
+      }
+
+      state.value = WindowsUpdateRuntimeState(
+        phase: WindowsUpdatePhase.launchingInstaller,
+        update: update,
+        progress: 1,
+        message: 'Delta patch apply ho raha hai, app restart hoga...',
+      );
+
+      final appDataDir = '${appDir.path}${Platform.pathSeparator}data';
+      final backupDir = '${appDir.path}${Platform.pathSeparator}data.bak';
+      final scriptFile = File('$tempPath${Platform.pathSeparator}saarthi_apply_patch_$pid.ps1');
+      final escapedStageData = stagedData.path.replaceAll("'", "''");
+      final escapedAppData = appDataDir.replaceAll("'", "''");
+      final escapedBackup = backupDir.replaceAll("'", "''");
+      final escapedExe = exeFile.path.replaceAll("'", "''");
+      final escapedZip = zipFile.path.replaceAll("'", "''");
+      final escapedStageRoot = stageDir.path.replaceAll("'", "''");
+
+      final script = '''
+\$ErrorActionPreference = 'Stop'
+try { Wait-Process -Id $pid -Timeout 15 -ErrorAction SilentlyContinue } catch {}
+Start-Sleep -Milliseconds 600
+try {
+  if (Test-Path -LiteralPath '$escapedBackup') { Remove-Item -LiteralPath '$escapedBackup' -Recurse -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath '$escapedAppData') { Rename-Item -LiteralPath '$escapedAppData' -NewName 'data.bak' -Force }
+  Copy-Item -LiteralPath '$escapedStageData' -Destination '$escapedAppData' -Recurse -Force
+  if (Test-Path -LiteralPath '$escapedBackup') { Remove-Item -LiteralPath '$escapedBackup' -Recurse -Force -ErrorAction SilentlyContinue }
+} catch {
+  if ((Test-Path -LiteralPath '$escapedBackup') -and (-not (Test-Path -LiteralPath '$escapedAppData'))) {
+    Rename-Item -LiteralPath '$escapedBackup' -NewName 'data' -Force -ErrorAction SilentlyContinue
+  }
+}
+Remove-Item -LiteralPath '$escapedZip' -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath '$escapedStageRoot' -Recurse -Force -ErrorAction SilentlyContinue
+Start-Process -FilePath '$escapedExe'
+Remove-Item -LiteralPath \$MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+''';
+      await scriptFile.writeAsString(script, flush: true);
+      await Process.start(
+        'powershell.exe',
+        <String>[
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-WindowStyle',
+          'Hidden',
+          '-File',
+          scriptFile.path,
+        ],
+        mode: ProcessStartMode.detached,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> _runInstall(WindowsUpdateInfo update) async {
     state.value = WindowsUpdateRuntimeState(
       phase: WindowsUpdatePhase.downloading,
@@ -269,6 +458,17 @@ class WindowsUpdateService {
     );
 
     try {
+      if (await _tryApplyDeltaPatch(update)) {
+        state.value = WindowsUpdateRuntimeState(
+          phase: WindowsUpdatePhase.upToDate,
+          update: update,
+          progress: 1,
+          message: 'Delta patch ready. App restart ho raha hai...',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        exit(0);
+      }
+
       final installer = await download(
         update,
         onProgress: (value) {

@@ -911,7 +911,79 @@ class WindowsAppUpdateCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
               ],
-
+              if (update != null &&
+                  update.releaseNotes.trim().isNotEmpty &&
+                  (update.updateAvailable ||
+                      state.phase == WindowsUpdatePhase.upToDate)) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: WindowsAppearance.foreground(Colors.white)
+                        .withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: WindowsAppearance.foreground(Colors.white12),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.new_releases_outlined,
+                            size: 16,
+                            color: WindowsAppearance.resolve(
+                              const Color(0xFF9DB9E8),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            "What's New (v${update.latestVersion})",
+                            style: TextStyle(
+                              fontFamily: 'Segoe UI',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: WindowsAppearance.foreground(Colors.white),
+                            ),
+                          ),
+                          if (update.hasPatch) ...[
+                            const Spacer(),
+                            Text(
+                              'Delta Patch ~${(update.patchSizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+                              style: TextStyle(
+                                fontFamily: 'Segoe UI',
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF43DBAA),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 150),
+                        child: SingleChildScrollView(
+                          child: SelectableText(
+                            update.releaseNotes.trim(),
+                            style: TextStyle(
+                              fontFamily: 'Segoe UI',
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: WindowsAppearance.foreground(
+                                Colors.white70,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
             ],
           ),
           actions: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

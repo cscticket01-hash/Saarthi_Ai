@@ -364,6 +364,41 @@ jobs:
           if (Test-Path $zip) { Remove-Item $zip -Force }
           Compress-Archive -Path "$release\*" -DestinationPath $zip -CompressionLevel Optimal
 
+      - name: Create Windows Delta Patch ZIP & Manifest
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = (Resolve-Path 'build\windows\x64\runner\Release').Path
+          $version = '${{ steps.app_version.outputs.version }}'
+          $patchName = "Vidya_Saarthi_Windows_Patch_$version.zip"
+          $patchZip = "build\$patchName"
+          if (Test-Path $patchZip) { Remove-Item $patchZip -Force }
+          Compress-Archive -Path "$release\data" -DestinationPath $patchZip -CompressionLevel Optimal
+
+          $nativeFiles = Get-ChildItem -Path $release -File |
+            Where-Object { $_.Extension.ToLowerInvariant() -in '.exe', '.dll' } |
+            Sort-Object { $_.Name.ToLowerInvariant() }
+          $lines = New-Object System.Text.StringBuilder
+          foreach ($file in $nativeFiles) {
+            $fileHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            [void]$lines.Append("$($file.Name.ToLowerInvariant()):$fileHash`n")
+          }
+          $sha = [System.Security.Cryptography.SHA256]::Create()
+          try {
+            $abiBytes = [System.Text.Encoding]::UTF8.GetBytes($lines.ToString())
+            $nativeAbiHash = ([System.BitConverter]::ToString($sha.ComputeHash($abiBytes))).Replace('-', '').ToLowerInvariant()
+          } finally {
+            $sha.Dispose()
+          }
+
+          $manifest = [ordered]@{
+            version = $version
+            patchFile = $patchName
+            nativeAbiHash = $nativeAbiHash
+          } | ConvertTo-Json -Compress
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path (Resolve-Path 'build').Path 'windows_patch_manifest.json'), $manifest, $utf8NoBom)
+
       - name: Install Inno Setup
         shell: powershell
         run: |
@@ -467,6 +502,8 @@ jobs:
           path: |
             build/Vidya_Saarthi_Setup_${{ steps.app_version.outputs.version }}.exe
             build/Vidya_Saarthi_Windows_Portable_${{ steps.app_version.outputs.version }}.zip
+            build/Vidya_Saarthi_Windows_Patch_${{ steps.app_version.outputs.version }}.zip
+            build/windows_patch_manifest.json
             build/SHA256SUMS.txt
           retention-days: 30
           if-no-files-found: error
@@ -489,6 +526,8 @@ jobs:
           files: |
             build/Vidya_Saarthi_Setup_${{ steps.app_version.outputs.version }}.exe
             build/Vidya_Saarthi_Windows_Portable_${{ steps.app_version.outputs.version }}.zip
+            build/Vidya_Saarthi_Windows_Patch_${{ steps.app_version.outputs.version }}.zip
+            build/windows_patch_manifest.json
             build/SHA256SUMS.txt
             school-backend/managed/SaarthiManagedAll.gs
             school-backend/managed/appsscript.json
