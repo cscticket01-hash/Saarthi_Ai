@@ -592,7 +592,9 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final phoneCtrl = TextEditingController(
       text: (_person['parentContact'] ?? _person['phone'] ?? _person['mobile'] ?? '').toString(),
     );
-    final emailCtrl = TextEditingController(text: (_person['email'] ?? '').toString().toLowerCase());
+    final emailCtrl = TextEditingController(
+      text: (_person['guardianEmail'] ?? _person['parentEmail'] ?? _person['email'] ?? '').toString().toLowerCase(),
+    );
     final addressCtrl = TextEditingController(
       text: toTitleCaseAddress((_person['address'] ?? _person['streetAddress'] ?? '').toString()),
     );
@@ -609,7 +611,19 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final rawHostel = (_person['hostelFacility']?.toString().trim() ?? '').toLowerCase();
     var hostelFacility = rawHostel == 'yes' ? 'Yes' : 'No';
 
-    final classCtrl = TextEditingController(text: (_person['class'] ?? '').toString().toUpperCase());
+    const studentClasses = <String>[
+      'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6',
+      'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12',
+    ];
+    final rawClass = (_person['class'] ?? 'Class 1').toString().trim();
+    var selectedClass = studentClasses.firstWhere(
+      (c) => c.toUpperCase() == rawClass.toUpperCase(),
+      orElse: () => rawClass.isEmpty ? 'Class 1' : rawClass,
+    );
+    final classOptions = <String>[
+      ...studentClasses,
+      if (!studentClasses.contains(selectedClass)) selectedClass,
+    ];
     final rollCtrl = TextEditingController(text: (_person['rollNo'] ?? '').toString().toUpperCase());
     final fatherCtrl = TextEditingController(text: (_person['fatherName'] ?? _person['parentName'] ?? '').toString().toUpperCase());
     final motherCtrl = TextEditingController(text: (_person['motherName'] ?? '').toString().toUpperCase());
@@ -618,7 +632,33 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final subjectCtrl = TextEditingController(text: (_person['subject'] ?? '').toString().toUpperCase());
     final qualCtrl = TextEditingController(text: (_person['qualification'] ?? '').toString().toUpperCase());
     final classesCtrl = TextEditingController(text: (_person['assignedClasses'] ?? '').toString().toUpperCase());
-    final roleCtrl = TextEditingController(text: (_person['role'] ?? '').toString().toUpperCase());
+    var employmentType = (_person['employmentType']?.toString().trim().isNotEmpty == true)
+        ? _person['employmentType'].toString().trim()
+        : 'Permanent';
+    if (!const ['Permanent', 'Contractual', 'Guest'].contains(employmentType)) {
+      employmentType = 'Permanent';
+    }
+    var teacherStatus = (_person['status']?.toString().trim().isNotEmpty == true)
+        ? _person['status'].toString().trim()
+        : 'Active';
+    if (!const ['Active', 'On Leave', 'Inactive'].contains(teacherStatus)) {
+      teacherStatus = 'Active';
+    }
+    const staffDesignations = <String>[
+      'Office Staff', 'Other Staff', 'Driver', 'Peon', 'Principal', 'Guard', 'Support Staff', 'Other',
+    ];
+    final rawStaffDesig = (_person['designation'] ?? '').toString().trim();
+    var staffDesignation = staffDesignations.firstWhere(
+      (d) => d.toLowerCase() == rawStaffDesig.toLowerCase(),
+      orElse: () => rawStaffDesig.isNotEmpty
+          ? rawStaffDesig
+          : ((_person['role'] == 'Office staff') ? 'Office Staff' : 'Other Staff'),
+    );
+    final staffDesignationOptions = <String>[
+      ...staffDesignations,
+      if (!staffDesignations.contains(staffDesignation)) staffDesignation,
+    ];
+    var staffRole = staffDesignation == 'Office Staff' ? 'Office staff' : 'Other staff';
 
     final saved = await showDialog<bool>(
       context: context,
@@ -645,18 +685,25 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                     Row(
                       children: [
                         Expanded(
-                          child: TextField(
-                            controller: classCtrl,
-                            inputFormatters: const [UpperCaseTextFormatter()],
+                          child: DropdownButtonFormField<String>(
+                            value: selectedClass,
                             decoration: const InputDecoration(labelText: 'Class'),
+                            items: [
+                              for (final c in classOptions)
+                                DropdownMenuItem(value: c, child: Text(c)),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setDlg(() => selectedClass = v);
+                            },
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: TextField(
                             controller: rollCtrl,
-                            inputFormatters: const [UpperCaseTextFormatter()],
-                            decoration: const InputDecoration(labelText: 'Roll No'),
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            decoration: const InputDecoration(labelText: 'Roll No *'),
                           ),
                         ),
                       ],
@@ -665,7 +712,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                     TextField(
                       controller: fatherCtrl,
                       inputFormatters: const [UpperCaseTextFormatter()],
-                      decoration: const InputDecoration(labelText: 'Father / Parent Name'),
+                      decoration: const InputDecoration(labelText: "Parent's / Guardian Name *"),
                     ),
                     const SizedBox(height: 10),
                     TextField(
@@ -688,21 +735,35 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                     const SizedBox(height: 10),
                 ] else if (widget.kind == WindowsPersonProfileKind.teacher) ...[
                   TextField(
+                    controller: fatherCtrl,
+                    inputFormatters: const [UpperCaseTextFormatter()],
+                    decoration: const InputDecoration(labelText: 'Father Name'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
                     controller: designationCtrl,
                     inputFormatters: const [UpperCaseTextFormatter()],
                     decoration: const InputDecoration(labelText: 'Designation'),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: subjectCtrl,
-                    inputFormatters: const [UpperCaseTextFormatter()],
-                    decoration: const InputDecoration(labelText: 'Subject'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: qualCtrl,
-                    inputFormatters: const [UpperCaseTextFormatter()],
-                    decoration: const InputDecoration(labelText: 'Qualification'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: subjectCtrl,
+                          inputFormatters: const [UpperCaseTextFormatter()],
+                          decoration: const InputDecoration(labelText: 'Subject / Department *'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: qualCtrl,
+                          inputFormatters: const [UpperCaseTextFormatter()],
+                          decoration: const InputDecoration(labelText: 'Qualification'),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -711,17 +772,68 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                     decoration: const InputDecoration(labelText: 'Assigned Classes'),
                   ),
                   const SizedBox(height: 10),
-                ] else ...[
-                  TextField(
-                    controller: roleCtrl,
-                    inputFormatters: const [UpperCaseTextFormatter()],
-                    decoration: const InputDecoration(labelText: 'Role'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: employmentType,
+                          decoration: const InputDecoration(labelText: 'Employment Type'),
+                          items: const [
+                            DropdownMenuItem(value: 'Permanent', child: Text('Permanent')),
+                            DropdownMenuItem(value: 'Contractual', child: Text('Contractual')),
+                            DropdownMenuItem(value: 'Guest', child: Text('Guest')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setDlg(() => employmentType = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: teacherStatus,
+                          decoration: const InputDecoration(labelText: 'Status'),
+                          items: const [
+                            DropdownMenuItem(value: 'Active', child: Text('Active')),
+                            DropdownMenuItem(value: 'On Leave', child: Text('On Leave')),
+                            DropdownMenuItem(value: 'Inactive', child: Text('Inactive')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setDlg(() => teacherStatus = v);
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: designationCtrl,
-                    inputFormatters: const [UpperCaseTextFormatter()],
-                    decoration: const InputDecoration(labelText: 'Designation'),
+                ] else ...[
+                  DropdownButtonFormField<String>(
+                    value: staffDesignation,
+                    decoration: const InputDecoration(labelText: 'Designation *'),
+                    items: [
+                      for (final d in staffDesignationOptions)
+                        DropdownMenuItem(value: d, child: Text(d)),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setDlg(() {
+                        staffDesignation = v;
+                        staffRole = v == 'Office Staff' ? 'Office staff' : 'Other staff';
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: employmentType,
+                    decoration: const InputDecoration(labelText: 'Employment Type'),
+                    items: const [
+                      DropdownMenuItem(value: 'Permanent', child: Text('Permanent')),
+                      DropdownMenuItem(value: 'Contractual', child: Text('Contractual')),
+                      DropdownMenuItem(value: 'Guest', child: Text('Guest')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDlg(() => employmentType = v);
+                    },
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -810,7 +922,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final updates = <String, dynamic>{
       'name': toUpperPersonField(nameCtrl.text),
       if (widget.kind == WindowsPersonProfileKind.student) ...{
-        'class': classCtrl.text.trim(),
+        'class': selectedClass,
         'rollNo': toUpperPersonField(rollCtrl.text),
         'fatherName': toUpperPersonField(fatherCtrl.text),
         'parentName': toUpperPersonField(fatherCtrl.text),
@@ -818,19 +930,25 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         'hostelFacility': hostelFacility,
         'phone': cleanPhone,
         'parentContact': cleanPhone,
+        'guardianEmail': emailCtrl.text.trim().toLowerCase(),
+        'parentEmail': emailCtrl.text.trim().toLowerCase(),
         'dob': dobCtrl.text.trim(),
         'admissionDate': joiningCtrl.text.trim(),
       } else if (widget.kind == WindowsPersonProfileKind.teacher) ...{
+        'fatherName': toUpperPersonField(fatherCtrl.text),
         'designation': toUpperPersonField(designationCtrl.text),
         'subject': toUpperPersonField(subjectCtrl.text),
         'qualification': toUpperPersonField(qualCtrl.text),
         'assignedClasses': toUpperPersonField(classesCtrl.text),
+        'employmentType': employmentType,
+        'status': teacherStatus,
         'phone': cleanPhone,
         'dateOfBirth': dobCtrl.text.trim(),
         'joiningDate': joiningCtrl.text.trim(),
       } else ...{
-        'role': toUpperPersonField(roleCtrl.text),
-        'designation': toUpperPersonField(designationCtrl.text),
+        'role': staffRole,
+        'designation': toUpperPersonField(staffDesignation),
+        'employmentType': employmentType,
         'mobile': cleanPhone,
         'dateOfBirth': dobCtrl.text.trim(),
         'joiningDate': joiningCtrl.text.trim(),
