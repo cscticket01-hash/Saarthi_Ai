@@ -1,6 +1,6 @@
 /// URLs are reconstructed only from an image reference in this school's profile.
 String schoolProfileImageSource(Map<String, dynamic> profile, String prefix) {
-  if (!const ['logo', 'seal', 'principalSignature'].contains(prefix)) {
+  if (!const ['logo', 'seal', 'principalSignature', 'cover'].contains(prefix)) {
     throw ArgumentError('Unsupported school image');
   }
   final source = profile['${prefix}Url']?.toString().trim() ?? '';
@@ -18,8 +18,14 @@ String schoolProfileImageSource(Map<String, dynamic> profile, String prefix) {
   return '';
 }
 
+String normalizeGoogleProfileImageUrl(String source) {
+  final trimmed = source.trim();
+  if (trimmed.startsWith('//')) return 'https:$trimmed';
+  return trimmed;
+}
+
 bool verifiedGoogleProfileImageUrl(String source) {
-  final uri = Uri.tryParse(source);
+  final uri = Uri.tryParse(normalizeGoogleProfileImageUrl(source));
   return uri != null &&
       uri.scheme == 'https' &&
       uri.userInfo.isEmpty &&
@@ -106,8 +112,9 @@ String verifiedGoogleAccountPhoto(Map account) {
 /// Google's thumbnail suffix can request a cropped/static rendition. Request
 /// the source rendition instead; never encode, recolour or flatten its bytes.
 String originalGoogleProfileImageUrl(String source) {
-  if (!verifiedGoogleProfileImageUrl(source)) return '';
-  final uri = Uri.parse(source);
+  final normalized = normalizeGoogleProfileImageUrl(source);
+  if (!verifiedGoogleProfileImageUrl(normalized)) return '';
+  final uri = Uri.parse(normalized);
   final path = uri.path
       .replaceFirst(RegExp(r'=[swh]\d+[^/]*$'), '=s0')
       .replaceFirst(RegExp(r'/s\d+(?:-[^/]+)?/'), '/s0/');

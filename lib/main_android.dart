@@ -948,6 +948,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   String? _profileMessage;
   Uint8List? _personPhotoBytes;
   Uint8List? _schoolLogoBytes;
+  Uint8List? _schoolCoverBytes;
   bool _mediaLoading = false;
   Map<String, dynamic>? _attendanceSummary;
   String? _attendanceSummaryError;
@@ -1061,13 +1062,25 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
               _data['schoolLogoBase64'] ??
               _s.dashboard['schoolLogoBase64'],
         );
-    if (mounted && (photo != _personPhotoBytes || logo != _schoolLogoBytes)) {
+    Uint8List? cover = _schoolCoverBytes ??
+        _decodeBase64Image(
+          schoolMap['coverBase64'] ??
+              _data['schoolCoverBase64'] ??
+              _s.dashboard['schoolCoverBase64'],
+        );
+    if (mounted &&
+        (photo != _personPhotoBytes ||
+            logo != _schoolLogoBytes ||
+            cover != _schoolCoverBytes)) {
       setState(() {
         _personPhotoBytes = photo;
         _schoolLogoBytes = logo;
+        _schoolCoverBytes = cover;
       });
     }
-    if (_mediaLoading || (photo != null && logo != null)) return;
+    if (_mediaLoading || (photo != null && logo != null && cover != null)) {
+      return;
+    }
     _mediaLoading = true;
     try {
       if (photo == null) {
@@ -1082,10 +1095,17 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           logo = _decodeBase64Image(reply['base64']);
         } catch (_) {}
       }
-      if (mounted && (photo != null || logo != null)) {
+      if (cover == null) {
+        try {
+          final reply = await _s.schoolCall('mobile_asset', {'kind': 'cover'});
+          cover = _decodeBase64Image(reply['base64']);
+        } catch (_) {}
+      }
+      if (mounted && (photo != null || logo != null || cover != null)) {
         setState(() {
           if (photo != null) _personPhotoBytes = photo;
           if (logo != null) _schoolLogoBytes = logo;
+          if (cover != null) _schoolCoverBytes = cover;
         });
       }
     } finally {
@@ -3096,13 +3116,19 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                           end: Alignment.bottomRight,
                         ),
                       ),
-                      child: schoolCoverUrl.startsWith('http')
-                          ? Image.network(
-                              schoolCoverUrl,
+                      child: _schoolCoverBytes != null
+                          ? Image.memory(
+                              _schoolCoverBytes!,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                             )
-                          : null,
+                          : schoolCoverUrl.startsWith('http')
+                              ? Image.network(
+                                  schoolCoverUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) =>
+                                      const SizedBox.shrink(),
+                                )
+                              : null,
                     ),
                   ],
                 ),

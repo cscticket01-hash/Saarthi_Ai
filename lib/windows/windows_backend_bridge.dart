@@ -2788,7 +2788,7 @@ class WindowsBackendBridge {
           Map<String, dynamic>.from(existing),
           data,
         );
-        for (final prefix in ['logo', 'seal', 'principalSignature']) {
+        for (final prefix in ['logo', 'seal', 'principalSignature', 'cover']) {
           final raw = data['${prefix}Base64']?.toString() ?? '';
           if (raw.isNotEmpty) {
             final file = await cloud.upload(

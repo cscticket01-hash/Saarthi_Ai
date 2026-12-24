@@ -2770,10 +2770,9 @@ class WindowsSyncEngine with WidgetsBindingObserver {
         if (SchoolCloudEngine.current.identity != null &&
             !SchoolCloudEngine.current.canOpen)
           throw StateError('School access requires verification.');
-        if (central['storageReady'] != true)
-          throw StateError(
-            'School Drive connection pending. Local data retained.',
-          );
+        if (central['storageReady'] != true) {
+          throw StateError('Google Drive not linked');
+        }
         final protocolIdentity = jsonEncode([
           _activeProfileId,
           _activeSchoolSyncId,
@@ -3476,7 +3475,12 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     } catch (e) {
       if (_activeProfileId != syncOrigin) return;
       recoveryDecision = windowsSyncRecovery(e);
-      lastError = '${recoveryDecision!.message}\n($e)';
+      if (e.toString().contains('Google Drive not linked')) {
+        lastError = 'Google Drive not linked';
+        state.value = SchoolCloudState.driveDisconnected;
+      } else {
+        lastError = '${recoveryDecision!.message}\n($e)';
+      }
       if (recoveryDecision!.kind == SyncFailureKind.configuration ||
           recoveryDecision!.kind == SyncFailureKind.server ||
           recoveryDecision!.kind == SyncFailureKind.authorization ||

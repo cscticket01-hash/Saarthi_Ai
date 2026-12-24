@@ -221,6 +221,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
   @override
   void dispose() {
     _uidRetry?.cancel();
+    _staffSearchController.dispose();
     super.dispose();
   }
 
@@ -745,13 +746,19 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
   }
 
   String _staffFilter = 'All';
+  final TextEditingController _staffSearchController = TextEditingController();
 
   @override
   Widget build(BuildContext context) {
+    final query = _staffSearchController.text.trim().toLowerCase();
     final visibleStaff = staff.where((p) {
-      if (_staffFilter == 'Active') return p['active'] != false;
-      if (_staffFilter == 'Inactive') return p['active'] == false;
-      return true;
+      if (_staffFilter == 'Active' && p['active'] == false) return false;
+      if (_staffFilter == 'Inactive' && p['active'] != false) return false;
+      if (query.isEmpty) return true;
+      final name = (p['name'] ?? '').toString().toLowerCase();
+      final desig = OtherStaffDirectory.suggestedDesignation(p).toLowerCase();
+      final cat = OtherStaffDirectory.categoryFor(p).toLowerCase();
+      return name.contains(query) || desig.contains(query) || cat.contains(query);
     }).toList();
     return Scaffold(
     appBar: AppBar(title: const Text('Teachers & Other Staff')),
@@ -778,21 +785,47 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
               ? widget.teachers
               : Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      color: WindowsAppearance.background(const Color(0xFF111B21)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.groups_rounded, color: WindowsAppearance.primary, size: 22),
-                              const SizedBox(width: 8),
-                              const Expanded(
-                                child: Text(
-                                  'Other Office Staff Directory',
-                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                              Expanded(
+                                child: TextField(
+                                  controller: _staffSearchController,
+                                  onChanged: (_) => setState(() {}),
+                                  style: TextStyle(
+                                    fontFamily: 'Segoe UI',
+                                    color: WindowsAppearance.foreground(Colors.white),
+                                    fontSize: 13.5,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: 'Search staff by name or designation...',
+                                    hintStyle: TextStyle(
+                                      fontFamily: 'Segoe UI',
+                                      color: WindowsAppearance.foreground(Colors.white38),
+                                      fontSize: 13,
+                                    ),
+                                    prefixIcon: Icon(
+                                      Icons.search_rounded,
+                                      size: 19,
+                                      color: WindowsAppearance.foreground(Colors.white54),
+                                    ),
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: WindowsAppearance.background(const Color(0xFF172229)),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(11),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                  ),
                                 ),
                               ),
+                              const SizedBox(width: 10),
                               OutlinedButton.icon(
                                 onPressed: () {
                                   final rows = staff.where((p) => p['active'] != false).toList();
@@ -804,25 +837,49 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                     defaultFilename: 'Other_Office_Staff_ID_Cards.pdf',
                                   );
                                 },
-                                icon: const Icon(Icons.badge_outlined),
+                                icon: const Icon(Icons.badge_outlined, size: 18),
                                 label: const Text('Bulk ID Cards'),
                               ),
                               const SizedBox(width: 8),
-                              FilledButton.icon(
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: WindowsAppearance.primary,
+                                  foregroundColor: WindowsAppearance.onPrimary,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                ),
                                 onPressed: () => _edit(),
-                                icon: const Icon(Icons.person_add),
-                                label: const Text('Add Staff'),
+                                icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                                label: const Text(
+                                  'Add Staff',
+                                  style: TextStyle(
+                                    fontFamily: 'Segoe UI',
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 10),
                           Wrap(
-                            spacing: 8,
+                            spacing: 7,
+                            runSpacing: 7,
                             children: [
                               for (final f in const ['All', 'Active', 'Inactive'])
                                 ChoiceChip(
                                   label: Text(f),
                                   selected: _staffFilter == f,
+                                  selectedColor: WindowsAppearance.background(Colors.purpleAccent),
+                                  backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+                                  labelStyle: TextStyle(
+                                    fontFamily: 'Segoe UI',
+                                    color: _staffFilter == f
+                                        ? WindowsAppearance.resolve(Colors.white)
+                                        : WindowsAppearance.foreground(Colors.white54),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                   onSelected: (_) => setState(() => _staffFilter = f),
                                 ),
                             ],
@@ -865,24 +922,35 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                     color: WindowsAppearance.background(const Color(0xFF111B21)),
                                     borderRadius: BorderRadius.circular(14),
                                     border: Border.all(
-                                      color: WindowsAppearance.outline(Colors.white).withOpacity(0.08),
+                                      color: WindowsAppearance.outline(Colors.white).withOpacity(0.055),
                                     ),
                                   ),
                                   child: Row(
                                     children: [
-                                      CircleAvatar(
-                                        radius: 24,
-                                        backgroundColor: WindowsAppearance.primary.withValues(alpha: 0.16),
-                                        child: (person['photoUrl']?.toString().isNotEmpty ?? false)
-                                            ? ClipOval(
-                                                child: schoolNetworkImage(
+                                      Container(
+                                        width: 52,
+                                        height: 52,
+                                        padding: const EdgeInsets.all(2),
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: WindowsAppearance.outline(Colors.purpleAccent),
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        child: ClipOval(
+                                          child: (person['photoUrl']?.toString().isNotEmpty ?? false)
+                                              ? schoolNetworkImage(
                                                   person['photoUrl'],
                                                   width: 48,
                                                   height: 48,
                                                   fit: BoxFit.cover,
+                                                )
+                                              : Container(
+                                                  color: WindowsAppearance.primary.withValues(alpha: 0.16),
+                                                  child: Icon(Icons.person, color: WindowsAppearance.primary),
                                                 ),
-                                              )
-                                            : Icon(Icons.person, color: WindowsAppearance.primary),
+                                        ),
                                       ),
                                       const SizedBox(width: 14),
                                       Expanded(
@@ -894,28 +962,22 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                               style: TextStyle(
                                                 fontFamily: 'Segoe UI',
                                                 color: WindowsAppearance.foreground(Colors.white),
-                                                fontWeight: FontWeight.bold,
+                                                fontWeight: FontWeight.w800,
                                                 fontSize: 15,
                                               ),
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                             const SizedBox(height: 3),
                                             Text(
-                                              [
-                                                if ((_confirmedUids[person['mobileStableId']]?.isNotEmpty ?? false) &&
-                                                    (person['employeeId']?.toString().trim().isNotEmpty ?? false))
-                                                  person['employeeId'].toString().trim(),
-                                                if (OtherStaffDirectory.suggestedDesignation(person).isNotEmpty)
-                                                  OtherStaffDirectory.suggestedDesignation(person)
-                                                else
-                                                  OtherStaffDirectory.categoryFor(person),
-                                              ].join(' • '),
+                                              OtherStaffDirectory.suggestedDesignation(person).isNotEmpty
+                                                  ? OtherStaffDirectory.suggestedDesignation(person)
+                                                  : OtherStaffDirectory.categoryFor(person),
                                               style: TextStyle(
                                                 fontFamily: 'Segoe UI',
                                                 color: WindowsAppearance.foreground(Colors.white60),
                                                 fontSize: 12,
-                                                fontWeight: FontWeight.w600,
                                               ),
+                                              overflow: TextOverflow.ellipsis,
                                             ),
                                           ],
                                         ),

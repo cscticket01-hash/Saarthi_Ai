@@ -1,9 +1,13 @@
+import 'dart:convert';
 import '../windows_connect/central_school_cloud.dart';
+import '../shared/school_cloud_state.dart';
 import 'package:flutter/foundation.dart';
 
 import 'windows_firebase_sync.dart';
 import '../windows_local_firestore.dart';
 import 'windows_local_settings.dart';
+import 'windows_service_status.dart';
+import '../windows_secure_storage.dart';
 import '../windows_sync_engine.dart';
 
 class WindowsConnectionSnapshot {
@@ -164,6 +168,35 @@ class WindowsConnectionCenter {
 
   static Future<void> localStorageModeChanged() async {
     await WindowsSyncEngine.instance.localStorageModeChanged();
+    await reload();
+  }
+
+  /// Unlinks the Gmail / Google Drive connection while retaining all local
+  /// school records. Online sync stops and reports "Google Drive not linked".
+  static Future<void> unlinkGmailDrive() async {
+    const secure = WindowsSecureStorage();
+    final saved = await CentralSchoolCloud.saved();
+    if (saved.isNotEmpty) {
+      final updated = Map<String, dynamic>.from(saved)
+        ..['storageReady'] = false
+        ..remove('googleEmail')
+        ..remove('googlePhotoUrl')
+        ..remove('photoUrl');
+      await secure.write(
+        key: CentralSchoolCloud.key,
+        value: jsonEncode(updated),
+      );
+    }
+    await WindowsExternalConnections.save(
+      googleScriptUrl: '',
+      googleEmail: '',
+    );
+    WindowsServiceStatus.instance.unhealthy(
+      WindowsServiceType.googleDrive,
+      'Google Drive not linked',
+    );
+    WindowsSyncEngine.instance.lastError = 'Google Drive not linked';
+    WindowsSyncEngine.instance.state.value = SchoolCloudState.driveDisconnected;
     await reload();
   }
 }

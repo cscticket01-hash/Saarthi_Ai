@@ -6510,7 +6510,8 @@ function VS_managedOwnerProfilePhoto(root) {
     const owner = root.getOwner();
     if (!owner || typeof owner.getEmail !== 'function' || typeof owner.getPhotoUrl !== 'function') return {};
     const email = String(owner.getEmail() || '').trim().toLowerCase();
-    const url = String(owner.getPhotoUrl() || '').trim();
+    var url = String(owner.getPhotoUrl() || '').trim();
+    if (url.indexOf('//') === 0) url = 'https:' + url;
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return {};
     if (!/^https:\/\/(?:[a-z0-9-]+\.)*googleusercontent\.com\//i.test(url)) return {};
     return {profilePhotoEmail:email, profilePhotoUrl:url};
@@ -9260,7 +9261,7 @@ function VS_managedMobileUnlocked(request,lease,delivery) {
  function VS_messagingOptions(){return null;} // No per-school Firebase project is required.
  function VS_mobileSchoolProfile(){const p=VS_get('school_config','school_profile_cache')||{};const out={};['schoolName','principalName','schoolContactNo','address','schoolAddress','schoolEmail','email'].forEach(k=>{if(p[k]!==undefined)out[k]=p[k];});return out;}
  function VS_queueComplaint(b,role,app,personId){const text=String(b.message||b.description||'').slice(0,3000);if(!text)throw new Error('Describe the problem');VS_set('mobile_complaints',VS_secret(),{message:text,role:role,personId:personId,createdAt:Date.now()});return {message:'Problem reported to school'};}
- function VS_mobileAsset(b,session){const profile=VS_get('school_config','school_profile_cache')||{};let url;if(b.kind==='photo')url=session.person.photoUrl;else if(b.kind==='logo')url=profile.logoUrl;else if(b.kind==='signature')url=profile.principalSignatureUrl;else if(b.kind==='seal')url=profile.sealUrl;else throw new Error('Invalid asset');const match=String(url||'').match(/\/file\/d\/([A-Za-z0-9_-]+)/);if(!match)return {available:false};const blob=VS_managedFile(match[1]).getBlob();if(blob.getBytes().length>5*1024*1024)throw new Error('Asset too large');return {available:true,base64:Utilities.base64Encode(blob.getBytes()),mime:blob.getContentType()};}
+ function VS_mobileAsset(b,session){const profile=VS_get('school_config','school_profile_cache')||{};let url;if(b.kind==='photo')url=session.person.photoUrl;else if(b.kind==='logo')url=profile.logoUrl;else if(b.kind==='signature')url=profile.principalSignatureUrl;else if(b.kind==='seal')url=profile.sealUrl;else if(b.kind==='cover')url=profile.coverUrl||profile.schoolCoverUrl;else throw new Error('Invalid asset');const match=String(url||'').match(/\/file\/d\/([A-Za-z0-9_-]+)/);if(!match)return {available:false};const blob=VS_managedFile(match[1]).getBlob();if(blob.getBytes().length>5*1024*1024)throw new Error('Asset too large');return {available:true,base64:Utilities.base64Encode(blob.getBytes()),mime:blob.getContentType()};}
 function VS_hash(s) {return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(s)).map(v=>('0'+((v+256)%256).toString(16)).slice(-2)).join('');}
 function VS_secret() {return Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,'');}
 function VS_dob(raw){if(raw instanceof Date&&!isNaN(raw.getTime()))return Utilities.formatDate(raw,'Asia/Kolkata','yyyy-MM-dd');const s=String(raw||'').trim();const m=s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);if(m)return m[3]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2);const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(iso)return iso[0];return s.toLowerCase();}

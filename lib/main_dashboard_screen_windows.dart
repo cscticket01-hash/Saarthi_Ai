@@ -17,6 +17,7 @@ import 'windows/windows_inactivity_timer.dart';
 import 'windows/windows_student_excel.dart';
 import 'package:file_selector/file_selector.dart' as excel_file;
 import 'windows/windows_appearance.dart';
+import 'windows/windows_delete_password.dart';
 import 'shared/liquid_glass_theme.dart';
 import 'windows/windows_fee_settings_design.dart';
 import 'windows/windows_admin_settings_design.dart';
@@ -300,6 +301,7 @@ const String _windowsSchoolExpensesLock = 'school_expenses';
 const String _windowsAttendanceLock = 'attendance';
 const String _windowsExamCenterLock = 'exam_center';
 const String _windowsDeviceManagementLock = 'device_management';
+const String _windowsDeletePasswordLock = 'delete_action';
 
 class _WindowsSectionLockDefinition {
   const _WindowsSectionLockDefinition({
@@ -359,6 +361,13 @@ List<_WindowsSectionLockDefinition> get _windowsSectionLockDefinitions => [
     subtitle: 'Authorized PCs aur device management ko protect karein.',
     icon: Icons.desktop_windows_outlined,
     color: WindowsAppearance.foreground(Color(0xFF69C2FF)),
+  ),
+  _WindowsSectionLockDefinition(
+    key: _windowsDeletePasswordLock,
+    title: 'Delete Password',
+    subtitle: 'Student, teacher, staff ya koi bhi record delete karne ke liye alag password.',
+    icon: Icons.delete_outline_rounded,
+    color: WindowsAppearance.foreground(Colors.redAccent),
   ),
 ];
 
@@ -601,11 +610,16 @@ class WindowsSectionLocks {
   }
 
   static String newPasswordRange(String sectionKey) =>
-      sectionKey==_windowsDeviceManagementLock?'4–10':'8–128';
+      sectionKey == _windowsDeviceManagementLock ||
+              sectionKey == _windowsDeletePasswordLock
+          ? '4–10'
+          : '8–128';
 
   static bool validNewPassword(String sectionKey,String password) {
-    final device=sectionKey==_windowsDeviceManagementLock;
-    return password.length>=(device?4:8)&&password.length<=(device?10:128)&&
+    final shortPin = sectionKey == _windowsDeviceManagementLock ||
+        sectionKey == _windowsDeletePasswordLock;
+    return password.length >= (shortPin ? 4 : 8) &&
+        password.length <= (shortPin ? 10 : 128) &&
         password.trim()==password;
   }
 
@@ -839,6 +853,13 @@ class _WindowsLicenseSettingsPanelState
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     WindowsPlatformClient.instance.state.addListener(_licenseChanged);
     _load();
   }
@@ -1675,7 +1696,7 @@ Map<String, dynamic> _mergeSchoolProfile(Map<String, dynamic>? raw) {
   return <String, dynamic>{
     ..._defaultSchoolProfile(),
     ...?raw,
-    for (final prefix in ['logo', 'seal', 'principalSignature'])
+    for (final prefix in ['logo', 'seal', 'principalSignature', 'cover'])
       '${prefix}Url': schoolProfileImageSource(raw ?? {}, prefix),
   };
 }
@@ -2124,6 +2145,13 @@ class _SchoolAdminLoginScreenState extends State<SchoolAdminLoginScreen> {
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _restoreSavedPortalSession();
   }
 
@@ -4209,6 +4237,13 @@ void _handleLoginBack(bool didPop) {
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _initializeStudentNotifications();
     _fetchStudentProfile();
     // Windows local-first: browser inactivity auto-logout disabled.
@@ -5171,6 +5206,13 @@ void _handleLoginBack(bool didPop) {
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _startPortalInactivityTimer();
     unawaited(_developerInbox.initialize());
     unawaited(_developerInbox.flushSupport());
@@ -7555,6 +7597,13 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _analyticsProfile = FirebaseFirestore.instance.activeProfileId;
     _observedMonth = _now();
     _selectedMonth = _observedMonth.month - 1;
@@ -9278,22 +9327,33 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
   String _logoUrl = '';
   String _sealUrl = '';
   String _signatureUrl = '';
+  String _coverUrl = '';
 
   Uint8List? _logoBytes;
   Uint8List? _sealBytes;
   Uint8List? _signatureBytes;
+  Uint8List? _coverBytes;
 
   String _logoFileName = 'school_logo.png';
   String _sealFileName = 'school_seal.png';
   String _signatureFileName = 'principal_signature.png';
+  String _coverFileName = 'school_cover.png';
 
   String _logoMimeType = 'image/png';
   String _sealMimeType = 'image/png';
   String _signatureMimeType = 'image/png';
+  String _coverMimeType = 'image/png';
 
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _profileOrigin = FirebaseFirestore.instance.activeProfileId;
     _profileImages = _schoolProfileCacheRef().snapshots().listen((snapshot) {
       if (!mounted || FirebaseFirestore.instance.activeProfileId != _profileOrigin) return;
@@ -9305,6 +9365,7 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
         _logoUrl = profile['logoUrl']?.toString() ?? '';
         _sealUrl = profile['sealUrl']?.toString() ?? '';
         _signatureUrl = profile['principalSignatureUrl']?.toString() ?? '';
+        _coverUrl = profile['coverUrl']?.toString() ?? '';
       });
     }, onError: (Object error) {
       if (mounted && FirebaseFirestore.instance.activeProfileId == _profileOrigin) {
@@ -9350,6 +9411,7 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
     _sealUrl = profile['sealUrl']?.toString().trim() ?? '';
     _signatureUrl =
         profile['principalSignatureUrl']?.toString().trim() ?? '';
+    _coverUrl = profile['coverUrl']?.toString().trim() ?? '';
     _schoolLatitudeController.text = profile['latitude']?.toString() ?? '';
     _schoolLongitudeController.text = profile['longitude']?.toString() ?? '';
     _attendanceRadiusController.text =
@@ -9443,6 +9505,10 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
         _sealBytes = bytes;
         _sealFileName = image.name;
         _sealMimeType = mime;
+      } else if (type == 'cover') {
+        _coverBytes = bytes;
+        _coverFileName = image.name;
+        _coverMimeType = mime;
       } else {
         _signatureBytes = bytes;
         _signatureFileName = image.name;
@@ -9546,6 +9612,14 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
               _dataUri(_signatureBytes!, _signatureMimeType),
           'principalSignatureMimeType': _signatureMimeType,
           'principalSignatureFileName': _signatureFileName,
+        });
+      }
+
+      if (_coverBytes != null) {
+        payload.addAll({
+          'coverBase64': _dataUri(_coverBytes!, _coverMimeType),
+          'coverMimeType': _coverMimeType,
+          'coverFileName': _coverFileName,
         });
       }
 
@@ -9818,6 +9892,14 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
                               currentUrl: _signatureUrl,
                               onPick: () => _pickAsset('signature'),
                             ),
+                            _assetCard(
+                              title: 'School Cover Photo',
+                              subtitle: 'Android app profile cover me dikhega.',
+                              icon: Icons.panorama_rounded,
+                              selectedBytes: _coverBytes,
+                              currentUrl: _coverUrl,
+                              onPick: () => _pickAsset('cover'),
+                            ),
                           ];
 
                           if (constraints.maxWidth < 700) {
@@ -9842,7 +9924,13 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
                                 ],
                               ),
                               const SizedBox(height: 10),
-                              cards[2],
+                              Row(
+                                children: [
+                                  Expanded(child: cards[2]),
+                                  const SizedBox(width: 10),
+                                  Expanded(child: cards[3]),
+                                ],
+                              ),
                             ],
                           );
                         },
@@ -10122,6 +10210,13 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _loadAcademicYearSettings();
   }
 
@@ -10763,20 +10858,20 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
         db.activeProfileIdentity['schoolSyncId']==school;
     bool current()=>sameSchool()&&WindowsAdminSecurity.panelSessionIsCurrent(generation);
     try{
-      // Retain the existing screen during checks instead of pushing a
-      // temporary password/loading page when the section lock is OFF.
+      final enabled=await WindowsSectionLocks.enabled(_windowsDeviceManagementLock);
+      if(!sameSchool())return;
+      if(!enabled){
+        await Navigator.of(context).pushNamed('/admin/device-management',
+          arguments:_DeviceManagementAdmission(profile,school,generation));
+        return;
+      }
       if(!await WindowsAdminSecurity.hasPanelSession()){
         if(sameSchool())await Navigator.of(context).pushNamed('/admin/device-management');
         return;
       }
       if(!current())return;
-      final enabled=await WindowsSectionLocks.enabled(_windowsDeviceManagementLock);
-      if(!current())return;
-      if(enabled){
-        if(!await _requireWindowsSectionPassword(context,_windowsDeviceManagementLock,'Device Management'))return;
-        if(!current()||!await WindowsAdminSecurity.hasPanelSession())return;
-      }
-      if(!current())return;
+      if(!await _requireWindowsSectionPassword(context,_windowsDeviceManagementLock,'Device Management'))return;
+      if(!current()||!await WindowsAdminSecurity.hasPanelSession())return;
       await Navigator.of(context).pushNamed('/admin/device-management',
         arguments:_DeviceManagementAdmission(profile,school,generation));
     }catch(_){
@@ -11057,6 +11152,13 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     final now = DateTime.now();
     _selectedMonth = '${now.year}-${now.month.toString().padLeft(2, '0')}';
 
@@ -13233,6 +13335,13 @@ class _FeeCollectionSettingsScreenState
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _loadSettings();
   }
 
@@ -15813,6 +15922,13 @@ class _AddTeacherScreenState
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
 
     final now = DateTime.now();
 
@@ -17388,6 +17504,13 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _warmStudentExamResults();
   }
 
@@ -18584,6 +18707,13 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _load();
   }
 
@@ -19477,6 +19607,13 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     unawaited(_run(reset: widget.resetFirst));
   }
 
@@ -20010,6 +20147,13 @@ class _WindowsSectionPasswordLocksPanelState
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _load();
   }
 
@@ -20514,6 +20658,13 @@ class _AdvancedStudentUidSettingsPanelState
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _fetchUidTestSettings();
     _fetchUniversalUidStatus();
   }
@@ -21268,6 +21419,13 @@ class _DriveUnlinkSecurityDialogState
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     if (widget.deadline != null) {
       _seconds = ((widget.deadline!.difference(DateTime.now()).inMilliseconds + 999) ~/ 1000).clamp(0, 30).toInt();
     }
@@ -21462,6 +21620,13 @@ class _StudentDocumentsScreenState
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _schoolProfile=FirebaseFirestore.instance.activeProfileId;
     _load();
     for(final collection in ['documents','_local_student_documents']) {
@@ -21899,6 +22064,13 @@ class _FeeTransactionHistoryScreenState
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _subscription = FirebaseFirestore.instance.collection('fee_payments').snapshots().listen(
       (snapshot) {
         if (!mounted || _originProfile != FirebaseFirestore.instance.activeProfileId) return;
@@ -22314,6 +22486,13 @@ class _ExamCenterScreenState extends State<ExamCenterScreen> {
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
 
     final cached = _ExamCenterDataCache.snapshotForCurrentSchool;
     if (cached != null) {
@@ -24232,6 +24411,13 @@ class _ExamMarksEntryScreenState
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _load();
   }
 
@@ -24786,6 +24972,13 @@ class _WindowsSchoolExpensesScreenState extends State<WindowsSchoolExpensesScree
   @override
   void initState() {
     super.initState();
+    WindowsDeletePassword.isDeleteLockEnabled =
+        () => WindowsSectionLocks.enabled(_windowsDeletePasswordLock);
+    WindowsDeletePassword.verifyDeleteLock = (password) =>
+        WindowsSectionLocks.verify(
+          sectionKey: _windowsDeletePasswordLock,
+          password: password,
+        );
     _expenseProfile = FirebaseFirestore.instance.activeProfileId;
     _expenseSchool = FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId']?.toString() ?? '';
     _load();

@@ -1078,7 +1078,7 @@ class WindowsSyncStatusCard extends StatelessWidget {
           displayState:details['displayState']?.toString(),
           pending:pending,needsAttention:attention);
         final label=engine.isPaused?'Paused':state==SchoolCloudState.offline?'Offline':
-          state==SchoolCloudState.authRequired?'Sign-in required':state==SchoolCloudState.driveDisconnected?'Drive disconnected':
+          state==SchoolCloudState.authRequired?'Sign-in required':state==SchoolCloudState.driveDisconnected?(engine.lastError=='Google Drive not linked'?'Google Drive not linked':'Drive disconnected'):
           state==SchoolCloudState.syncError&&idleScriptTimeout?'Idle · server retry':state==SchoolCloudState.syncError?'Sync error':state==SchoolCloudState.syncing&&deviceIdle?'Idle':
           state==SchoolCloudState.syncing?'Syncing $pending items...':attention>0?'$attention items need attention':
           pending>0?'$pending items pending':engine.lastSuccessfulSync==null?'Awaiting first successful sync':'Synced';

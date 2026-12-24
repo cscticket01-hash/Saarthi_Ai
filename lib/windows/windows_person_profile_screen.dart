@@ -12,6 +12,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../shared/india_address_fields.dart';
 import 'windows_appearance.dart';
+import 'windows_delete_password.dart';
 import 'windows_calculation_engine.dart';
 import '../windows_connect/school_drive_images.dart';
 import 'windows_document_templates.dart';
@@ -488,69 +489,8 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       ),
     );
     if (confirm != true || !mounted) return;
-    await WindowsLocalSecurity.initialize();
-    if (!mounted) return;
-    if (WindowsLocalSecurity.configured) {
-      final passCtrl = TextEditingController();
-      String? passErr;
-      final unlocked = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDlg) => AlertDialog(
-            title: const Text('App Lock Verification'),
-            content: SizedBox(
-              width: 340,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Delete confirm karne ke liye App Lock password dalein.',
-                    style: TextStyle(fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: passCtrl,
-                    obscureText: true,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: 'App Lock Password',
-                      errorText: passErr,
-                      border: const OutlineInputBorder(),
-                    ),
-                    onSubmitted: (_) {
-                      if (WindowsLocalSecurity.verifyPassword(passCtrl.text)) {
-                        Navigator.pop(ctx, true);
-                      } else {
-                        setDlg(() => passErr = 'Galat password.');
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-                onPressed: () {
-                  if (WindowsLocalSecurity.verifyPassword(passCtrl.text)) {
-                    Navigator.pop(ctx, true);
-                  } else {
-                    setDlg(() => passErr = 'Galat password.');
-                  }
-                },
-                child: const Text('Verify & Delete'),
-              ),
-            ],
-          ),
-        ),
-      );
-      passCtrl.dispose();
-      if (unlocked != true || !mounted) return;
+    if (!await WindowsDeletePassword.verifyWithDialog(context) || !mounted) {
+      return;
     }
     final db = FirebaseFirestore.instance;
     final now = DateTime.now().toIso8601String();

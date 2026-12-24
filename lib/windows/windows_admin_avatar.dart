@@ -167,31 +167,49 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
       }
     }
     if (!googleProfileImageUrl(source) || !own()) return;
-    source = originalGoogleProfileImageUrl(source);
-    final key = 'admin-profile-$uid-${sha256.convert(utf8.encode(source))}';
+    final originalSource = normalizeGoogleProfileImageUrl(source);
+    final preferredSource = originalGoogleProfileImageUrl(originalSource);
+    final candidates = <String>[
+      if (preferredSource.isNotEmpty) preferredSource,
+      if (originalSource.isNotEmpty && originalSource != preferredSource)
+        originalSource,
+    ];
+    final key =
+        'admin-profile-$uid-${sha256.convert(utf8.encode(originalSource))}';
     try {
       final cached = await WindowsSchoolImageCache.read(school, key);
       if (!own()) return;
       if (cached != null && mounted) setState(() => bytes = cached);
-      final response = await http
-          .get(Uri.parse(source))
-          .timeout(const Duration(seconds: 12));
-      if (!own() || (await CentralSchoolCloud.saved())['uid'] != uid) return;
-      if (response.statusCode != 200 ||
-          response.bodyBytes.isEmpty ||
-          response.bodyBytes.length > 20 * 1024 * 1024)
-        return;
-      // Validate without re-encoding, preserving all original animation frames.
-      final codec = await ui.instantiateImageCodec(response.bodyBytes);
-      codec.dispose();
-      if (!own() || (await CentralSchoolCloud.saved())['uid'] != uid) return;
-      setState(() => bytes = response.bodyBytes);
-      await WindowsSchoolImageCache.store(
-        school,
-        key,
-        WindowsSchoolImageCache.dataUrl(response.bodyBytes),
-        profileId: profile,
-      );
+      for (final candidate in candidates) {
+        try {
+          final response = await http
+              .get(
+                Uri.parse(candidate),
+                headers: const {'Accept': 'image/*'},
+              )
+              .timeout(const Duration(seconds: 12));
+          if (!own() || (await CentralSchoolCloud.saved())['uid'] != uid) return;
+          if (response.statusCode != 200 ||
+              response.bodyBytes.isEmpty ||
+              response.bodyBytes.length > 20 * 1024 * 1024) {
+            continue;
+          }
+          // Validate without re-encoding, preserving all original animation frames.
+          final codec = await ui.instantiateImageCodec(response.bodyBytes);
+          codec.dispose();
+          if (!own() || (await CentralSchoolCloud.saved())['uid'] != uid) return;
+          setState(() => bytes = response.bodyBytes);
+          await WindowsSchoolImageCache.store(
+            school,
+            key,
+            WindowsSchoolImageCache.dataUrl(response.bodyBytes),
+            profileId: profile,
+          );
+          return;
+        } catch (_) {
+          // Try next candidate URL.
+        }
+      }
     } catch (_) {
       // Keep the last original when Google is temporarily unavailable.
     }
@@ -248,7 +266,7 @@ class OriginalGoogleProfilePhoto extends StatelessWidget {
                 bytes!,
                 width: 68,
                 height: 68,
-                fit: BoxFit.contain,
+                fit: BoxFit.cover,
                 gaplessPlayback: true,
                 errorBuilder: (_, __, ___) => fallback,
               ),

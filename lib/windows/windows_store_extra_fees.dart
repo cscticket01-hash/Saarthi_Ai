@@ -6,6 +6,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'windows_appearance.dart';
+import 'windows_delete_password.dart';
 import 'windows_browser_print.dart';
 import 'windows_calculation_engine.dart';
 import 'windows_document_templates.dart';
@@ -643,46 +644,8 @@ class _WindowsStoreExtraFeesScreenState
       ),
     );
     if (ok != true || !mounted) return;
-    await WindowsLocalSecurity.initialize();
-    if (!mounted) return;
-    if (WindowsLocalSecurity.configured) {
-      final passCtrl = TextEditingController();
-      String? err;
-      final unlocked = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDlg) => AlertDialog(
-            title: const Text('App Lock Verification'),
-            content: TextField(
-              controller: passCtrl,
-              obscureText: true,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: 'App Lock Password',
-                errorText: err,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-                onPressed: () {
-                  if (WindowsLocalSecurity.verifyPassword(passCtrl.text)) {
-                    Navigator.pop(ctx, true);
-                  } else {
-                    setDlg(() => err = 'Galat password.');
-                  }
-                },
-                child: const Text('Verify & Delete'),
-              ),
-            ],
-          ),
-        ),
-      );
-      passCtrl.dispose();
-      if (unlocked != true || !mounted) return;
+    if (!await WindowsDeletePassword.verifyWithDialog(context) || !mounted) {
+      return;
     }
     final db = FirebaseFirestore.instance;
     final id = sale['id']?.toString() ?? '';

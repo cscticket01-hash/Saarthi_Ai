@@ -69,7 +69,8 @@ function VS_managedOwnerProfilePhoto(root) {
     const owner = root.getOwner();
     if (!owner || typeof owner.getEmail !== 'function' || typeof owner.getPhotoUrl !== 'function') return {};
     const email = String(owner.getEmail() || '').trim().toLowerCase();
-    const url = String(owner.getPhotoUrl() || '').trim();
+    var url = String(owner.getPhotoUrl() || '').trim();
+    if (url.indexOf('//') === 0) url = 'https:' + url;
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return {};
     if (!/^https:\/\/(?:[a-z0-9-]+\.)*googleusercontent\.com\//i.test(url)) return {};
     return {profilePhotoEmail:email, profilePhotoUrl:url};
