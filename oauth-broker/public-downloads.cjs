@@ -19,9 +19,37 @@ function selectInstaller(releases,platform){
 function createInstallerHandler({fetchImpl=fetch,directory=path.join(os.tmpdir(),'saarthi-public-installers'),now=Date.now}={}){
  let releaseCache,releaseUntil=0,lookup;
  const pending=new Map(),cached=new Map();
+ async function firestoreFallback(){
+  const out=[];
+  for(const [platform,docId,ext] of [['windows','windows_update','exe'],['android','android_update','apk']]){
+   try{
+    const u=`https://firestore.googleapis.com/v1/projects/saarthi-ai-df12b/databases/(default)/documents/app_config/${docId}`;
+    const r=await fetchImpl(u,{signal:AbortSignal.timeout(10000)});
+    if(!r.ok)continue;
+    const d=await r.json();const f=d?.fields||{};
+    const tag=f.releaseTag?.stringValue||'';
+    const url=(platform==='windows'?f.exeUrl?.stringValue:f.apkUrl?.stringValue)||'';
+    const ver=f.versionName?.stringValue||'';
+    const sha=f.sha256?.stringValue||'';
+    if(!tag||!url||!ver)continue;
+    const name=platform==='windows'?`Vidya_Saarthi_Setup_${ver}.exe`:`Vidya-Saarthi-v${ver}.apk`;
+    out.push({tag_name:tag,assets:[{name,size:f.size?.integerValue?Number(f.size.integerValue):0,digest:sha,browser_download_url:url}]});
+   }catch{}
+  }
+  return out;
+ }
  async function releases(){
   if(releaseCache&&now()<releaseUntil)return releaseCache;
-  if(!lookup)lookup=(async()=>{const r=await fetchImpl(`https://api.github.com/repos/${repo}/releases?per_page=100`,{signal:AbortSignal.timeout(30000),headers:{Accept:'application/vnd.github+json','User-Agent':'Vidya-Saarthi-Downloads'}});if(r.status===403||r.status===429){releaseCache=releaseCache||verifiedReleases;releaseUntil=now()+300000;return releaseCache;}if(!r.ok)throw Error('release_lookup_'+r.status);const list=await r.json();if(!Array.isArray(list))throw Error('release_lookup');releaseCache=list;releaseUntil=now()+300000;return list;})().finally(()=>lookup=null);
+  if(!lookup)lookup=(async()=>{
+   try{
+    const r=await fetchImpl(`https://api.github.com/repos/${repo}/releases?per_page=15`,{signal:AbortSignal.timeout(20000),headers:{Accept:'application/vnd.github+json','User-Agent':'Vidya-Saarthi-Downloads'}});
+    if(r.ok){const list=await r.json();if(Array.isArray(list)&&list.length){releaseCache=list;releaseUntil=now()+300000;return releaseCache;}}
+   }catch{}
+   const fsList=await firestoreFallback();
+   releaseCache=fsList.length?fsList:(releaseCache||verifiedReleases);
+   releaseUntil=now()+300000;
+   return releaseCache;
+  })().finally(()=>lookup=null);
   return lookup;
  }
  async function installer(platform){

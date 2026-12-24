@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'platform_config.dart';
+
 /// Shared passive progress source for the update screen. Zero means downloading
 /// has not begun; null total means byte-percent cannot be established.
 class AndroidUpdateTransfer {
@@ -17,12 +19,58 @@ class AndroidUpdateTransfer {
 }
 final androidUpdateTransfer = ValueNotifier<AndroidUpdateTransfer?>(null);
 
+Future<Map<String, dynamic>?> _fetchFirestoreAndroidUpdate(
+    http.Client transport) async {
+  try {
+    final uri = Uri.parse(
+      '$platformFirestoreUrl/app_config/android_update?key=$platformApiKey',
+    );
+    final res = await transport.get(uri).timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) return null;
+    final body = jsonDecode(res.body);
+    if (body is! Map || body['fields'] is! Map) return null;
+    final fields = Map<String, dynamic>.from(body['fields'] as Map);
+    final versionName =
+        (fields['versionName'] as Map?)?['stringValue']?.toString() ?? '';
+    final buildRaw =
+        (fields['versionCode'] as Map?)?['integerValue']?.toString() ?? '';
+    final versionCode = int.tryParse(buildRaw);
+    final apkUrl =
+        (fields['apkUrl'] as Map?)?['stringValue']?.toString() ?? '';
+    final whatsNewVals =
+        ((fields['whatsNew'] as Map?)?['arrayValue'] as Map?)?['values'];
+    final whatsNew = <String>[
+      if (whatsNewVals is List)
+        for (final v in whatsNewVals)
+          if (v is Map && v['stringValue'] != null) v['stringValue'].toString(),
+    ];
+    if (versionCode == null || versionName.isEmpty || apkUrl.isEmpty) {
+      return null;
+    }
+    final update = <String, dynamic>{
+      'versionCode': versionCode,
+      'versionName': versionName,
+      'apkUrl': apkUrl,
+      'releaseNotes': whatsNew.isNotEmpty ? whatsNew.first : '',
+      'whatsNew': whatsNew,
+    };
+    validateAndroidUpdate(update);
+    return {'success': true, 'update': update};
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<Map<String,dynamic>> latestAndroidUpdate({http.Client? client}) async {
   final transport = client ?? http.Client();
   try {
-  // Static release asset: checks do not consume Firebase reads or GitHub API quota.
+  // Primary: Firestore app_config/android_update (fast, never rate-limited).
+  final firestoreUpdate = await _fetchFirestoreAndroidUpdate(transport);
+  if (firestoreUpdate != null) return firestoreUpdate;
+
+  // Fallback 1: Static release asset.
   try {
-    final staticResponse=await transport.get(Uri.parse('https://github.com/cscticket01-hash/Saarthi_Ai/releases/latest/download/android-update.json')).timeout(const Duration(seconds:20));
+    final staticResponse=await transport.get(Uri.parse('https://github.com/cscticket01-hash/Saarthi_Ai/releases/latest/download/android-update.json')).timeout(const Duration(seconds:15));
     if(staticResponse.statusCode==200){
       final data=jsonDecode(staticResponse.body);
       if(data is! Map) throw StateError('Invalid update response');
@@ -32,7 +80,8 @@ Future<Map<String,dynamic>> latestAndroidUpdate({http.Client? client}) async {
     }
   } on Exception { /* The public release index is the existing safe fallback. */ }
 
-  final r = await transport.get(Uri.parse('https://api.github.com/repos/cscticket01-hash/Saarthi_Ai/releases?per_page=100'),
+  // Fallback 2: GitHub Releases API (bounded page size to avoid timeouts).
+  final r = await transport.get(Uri.parse('https://api.github.com/repos/cscticket01-hash/Saarthi_Ai/releases?per_page=15'),
     headers:{'Accept':'application/vnd.github+json','User-Agent':'Vidya-Saarthi'})
     .timeout(const Duration(seconds:20));
   if(r.statusCode != 200) throw StateError('Update service unavailable. Try again later.');
