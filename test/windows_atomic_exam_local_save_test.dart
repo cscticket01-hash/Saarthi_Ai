@@ -5,7 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/platform/platform_config.dart';
-import '../lib/windows_backend_bridge.dart';
+import '../lib/windows/windows_backend_bridge.dart';
 import '../lib/windows_connect/atomic_bundle_pilot.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 import '../lib/windows_local_firestore.dart';

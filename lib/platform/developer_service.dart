@@ -1,4 +1,4 @@
-import '../complaint_retention.dart';
+import '../sync/complaint_retention.dart';
 import 'managed_developer_service.dart';
 import 'dart:convert';
 import 'dart:math';

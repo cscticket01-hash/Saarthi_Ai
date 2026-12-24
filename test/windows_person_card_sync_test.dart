@@ -3,11 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_school_identity.dart';
-import '../lib/windows_sync_dependencies.dart';
-import '../lib/windows_person_card_sync.dart';
-import '../lib/windows_sync_comparison.dart';
-import '../lib/windows_sync_recovery.dart';
+import '../lib/windows/windows_school_identity.dart';
+import '../lib/windows/windows_sync_dependencies.dart';
+import '../lib/windows/windows_person_card_sync.dart';
+import '../lib/windows/windows_sync_comparison.dart';
+import '../lib/windows/windows_sync_recovery.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

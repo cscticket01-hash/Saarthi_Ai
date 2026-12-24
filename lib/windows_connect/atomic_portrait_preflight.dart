@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:image/image.dart' as img;
 
-import '../document_processing_engine.dart';
-import '../school_image_input.dart';
+import '../documents/document_processing_engine.dart';
+import '../shared/school_image_input.dart';
 
 /// Preflight for the existing TEST atomic photo lane, not a new compressor,
 /// file store or sync queue. This delegates to the single school portrait

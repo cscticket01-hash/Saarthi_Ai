@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_release_selection.dart';
+import '../lib/windows/windows_release_selection.dart';
 
 Map<String, Object?> windowsRelease(
   String version, {

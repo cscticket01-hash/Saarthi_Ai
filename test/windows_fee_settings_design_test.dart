@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_fee_settings_design.dart';
+import '../lib/windows/windows_fee_settings_design.dart';
 
 void main() {
   testWidgets('fees uses explicit Back at desktop and compact widths; brand does not navigate', (tester) async {

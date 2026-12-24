@@ -8,13 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/platform/platform_config.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 import '../lib/windows_local_firestore.dart';
-import '../lib/windows_local_storage.dart';
-import '../lib/windows_pending_school_sync.dart';
+import '../lib/windows/windows_local_storage.dart';
+import '../lib/windows/windows_pending_school_sync.dart';
 import '../lib/windows_runtime_flags.dart';
 import '../lib/windows_sync_engine.dart';
-import '../lib/windows_sync_dependencies.dart';
-import '../lib/windows_sync_projection.dart';
-import '../lib/windows_template_cloud_store.dart';
+import '../lib/windows/windows_sync_dependencies.dart';
+import '../lib/windows/windows_sync_projection.dart';
+import '../lib/windows/windows_template_cloud_store.dart';
 
 const school = 'vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 

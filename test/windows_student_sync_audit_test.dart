@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_student_sync_audit.dart';
+import '../lib/windows/windows_student_sync_audit.dart';
 
 void main() {
   const school = 'school';

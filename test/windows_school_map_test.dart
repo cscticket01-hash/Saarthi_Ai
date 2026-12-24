@@ -5,8 +5,8 @@ import 'package:flutter_map_dragmarker/flutter_map_dragmarker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import '../lib/windows_school_map.dart';
-import '../lib/windows_school_map_dialog.dart';
+import '../lib/windows/windows_school_map.dart';
+import '../lib/windows/windows_school_map_dialog.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

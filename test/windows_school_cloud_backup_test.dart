@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_school_cloud_backup.dart';
+import '../lib/windows/windows_school_cloud_backup.dart';
 
 void main() {
   const school = 'vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

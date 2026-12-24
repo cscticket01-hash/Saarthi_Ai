@@ -1,4 +1,4 @@
-import '../windows_school_image_cache.dart';
+import '../windows/windows_school_image_cache.dart';
 import '../windows_local_firestore.dart';
 import 'dart:convert';
 import 'managed_school_session.dart';

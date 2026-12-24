@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/id_card_bulk_screen.dart';
-import '../lib/id_card_bulk_job_store.dart';
-import '../lib/id_card_manifest.dart';
-import '../lib/id_card_school_source.dart';
+import '../lib/id_card/id_card_bulk_screen.dart';
+import '../lib/id_card/id_card_bulk_job_store.dart';
+import '../lib/id_card/id_card_manifest.dart';
+import '../lib/id_card/id_card_school_source.dart';
 
 class _DelayedJobs extends IdCardBulkJobStore {
   _DelayedJobs():super(rootPath:'unused-origin-test',schoolId:'synthetic');

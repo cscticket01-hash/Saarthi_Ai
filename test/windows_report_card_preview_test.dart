@@ -6,12 +6,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:printing/printing.dart';
 import 'package:printing/src/interface.dart';
 
-import '../lib/fitted_document_preview.dart';
-import '../lib/windows_document_templates.dart';
+import '../lib/documents/fitted_document_preview.dart';
+import '../lib/windows/windows_document_templates.dart';
 import '../lib/windows_local_firestore.dart';
-import '../lib/windows_maroon_marksheet.dart';
-import '../lib/windows_receipt_print_dialog.dart';
-import '../lib/windows_report_card_preview.dart';
+import '../lib/windows/windows_maroon_marksheet.dart';
+import '../lib/windows/windows_receipt_print_dialog.dart';
+import '../lib/windows/windows_report_card_preview.dart';
 import '../lib/windows_runtime_flags.dart';
 import 'windows_receipt_print_dialog_test.dart' show PaperSizePrinting;
 

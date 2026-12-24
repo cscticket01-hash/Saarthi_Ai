@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import '../lib/document_processing_engine.dart';
-import '../lib/windows_person_fields.dart';
+import '../lib/documents/document_processing_engine.dart';
+import '../lib/windows/windows_person_fields.dart';
 
 void main() {
   test('manual date adds separators and postal PIN is exactly six digits', () {

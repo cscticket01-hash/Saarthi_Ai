@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saarthi_ai/windows_student_import.dart';
+import 'package:saarthi_ai/windows/windows_student_import.dart';
 import 'package:saarthi_ai/windows_connect/central_school_cloud.dart';
 
 void main() {

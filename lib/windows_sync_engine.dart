@@ -1,70 +1,70 @@
-import 'windows_template_reconciliation.dart';
-import 'windows_drive_delivery_queue.dart';
-import 'windows_runtime_diagnostics.dart';
-import 'cloudflare_record_handoff.dart';
-import 'windows_live_sync_runtime.dart';
-import 'live_sync_protocol.dart';
-import 'windows_sync_evidence.dart';
-import 'windows_learned_sync_rules.dart';
-import 'windows_daily_access_guard.dart';
-import 'windows_shared_repair_knowledge.dart';
-import 'windows_repair_memory.dart';
-import 'windows_school_identity.dart';
-import 'windows_person_card_sync.dart';
+import 'windows/windows_template_reconciliation.dart';
+import 'windows/windows_drive_delivery_queue.dart';
+import 'windows/windows_runtime_diagnostics.dart';
+import 'sync/cloudflare_record_handoff.dart';
+import 'windows/windows_live_sync_runtime.dart';
+import 'sync/live_sync_protocol.dart';
+import 'windows/windows_sync_evidence.dart';
+import 'windows/windows_learned_sync_rules.dart';
+import 'windows/windows_daily_access_guard.dart';
+import 'windows/windows_shared_repair_knowledge.dart';
+import 'windows/windows_repair_memory.dart';
+import 'windows/windows_school_identity.dart';
+import 'windows/windows_person_card_sync.dart';
 import 'windows_connect/atomic_bundle_pilot.dart';
-import 'windows_atomic_person_card_coordinator.dart';
-import 'windows_atomic_financial_coordinator.dart';
-import 'windows_payroll_recovery_pilot.dart';
-import 'windows_id_card_reviews.dart';
-import 'windows_sync_inbox.dart';
-import 'sync_latency_statistics.dart';
-import 'windows_remote_change_feed.dart';
-import 'windows_sync_dependencies.dart';
-import 'student_lifecycle_policy.dart';
-import 'windows_sheet_recovery.dart';
-import 'windows_document_templates.dart';
-import 'windows_pdf_generation_policy.dart';
+import 'windows/windows_atomic_person_card_coordinator.dart';
+import 'windows/windows_atomic_financial_coordinator.dart';
+import 'windows/windows_payroll_recovery_pilot.dart';
+import 'windows/windows_id_card_reviews.dart';
+import 'windows/windows_sync_inbox.dart';
+import 'sync/sync_latency_statistics.dart';
+import 'windows/windows_remote_change_feed.dart';
+import 'windows/windows_sync_dependencies.dart';
+import 'shared/student_lifecycle_policy.dart';
+import 'windows/windows_sheet_recovery.dart';
+import 'windows/windows_document_templates.dart';
+import 'windows/windows_pdf_generation_policy.dart';
 import 'windows_connect/managed_school_session.dart';
-import 'school_cloud_engine.dart';
-import 'windows_pending_school_sync.dart';
-import 'windows_sync_parallel_admission.dart';
+import 'shared/school_cloud_engine.dart';
+import 'windows/windows_pending_school_sync.dart';
+import 'windows/windows_sync_parallel_admission.dart';
 import 'platform/platform_config.dart';
 import 'windows_connect/central_school_cloud.dart';
 
 import 'dart:async';
 
-import 'windows_sync_schedule.dart';
-import 'windows_sync_projection.dart';
-import 'windows_sync_pause.dart';
+import 'windows/windows_sync_schedule.dart';
+import 'windows/windows_sync_projection.dart';
+import 'windows/windows_sync_pause.dart';
 import 'windows_secure_storage.dart';
-import 'windows_local_restore_sync.dart';
+import 'windows/windows_local_restore_sync.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import 'school_cloud_state.dart';
+import 'shared/school_cloud_state.dart';
 
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
-import 'school_backend_transport.dart';
+import 'sync/school_backend_transport.dart';
 
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
-import 'windows_backend_bridge.dart';
-import 'windows_firebase_sync.dart';
-import 'windows_html_shim.dart' as windows_html;
+import 'windows/windows_backend_bridge.dart';
+import 'windows/windows_firebase_sync.dart';
+import 'windows/windows_html_shim.dart' as windows_html;
 import 'windows_local_firestore.dart';
-import 'windows_local_settings.dart';
+import 'windows/windows_local_settings.dart';
 import 'windows_runtime_flags.dart';
-import 'windows_sync_recovery.dart';
-import 'windows_sheet_integrity.dart';
-import 'windows_sync_comparison.dart';
-import 'sync_recovery_policy.dart';
-import 'windows_platform_client.dart';
+import 'windows/windows_sync_recovery.dart';
+import 'windows/windows_sheet_integrity.dart';
+import 'windows/windows_sync_comparison.dart';
+import 'sync/sync_recovery_policy.dart';
+import 'windows/windows_platform_client.dart';
 
 class WindowsSyncEngine with WidgetsBindingObserver {
   WindowsSyncEngine._();

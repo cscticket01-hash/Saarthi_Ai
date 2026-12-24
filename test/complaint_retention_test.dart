@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/complaint_retention.dart';
+import '../lib/sync/complaint_retention.dart';
 
 void main() {
   test('three calendar months clamp February and include exact deadline', () {

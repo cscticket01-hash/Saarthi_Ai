@@ -10,7 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../lib/mobile/school_session.dart';
-import '../lib/school_backend_transport.dart';
+import '../lib/sync/school_backend_transport.dart';
 import '../lib/mobile/school_notifications.dart';
 
 void main() {

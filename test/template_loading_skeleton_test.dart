@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saarthi_ai/template_loading_skeleton.dart';
+import 'package:saarthi_ai/shared/template_loading_skeleton.dart';
 
 void main(){
   testWidgets('shared template skeleton fits compact and Windows gallery layouts',(tester)async{

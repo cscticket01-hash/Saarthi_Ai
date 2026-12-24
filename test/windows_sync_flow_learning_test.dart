@@ -2,15 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import '../lib/windows_sync_evidence.dart';
-import '../lib/windows_sync_flow.dart';
-import '../lib/windows_learned_sync_rules.dart';
-import '../lib/windows_repair_memory.dart';
-import '../lib/windows_sync_projection.dart';
-import '../lib/windows_pending_school_sync.dart';
+import '../lib/windows/windows_sync_evidence.dart';
+import '../lib/windows/windows_sync_flow.dart';
+import '../lib/windows/windows_learned_sync_rules.dart';
+import '../lib/windows/windows_repair_memory.dart';
+import '../lib/windows/windows_sync_projection.dart';
+import '../lib/windows/windows_pending_school_sync.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_ui_localization.dart' as ui;
+import '../lib/windows/windows_ui_localization.dart' as ui;
 
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();

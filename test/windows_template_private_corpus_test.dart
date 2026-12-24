@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_template_import_engine.dart';
-import '../lib/windows_template_forge_ocr.dart';
-import '../lib/windows_template_forge_auto.dart';
-import '../lib/windows_template_forge_visual_slots.dart';
+import '../lib/windows/windows_template_import_engine.dart';
+import '../lib/windows/windows_template_forge_ocr.dart';
+import '../lib/windows/windows_template_forge_auto.dart';
+import '../lib/windows/windows_template_forge_visual_slots.dart';
 
 /// Opt-in, *local-only* school document corpus probe. This is deliberately
 /// NOT a public CI accuracy PASS: no real school paperwork is in the repo.

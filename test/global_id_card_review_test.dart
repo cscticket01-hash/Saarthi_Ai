@@ -1,12 +1,12 @@
 import 'dart:typed_data';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:saarthi_ai/developer_global_id_mapping_tracker.dart';
+import 'package:saarthi_ai/developer/developer_global_id_mapping_tracker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:qr/qr.dart';
-import 'package:saarthi_ai/id_card_manifest.dart';
-import 'package:saarthi_ai/global_id_card_review.dart';
+import 'package:saarthi_ai/id_card/id_card_manifest.dart';
+import 'package:saarthi_ai/id_card/global_id_card_review.dart';
 void main(){
   test('only a decoded QR candidate gets the QR role, not its sample contents',(){
     final code=QrImage(QrCode.fromData(data:'synthetic-example',errorCorrectLevel:QrErrorCorrectLevel.M));

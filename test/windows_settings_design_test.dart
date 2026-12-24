@@ -8,12 +8,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../lib/main_dashboard_screen_windows.dart' show SettingsScreen;
-import '../lib/windows_settings_design.dart';
-import '../lib/windows_update_service.dart';
+import '../lib/windows/windows_settings_design.dart';
+import '../lib/windows/windows_update_service.dart';
 import '../lib/windows_sync_engine.dart';
-import '../lib/windows_sync_control_center.dart';
-import '../lib/school_cloud_state.dart';
-import '../lib/sync_recovery_policy.dart';
+import '../lib/windows/windows_sync_control_center.dart';
+import '../lib/shared/school_cloud_state.dart';
+import '../lib/sync/sync_recovery_policy.dart';
 
 class _Routes extends NavigatorObserver {
   Route<dynamic>? latest;

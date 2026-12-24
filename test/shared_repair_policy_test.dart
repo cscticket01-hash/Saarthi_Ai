@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/shared_repair_policy.dart';
+import '../lib/shared/shared_repair_policy.dart';
 
 void main(){
   const at=1800000000000,school='vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

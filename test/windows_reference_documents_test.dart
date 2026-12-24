@@ -1,9 +1,9 @@
 import 'dart:convert';
-import '../lib/school_qr_link.dart';
+import '../lib/sync/school_qr_link.dart';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_reference_documents.dart';
-import '../lib/windows_payslip_template.dart';
+import '../lib/windows/windows_reference_documents.dart';
+import '../lib/windows/windows_payslip_template.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

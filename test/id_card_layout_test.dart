@@ -1,4 +1,4 @@
-import '../lib/school_qr_link.dart';
+import '../lib/sync/school_qr_link.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,9 +6,9 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
-import '../lib/id_card_layout.dart';
-import '../lib/id_card_manifest.dart';
-import '../lib/id_card_engine.dart';
+import '../lib/id_card/id_card_layout.dart';
+import '../lib/id_card/id_card_manifest.dart';
+import '../lib/id_card/id_card_engine.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

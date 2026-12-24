@@ -4,9 +4,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../lib/windows_sheet_recovery.dart';
+import '../lib/windows/windows_sheet_recovery.dart';
 import '../lib/windows_local_firestore.dart';
-import '../lib/windows_local_storage.dart';
+import '../lib/windows/windows_local_storage.dart';
 import '../lib/windows_runtime_flags.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 

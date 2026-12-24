@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_json_replace_retry.dart';
+import '../lib/windows/windows_json_replace_retry.dart';
 
 void main() {
   final locked = FileSystemException('in use', r'D:\local_database_v1.json',

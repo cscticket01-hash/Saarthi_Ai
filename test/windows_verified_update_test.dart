@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:saarthi_ai/windows_verified_update.dart';
+import 'package:saarthi_ai/windows/windows_verified_update.dart';
 
 const url =
     'https://github.com/cscticket01-hash/Saarthi_Ai/releases/download/windows-v2.1.999/Vidya_Saarthi_Setup_2.1.999.exe';

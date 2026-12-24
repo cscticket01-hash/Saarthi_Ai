@@ -4,10 +4,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crypto/crypto.dart';
-import '../lib/id_card_local_cipher.dart';
+import '../lib/id_card/id_card_local_cipher.dart';
 
-import '../lib/id_card_designer.dart';
-import '../lib/id_card_draft_storage_io.dart';
+import '../lib/id_card/id_card_designer.dart';
+import '../lib/id_card/id_card_draft_storage_io.dart';
 
 Map<String, dynamic> _manifest() => {
   'version': 1,

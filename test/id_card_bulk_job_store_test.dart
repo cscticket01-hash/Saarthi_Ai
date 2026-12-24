@@ -4,10 +4,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/id_card_bulk_engine.dart';
-import '../lib/id_card_bulk_job_store.dart';
-import '../lib/id_card_manifest.dart';
-import '../lib/school_qr_link.dart';
+import '../lib/id_card/id_card_bulk_engine.dart';
+import '../lib/id_card/id_card_bulk_job_store.dart';
+import '../lib/id_card/id_card_manifest.dart';
+import '../lib/sync/school_qr_link.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

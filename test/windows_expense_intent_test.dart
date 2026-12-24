@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_expense_intent.dart';
-import '../lib/windows_expense_history.dart';
-import '../lib/windows_exam_history_records.dart';
+import '../lib/windows/windows_expense_intent.dart';
+import '../lib/windows/windows_expense_history.dart';
+import '../lib/windows/windows_exam_history_records.dart';
 import 'dart:convert';
 
 void main() {

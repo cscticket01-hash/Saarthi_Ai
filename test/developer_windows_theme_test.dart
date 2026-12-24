@@ -6,10 +6,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/developer_windows_theme.dart';
-import '../lib/developer_portal.dart';
-import '../lib/managed_developer_panel.dart';
-import '../lib/windows_theme_presets.dart';
+import '../lib/developer/developer_windows_theme.dart';
+import '../lib/developer/developer_portal.dart';
+import '../lib/developer/managed_developer_panel.dart';
+import '../lib/windows/windows_theme_presets.dart';
 
 void main() {
   setUpAll(() async {

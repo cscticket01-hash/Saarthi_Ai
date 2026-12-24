@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/id_card_designer.dart';
-import '../lib/id_card_designer_screen.dart';
+import '../lib/id_card/id_card_designer.dart';
+import '../lib/id_card/id_card_designer_screen.dart';
 
 Map<String, dynamic> manifest({bool narrow = false}) => {
   'version': 1,

@@ -1,11 +1,11 @@
 import 'cloudflare_lane.dart';
 import 'session_cache_store.dart';
 import 'school_request_deadlines.dart';
-import '../qr_authentication_engine.dart';
-import '../qr_card_authorization.dart';
+import '../id_card/qr_authentication_engine.dart';
+import '../id_card/qr_card_authorization.dart';
 import 'attendance_store.dart';
 import 'attendance_confirmation_schedule.dart';
-import '../attendance_schedule.dart';
+import '../sync/attendance_schedule.dart';
 
 import 'package:flutter/foundation.dart';
 
@@ -25,9 +25,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import '../platform/github_updates.dart';
-import '../school_qr_link.dart';
-export '../school_qr_link.dart';
-import '../school_backend_transport.dart';
+import '../sync/school_qr_link.dart';
+export '../sync/school_qr_link.dart';
+import '../sync/school_backend_transport.dart';
 
 /// The Worker notice snapshot is complete only below its 100-item
 /// response cap. Never overwrite an unbounded signed Script cache with a

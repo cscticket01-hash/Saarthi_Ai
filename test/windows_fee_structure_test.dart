@@ -6,9 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/main_dashboard_screen_windows.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 import '../lib/windows_local_firestore.dart';
-import '../lib/windows_local_settings.dart';
+import '../lib/windows/windows_local_settings.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_fee_structure.dart';
+import '../lib/windows/windows_fee_structure.dart';
 import '../lib/platform/platform_config.dart';
 
 void main() {

@@ -6,9 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/platform/platform_config.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 import '../lib/windows_local_firestore.dart';
-import '../lib/windows_local_storage.dart';
+import '../lib/windows/windows_local_storage.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_test_school_local_demo_seed.dart';
+import '../lib/windows/windows_test_school_local_demo_seed.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

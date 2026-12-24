@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/id_card_school_source.dart';
-import '../lib/id_card_manifest.dart';
+import '../lib/id_card/id_card_school_source.dart';
+import '../lib/id_card/id_card_manifest.dart';
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();
   final fixture=Map<String,dynamic>.from((jsonDecode(File('test/fixtures/windows_person_qr.json').readAsStringSync()) as List).first);

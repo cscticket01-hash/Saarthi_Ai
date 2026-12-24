@@ -1,9 +1,9 @@
-import '../windows_sync_evidence.dart';
-import '../windows_appearance.dart';
-import '../windows_theme_presets.dart';
-import '../windows_local_session.dart';
+import '../windows/windows_sync_evidence.dart';
+import '../windows/windows_appearance.dart';
+import '../windows/windows_theme_presets.dart';
+import '../windows/windows_local_session.dart';
 import 'dart:async';
-import '../windows_profile_image_policy.dart';
+import '../windows/windows_profile_image_policy.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:io';

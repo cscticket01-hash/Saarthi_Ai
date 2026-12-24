@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saarthi_ai/windows_connect/managed_device_credentials.dart';
-import 'package:saarthi_ai/windows_device_management.dart';
+import 'package:saarthi_ai/windows/windows_device_management.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

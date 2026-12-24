@@ -5,10 +5,10 @@ import 'package:image/image.dart' as img;
 import 'package:crypto/crypto.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import '../lib/windows_template_import_engine.dart';
-import '../lib/windows_template_forge_auto.dart';
-import '../lib/windows_template_forge_visual_slots.dart';
-import '../lib/windows_template_forge_ocr.dart';
+import '../lib/windows/windows_template_import_engine.dart';
+import '../lib/windows/windows_template_forge_auto.dart';
+import '../lib/windows/windows_template_forge_visual_slots.dart';
+import '../lib/windows/windows_template_forge_ocr.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

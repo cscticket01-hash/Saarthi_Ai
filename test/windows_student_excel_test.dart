@@ -5,8 +5,8 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
-import '../lib/windows_student_excel.dart';
-import '../lib/windows_admin_avatar.dart';
+import '../lib/windows/windows_student_excel.dart';
+import '../lib/windows/windows_admin_avatar.dart';
 
 void main() {
   test(

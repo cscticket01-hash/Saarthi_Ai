@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'document_image_worker.dart';
+import 'documents/document_image_worker.dart';
 
 import 'package:crypto/crypto.dart';
 
@@ -9,10 +9,10 @@ import 'package:printing/printing.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import 'document_processing_engine.dart';
-import 'school_image_input.dart';
-import 'document_scan_osd_stub.dart'
-    if (dart.library.io) 'windows_template_forge_ocr.dart';
+import 'documents/document_processing_engine.dart';
+import 'shared/school_image_input.dart';
+import 'documents/document_scan_osd_stub.dart'
+    if (dart.library.io) 'windows/windows_template_forge_ocr.dart';
 import 'package:image/image.dart' as img;
 
 class DocumentPipeline {

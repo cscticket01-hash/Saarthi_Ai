@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saarthi_ai/windows_template_forge_ocr.dart';
+import 'package:saarthi_ai/windows/windows_template_forge_ocr.dart';
 
 void main(){
   test('Windows release contains offline English and Indic OCR models',() async {

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/school_profile_policy.dart';
+import '../lib/shared/school_profile_policy.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

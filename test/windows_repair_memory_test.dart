@@ -1,13 +1,13 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_id_card_reviews.dart';
-import '../lib/windows_sync_recovery.dart';
+import '../lib/windows/windows_id_card_reviews.dart';
+import '../lib/windows/windows_sync_recovery.dart';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_repair_memory.dart';
-import '../lib/windows_learned_sync_rules.dart';
-import '../lib/shared_repair_policy.dart';
+import '../lib/windows/windows_repair_memory.dart';
+import '../lib/windows/windows_learned_sync_rules.dart';
+import '../lib/shared/shared_repair_policy.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

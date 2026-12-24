@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/liquid_glass_theme.dart';
+import '../lib/shared/liquid_glass_theme.dart';
 
 void main() {
   Iterable<Duration> frames(int count, int milliseconds) =>

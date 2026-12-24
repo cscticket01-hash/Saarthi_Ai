@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import '../lib/live_sync_protocol.dart';
-import '../lib/windows_live_sync_store.dart';
+import '../lib/sync/live_sync_protocol.dart';
+import '../lib/windows/windows_live_sync_store.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
 

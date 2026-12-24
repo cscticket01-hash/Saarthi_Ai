@@ -7,8 +7,8 @@ import '../lib/platform/platform_config.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/india_address_fields.dart';
-import '../lib/india_locations.dart';
+import '../lib/shared/india_address_fields.dart';
+import '../lib/shared/india_locations.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

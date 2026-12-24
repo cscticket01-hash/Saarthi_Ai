@@ -11,18 +11,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../lib/windows_appearance.dart';
+import '../lib/windows/windows_appearance.dart';
 import '../lib/windows_local_firestore.dart' as local;
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_staff_payroll.dart';
-import '../lib/windows_document_templates.dart';
-import '../lib/windows_ui_localization.dart' show WindowsUiLanguage;
-import '../lib/windows_connection_center.dart';
+import '../lib/windows/windows_staff_payroll.dart';
+import '../lib/windows/windows_document_templates.dart';
+import '../lib/windows/windows_ui_localization.dart' show WindowsUiLanguage;
+import '../lib/windows/windows_connection_center.dart';
 import '../lib/windows_sync_engine.dart';
-import '../lib/windows_platform_client.dart';
+import '../lib/windows/windows_platform_client.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../lib/main_dashboard_screen_windows.dart' show AdminDashboardScreen, AdminAnalyticsScreen, SettingsScreen, SchoolSettingsScreen, AdminSettingsScreen, FeesCollectionScreen, FeeCollectionSettingsScreen, TeachersDirectoryScreen, AddTeacherScreen, AllStudentsListScreen, WindowsSchoolExpensesScreen, ExamCenterScreen, AdvancedSettingsScreen, WindowsAttendanceScreen;
-import '../lib/windows_settings_panel.dart';
+import '../lib/windows/windows_settings_panel.dart';
 
 Widget app(Widget home, {GlobalKey<NavigatorState>? navigatorKey}) =>
     ValueListenableBuilder<ThemeMode>(

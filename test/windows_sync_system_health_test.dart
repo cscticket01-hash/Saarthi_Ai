@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_sync_system_health.dart';
+import '../lib/windows/windows_sync_system_health.dart';
 
 void main() {
   testWidgets('disposing a real probe cancels its outstanding deadline', (tester) async {

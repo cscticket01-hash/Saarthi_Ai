@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'developer_portal.dart';
+import 'developer/developer_portal.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_appearance.dart';
-import '../lib/windows_notice_action_menu.dart';
-import '../lib/windows_ui_localization.dart';
+import '../lib/windows/windows_appearance.dart';
+import '../lib/windows/windows_notice_action_menu.dart';
+import '../lib/windows/windows_ui_localization.dart';
 
 void main() {
   testWidgets('notice menu stays next to trigger across window sizes and dismisses safely', (tester) async {

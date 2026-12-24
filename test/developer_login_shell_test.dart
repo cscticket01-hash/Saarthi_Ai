@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/developer_login_shell.dart';
-import '../lib/developer_account_widgets.dart';
-import '../lib/website_installer_transfer.dart';
+import '../lib/developer/developer_login_shell.dart';
+import '../lib/developer/developer_account_widgets.dart';
+import '../lib/shared/website_installer_transfer.dart';
 
 void main() {
   for (final size in [const Size(320, 640), const Size(1440, 900)]) {

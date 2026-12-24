@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_salary_reconciliation.dart';
-import '../lib/windows_record_change_policy.dart';
+import '../lib/windows/windows_salary_reconciliation.dart';
+import '../lib/windows/windows_record_change_policy.dart';
 
 void main(){
   const school='vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

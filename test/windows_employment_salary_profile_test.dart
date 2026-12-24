@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_employment_salary_profile.dart';
+import '../lib/windows/windows_employment_salary_profile.dart';
 
 void main() {
   group('WindowsEmploymentSalaryProfile', () {

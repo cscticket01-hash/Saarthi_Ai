@@ -3,8 +3,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_pending_school_sync.dart';
-import '../lib/windows_sync_recovery.dart';
+import '../lib/windows/windows_pending_school_sync.dart';
+import '../lib/windows/windows_sync_recovery.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 
 void main() {

@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crypto/crypto.dart';
 import '../lib/storage/windows_sqlite_store.dart';
-import '../lib/windows_backup_integrity.dart';
-import '../lib/windows_clean_install_recovery.dart';
+import '../lib/windows/windows_backup_integrity.dart';
+import '../lib/windows/windows_clean_install_recovery.dart';
 
 const school='vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 Map<String,dynamic> fixture(String media)=>{'version':2,'activeProfileHint':'school',

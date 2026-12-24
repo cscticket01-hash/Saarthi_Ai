@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/notice_time.dart';
-import '../lib/school_timestamp.dart';
+import '../lib/sync/notice_time.dart';
+import '../lib/shared/school_timestamp.dart';
 
 void main() {
   final initial = DateTime.utc(2026, 11, 25, 10, 5).millisecondsSinceEpoch;

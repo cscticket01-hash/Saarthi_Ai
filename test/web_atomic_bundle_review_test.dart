@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/live_sync_protocol.dart';
-import '../lib/web_atomic_bundle_review.dart';
+import '../lib/sync/live_sync_protocol.dart';
+import '../lib/shared/web_atomic_bundle_review.dart';
 
 void main(){
  const school='vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',bundle='atomic-web-person-card-0001';

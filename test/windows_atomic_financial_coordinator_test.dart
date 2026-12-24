@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_atomic_financial_coordinator.dart';
+import '../lib/windows/windows_atomic_financial_coordinator.dart';
 
 void main(){
  const school='vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

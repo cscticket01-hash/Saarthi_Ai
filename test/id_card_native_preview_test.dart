@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/id_card_manifest.dart';
-import '../lib/id_card_native_preview.dart';
-import '../lib/teacher_reference_native_preview.dart';
+import '../lib/id_card/id_card_manifest.dart';
+import '../lib/id_card/id_card_native_preview.dart';
+import '../lib/shared/teacher_reference_native_preview.dart';
 
 void main() {
   final template=IdCardManifest.fromJson({

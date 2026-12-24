@@ -6,14 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:saarthi_ai/main_android.dart';
 import 'package:saarthi_ai/mobile/school_session.dart';
 import 'package:saarthi_ai/platform/platform_config.dart';
-import 'package:saarthi_ai/windows_backend_bridge.dart';
+import 'package:saarthi_ai/windows/windows_backend_bridge.dart';
 import 'package:saarthi_ai/windows_connect/central_school_cloud.dart';
 import 'package:saarthi_ai/windows_local_firestore.dart';
-import 'package:saarthi_ai/windows_pending_school_sync.dart';
+import 'package:saarthi_ai/windows/windows_pending_school_sync.dart';
 import 'package:saarthi_ai/windows_runtime_flags.dart';
-import 'package:saarthi_ai/windows_school_map.dart';
-import 'package:saarthi_ai/windows_school_map_dialog.dart';
-import 'package:saarthi_ai/windows_sync_recovery.dart';
+import 'package:saarthi_ai/windows/windows_school_map.dart';
+import 'package:saarthi_ai/windows/windows_school_map_dialog.dart';
+import 'package:saarthi_ai/windows/windows_sync_recovery.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

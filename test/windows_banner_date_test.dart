@@ -6,8 +6,8 @@ import '../lib/main_dashboard_screen_windows.dart' show WindowsLicenseSettingsPa
 import '../lib/windows_connect/central_school_cloud.dart';
 import '../lib/platform/platform_config.dart';
 
-import '../lib/windows_license_gate.dart';
-import '../lib/windows_platform_client.dart';
+import '../lib/windows/windows_license_gate.dart';
+import '../lib/windows/windows_platform_client.dart';
 
 void main() {
   for (final savedOnDevice in [false, true]) {

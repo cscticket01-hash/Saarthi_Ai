@@ -2,11 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import '../lib/windows_document_templates.dart';
+import '../lib/windows/windows_document_templates.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/id_card_school_branding.dart';
-import '../lib/windows_school_image_cache.dart';
+import '../lib/id_card/id_card_school_branding.dart';
+import '../lib/windows/windows_school_image_cache.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

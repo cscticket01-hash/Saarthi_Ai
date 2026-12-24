@@ -6,8 +6,8 @@ import 'package:file_selector_platform_interface/file_selector_platform_interfac
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
-import '../lib/document_upload_dialog.dart';
-import '../lib/document_pdf_preview.dart';
+import '../lib/documents/document_upload_dialog.dart';
+import '../lib/documents/document_pdf_preview.dart';
 import '../lib/document_pipeline.dart';
 
 class _MultiFilePicker extends FileSelectorPlatform {

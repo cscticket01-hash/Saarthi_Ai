@@ -1,20 +1,20 @@
-import '../lib/school_qr_link.dart';
+import '../lib/sync/school_qr_link.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import '../lib/developer_global_id_mapping_tracker.dart';
+import '../lib/developer/developer_global_id_mapping_tracker.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/id_card_manifest.dart';
-import '../lib/id_card_engine.dart';
-import '../lib/id_card_layout.dart';
-import '../lib/id_card_catalog.dart';
-import '../lib/id_card_identity.dart';
-import '../lib/developer_global_id_preview.dart';
-import '../lib/global_id_card_review.dart';
+import '../lib/id_card/id_card_manifest.dart';
+import '../lib/id_card/id_card_engine.dart';
+import '../lib/id_card/id_card_layout.dart';
+import '../lib/id_card/id_card_catalog.dart';
+import '../lib/id_card/id_card_identity.dart';
+import '../lib/developer/developer_global_id_preview.dart';
+import '../lib/id_card/global_id_card_review.dart';
 import 'package:image/image.dart' as img;
 
 void main() {

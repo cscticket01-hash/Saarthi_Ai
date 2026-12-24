@@ -2,11 +2,11 @@ import 'dart:io';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import '../lib/windows_admin_setup.dart';
+import '../lib/windows/windows_admin_setup.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 import '../lib/platform/platform_config.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_school_profile_restore.dart';
+import '../lib/windows/windows_school_profile_restore.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const school = 'vs-11111111111111111111111111111111';

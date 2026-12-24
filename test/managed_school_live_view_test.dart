@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/managed_school_live_view.dart';
+import '../lib/developer/managed_school_live_view.dart';
 void main() {
   testWidgets('automatic website delta refresh retains unchanged groups, removes acknowledged rows and stops when closed', (tester) async {
     var calls=0;final checkpoints=<Map<String,String>>[];

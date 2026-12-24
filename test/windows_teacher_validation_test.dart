@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_person_fields.dart';
+import '../lib/windows/windows_person_fields.dart';
 void main() {
   final today = DateTime(2026, 11, 22);
   String? check({String email = 'a@example.org', String birth = '10/03/1990',

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_payroll_recovery_pilot.dart';
+import '../lib/windows/windows_payroll_recovery_pilot.dart';
 
 void main(){
   const school='vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',bundle='payroll-bundle-test-00001';

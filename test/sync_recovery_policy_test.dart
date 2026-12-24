@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/sync_recovery_policy.dart';
-import '../lib/windows_sync_recovery.dart';
+import '../lib/sync/sync_recovery_policy.dart';
+import '../lib/windows/windows_sync_recovery.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 import 'dart:async';
 import 'package:fake_async/fake_async.dart';
-import '../lib/windows_sync_schedule.dart';
+import '../lib/windows/windows_sync_schedule.dart';
 
 void main() {
   test('provider quota codes retain provider minimum wait and remain distinct from access denial', () {

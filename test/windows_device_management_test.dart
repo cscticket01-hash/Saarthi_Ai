@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_device_management.dart';
-import '../lib/windows_device_directory_cache.dart';
+import '../lib/windows/windows_device_management.dart';
+import '../lib/windows/windows_device_directory_cache.dart';
 import '../lib/windows_connect/windows_network_connection.dart';
 
 void main() {

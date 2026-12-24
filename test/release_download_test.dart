@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/release_download.dart';
+import '../lib/developer/release_download.dart';
 
 void main() {
   Map<String, dynamic> release(String version, {bool draft=false, bool prerelease=false, String host='github.com', bool asset=true}) => {

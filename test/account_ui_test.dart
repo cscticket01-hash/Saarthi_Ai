@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/managed_developer_panel.dart';
-import '../lib/school_password_panel.dart';
+import '../lib/developer/managed_developer_panel.dart';
+import '../lib/shared/school_password_panel.dart';
 void main(){
  testWidgets('Schools table follows requested order and asks for initial password',(tester)async{
   await tester.binding.setSurfaceSize(const Size(1600,1000));addTearDown(()=>tester.binding.setSurfaceSize(null));

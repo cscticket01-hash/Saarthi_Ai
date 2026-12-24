@@ -7,13 +7,13 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../id_card_catalog.dart';
-import '../id_card_engine.dart';
-import '../id_card_manifest.dart';
-import '../id_card_native_preview.dart';
-import '../school_image_input.dart';
-import '../template_loading_skeleton.dart';
-import '../windows_student_id_cards.dart' show studentIdTemplateId;
+import '../id_card/id_card_catalog.dart';
+import '../id_card/id_card_engine.dart';
+import '../id_card/id_card_manifest.dart';
+import '../id_card/id_card_native_preview.dart';
+import '../shared/school_image_input.dart';
+import '../shared/template_loading_skeleton.dart';
+import '../windows/windows_student_id_cards.dart' show studentIdTemplateId;
 import 'school_session.dart';
 import 'school_notifications.dart';
 

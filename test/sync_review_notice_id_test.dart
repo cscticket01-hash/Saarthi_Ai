@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/sync_review_school_console.dart';
+import '../lib/sync/sync_review_school_console.dart';
 
 void main() {
   test('isolated web notice validation accepts both legacy and Actions attempt IDs', () {

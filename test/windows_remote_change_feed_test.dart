@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_remote_change_feed.dart';
+import '../lib/windows/windows_remote_change_feed.dart';
 import '../lib/windows_connect/school_drive_images.dart';
 
 Map<String, dynamic> event(

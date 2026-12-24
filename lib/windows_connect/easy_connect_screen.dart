@@ -1,8 +1,8 @@
-import '../windows_admin_setup.dart';
+import '../windows/windows_admin_setup.dart';
 import '../windows_local_firestore.dart';
 import 'package:flutter/material.dart';
-import '../windows_connection_center.dart';
-import '../windows_firebase_sync.dart';
+import '../windows/windows_connection_center.dart';
+import '../windows/windows_firebase_sync.dart';
 import '../windows_sync_engine.dart';
 import 'google_authorization.dart';
 import 'central_school_cloud.dart';

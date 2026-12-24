@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/student_inventory_policy.dart';
+import '../lib/shared/student_inventory_policy.dart';
 
 void main() {
   test(

@@ -7,13 +7,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:saarthi_ai/main_dashboard_screen_windows.dart';
 import 'package:saarthi_ai/platform/platform_config.dart';
-import 'package:saarthi_ai/windows_admin_security.dart';
+import 'package:saarthi_ai/windows/windows_admin_security.dart';
 import 'package:saarthi_ai/windows_connect/central_school_cloud.dart';
 import 'package:saarthi_ai/windows_connect/google_authorization.dart';
 import 'package:saarthi_ai/windows_connect/managed_drive_auto_connect.dart';
 import 'package:saarthi_ai/windows_connect/school_provisioner.dart';
 import 'package:saarthi_ai/windows_local_firestore.dart';
-import 'package:saarthi_ai/windows_local_settings.dart';
+import 'package:saarthi_ai/windows/windows_local_settings.dart';
 import 'package:saarthi_ai/windows_runtime_flags.dart';
 import 'package:saarthi_ai/windows_sync_engine.dart';
 

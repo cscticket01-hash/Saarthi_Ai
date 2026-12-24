@@ -1,8 +1,8 @@
 import 'package:geolocator/geolocator.dart';
 import 'mobile/complaint_screen.dart';
-import 'notice_time.dart';
-import 'liquid_glass_theme.dart';
-import 'qr_authentication_engine.dart';
+import 'sync/notice_time.dart';
+import 'shared/liquid_glass_theme.dart';
+import 'id_card/qr_authentication_engine.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -36,8 +36,8 @@ import 'mobile/school_notifications.dart';
 import 'mobile/school_messaging.dart';
 import 'mobile/startup_gate.dart';
 import 'mobile/attendance_background.dart';
-import 'attendance_schedule.dart';
-import 'school_document_renderer.dart';
+import 'sync/attendance_schedule.dart';
+import 'documents/school_document_renderer.dart';
 
 @pragma('vm:entry-point')
 Future<void> _backgroundNotice(RemoteMessage message) async {

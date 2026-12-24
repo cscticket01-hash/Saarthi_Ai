@@ -4,17 +4,17 @@ import 'dart:io';
 
 import 'package:flutter/rendering.dart';
 
-import '../lib/windows_google_profile.dart';
+import '../lib/windows/windows_google_profile.dart';
 import '../lib/windows_connect/google_authorization.dart';
-import '../lib/windows_appearance.dart';
-import '../lib/windows_theme_presets.dart';
-import '../lib/windows_admin_settings_design.dart';
+import '../lib/windows/windows_appearance.dart';
+import '../lib/windows/windows_theme_presets.dart';
+import '../lib/windows/windows_admin_settings_design.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_admin_avatar.dart';
-import '../lib/windows_profile_image_policy.dart';
+import '../lib/windows/windows_admin_avatar.dart';
+import '../lib/windows/windows_profile_image_policy.dart';
 
 void main() {
   test('verified Gmail photo survives password sessions without storing OAuth credentials', () async {

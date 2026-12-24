@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
-import '../windows_sync_evidence.dart';
+import '../windows/windows_sync_evidence.dart';
 
 /// Offset ownership is the authenticated Script's durable provider session.
 /// Reopening the existing queue with the same key discovers the committed prefix.

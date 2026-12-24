@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_sync_conflict_review.dart';
+import '../lib/windows/windows_sync_conflict_review.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

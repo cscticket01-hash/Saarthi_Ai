@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/cloudflare_save_notice.dart';
+import '../lib/sync/cloudflare_save_notice.dart';
 void main() {
   testWidgets('real acceptance expires after visibility without hiding errors or replaying on rebuild', (tester) async {
     final receipt = {'cloudflareAccepted':true,'operationId':'verified-operation',

@@ -9,15 +9,15 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image/image.dart' as img;
 import 'package:http/http.dart' as http;
 
-import '../lib/windows_backend_bridge.dart';
-import '../lib/windows_sync_comparison.dart';
+import '../lib/windows/windows_backend_bridge.dart';
+import '../lib/windows/windows_sync_comparison.dart';
 import '../lib/storage/windows_sqlite_store.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_local_storage.dart';
+import '../lib/windows/windows_local_storage.dart';
 import '../lib/windows_connect/managed_school_session.dart';
-import '../lib/windows_firebase_sync.dart';
+import '../lib/windows/windows_firebase_sync.dart';
 import '../lib/platform/platform_config.dart';
 
 // Isolated signed-readback fixture. A legacy success bool is intentionally insufficient.

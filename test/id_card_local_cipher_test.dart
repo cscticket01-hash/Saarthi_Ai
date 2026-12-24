@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/id_card_local_cipher.dart';
+import '../lib/id_card/id_card_local_cipher.dart';
 void main(){
   final key=Uint8List.fromList(List.filled(32,7));
   test('authenticated randomized envelope binds school purpose and key',()async{

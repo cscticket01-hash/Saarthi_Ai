@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_other_staff.dart';
-import '../lib/windows_staff_payroll.dart';
+import '../lib/windows/windows_other_staff.dart';
+import '../lib/windows/windows_staff_payroll.dart';
 
 void main() {
   test('only three top-level staff tabs are needed', () {

@@ -1,26 +1,26 @@
-import 'cloudflare_record_handoff.dart';
-import 'student_lifecycle_policy.dart';
-import 'live_sync_protocol.dart';
+import 'sync/cloudflare_record_handoff.dart';
+import 'shared/student_lifecycle_policy.dart';
+import 'sync/live_sync_protocol.dart';
 import 'deleted_owner_document_policy.dart';
-import 'school_profile_policy.dart';
-import 'school_timestamp.dart';
-import 'windows_sync_comparison.dart';
-import 'windows_record_change_policy.dart';
-import 'windows_salary_reconciliation.dart';
-export 'school_timestamp.dart' show Timestamp;
+import 'shared/school_profile_policy.dart';
+import 'shared/school_timestamp.dart';
+import 'windows/windows_sync_comparison.dart';
+import 'windows/windows_record_change_policy.dart';
+import 'windows/windows_salary_reconciliation.dart';
+export 'shared/school_timestamp.dart' show Timestamp;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
 
-import 'windows_local_storage.dart';
-import 'windows_json_replace_retry.dart';
+import 'windows/windows_local_storage.dart';
+import 'windows/windows_json_replace_retry.dart';
 import 'storage/windows_sqlite_store.dart';
 import 'windows_runtime_flags.dart';
 import 'windows_connect/central_school_cloud.dart';
 import 'windows_connect/managed_school_session.dart';
-import 'windows_service_status.dart';
+import 'windows/windows_service_status.dart';
 
 
 typedef WindowsLocalTrackedMutationCallback =

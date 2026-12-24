@@ -1,8 +1,8 @@
 import 'package:crypto/crypto.dart' as edge_crypto;
 import 'managed_resumable_upload.dart';
-import '../school_timestamp.dart' show Timestamp;
-import '../edge_delivery_retry.dart';
-import '../live_sync_protocol.dart';
+import '../shared/school_timestamp.dart' show Timestamp;
+import '../sync/edge_delivery_retry.dart';
+import '../sync/live_sync_protocol.dart';
 
 import 'dart:convert';
 import 'dart:async';

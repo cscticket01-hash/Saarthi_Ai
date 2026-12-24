@@ -7,14 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/platform/platform_config.dart';
 import '../lib/main_windows.dart';
-import '../lib/windows_local_settings.dart';
+import '../lib/windows/windows_local_settings.dart';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../lib/school_cloud_engine.dart';
+import '../lib/shared/school_cloud_engine.dart';
 import '../lib/windows_secure_storage.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
-import '../lib/windows_managed_school_gate.dart';
+import '../lib/windows/windows_managed_school_gate.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saarthi_ai/school_text_data.dart';
-import 'package:saarthi_ai/school_backend_transport.dart';
+import 'package:saarthi_ai/shared/school_text_data.dart';
+import 'package:saarthi_ai/sync/school_backend_transport.dart';
 
 void main() {
   test('school operational connections cannot use the developer monitoring Firebase', () {

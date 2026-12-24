@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_person_fields.dart';
-import '../lib/windows_payment_confirmation.dart';
+import '../lib/windows/windows_person_fields.dart';
+import '../lib/windows/windows_payment_confirmation.dart';
 
 void main() {
   test('birth date parsing rejects calendar overflow', () {

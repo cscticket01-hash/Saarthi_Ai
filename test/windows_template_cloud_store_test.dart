@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saarthi_ai/windows_template_cloud_store.dart';
+import 'package:saarthi_ai/windows/windows_template_cloud_store.dart';
 
 void main(){
   test('deletion survives stale manifests on five devices and never affects school B',(){

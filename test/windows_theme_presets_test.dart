@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_appearance.dart';
-import '../lib/windows_theme_presets.dart';
+import '../lib/windows/windows_appearance.dart';
+import '../lib/windows/windows_theme_presets.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

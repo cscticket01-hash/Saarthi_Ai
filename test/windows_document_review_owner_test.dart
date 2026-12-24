@@ -13,21 +13,21 @@ import 'package:printing/src/interface.dart';
 import 'package:printing/src/method_channel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
-import '../lib/windows_sync_conflict_review.dart';
+import '../lib/windows/windows_sync_conflict_review.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../lib/windows_document_templates.dart';
-import '../lib/windows_id_card_reviews.dart';
-import '../lib/windows_sync_recovery.dart';
-import '../lib/windows_school_image_cache.dart';
-import '../lib/windows_backend_bridge.dart';
+import '../lib/windows/windows_document_templates.dart';
+import '../lib/windows/windows_id_card_reviews.dart';
+import '../lib/windows/windows_sync_recovery.dart';
+import '../lib/windows/windows_school_image_cache.dart';
+import '../lib/windows/windows_backend_bridge.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 import '../lib/platform/platform_config.dart';
-import '../lib/school_qr_link.dart';
-import '../lib/id_card_engine.dart';
-import '../lib/id_card_manifest.dart';
+import '../lib/sync/school_qr_link.dart';
+import '../lib/id_card/id_card_engine.dart';
+import '../lib/id_card/id_card_manifest.dart';
 
 // Simulated OS raster boundary for owner-state tests. Production QR decoding
 // still runs; actual composed PDF pixels are separately checked by the existing

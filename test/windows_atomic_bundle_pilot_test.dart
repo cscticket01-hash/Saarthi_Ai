@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/windows_connect/atomic_bundle_pilot.dart';
-import '../lib/windows_atomic_person_card_coordinator.dart';
+import '../lib/windows/windows_atomic_person_card_coordinator.dart';
 
 void main(){
  const school='vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

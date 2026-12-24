@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/windows_local_firestore.dart';
-import '../lib/cloudflare_record_handoff.dart';
+import '../lib/sync/cloudflare_record_handoff.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_sync_control_center.dart';
+import '../lib/windows/windows_sync_control_center.dart';
 import '../lib/windows_sync_engine.dart';
 
 void main() {

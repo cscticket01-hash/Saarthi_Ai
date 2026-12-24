@@ -6,9 +6,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:saarthi_ai/mobile/school_session.dart';
-import 'package:saarthi_ai/school_qr_link.dart';
-import 'package:saarthi_ai/qr_card_authorization.dart';
-import 'package:saarthi_ai/qr_authentication_engine.dart';
+import 'package:saarthi_ai/sync/school_qr_link.dart';
+import 'package:saarthi_ai/id_card/qr_card_authorization.dart';
+import 'package:saarthi_ai/id_card/qr_authentication_engine.dart';
 
 void main(){
  final fields=<String,dynamic>{'managed':true,'schoolId':'vs-${'a'*32}',

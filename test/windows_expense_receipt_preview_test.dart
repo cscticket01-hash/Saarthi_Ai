@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_expense_receipt_preview.dart';
+import '../lib/windows/windows_expense_receipt_preview.dart';
 
 void main() {
   test('saved school expense renders an independent PDF without mutating its row',() async {

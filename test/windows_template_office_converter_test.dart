@@ -3,9 +3,9 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:saarthi_ai/windows_template_import_engine.dart';
-import 'package:saarthi_ai/windows_template_office_converter.dart';
-import 'package:saarthi_ai/windows_template_office_layout.dart';
+import 'package:saarthi_ai/windows/windows_template_import_engine.dart';
+import 'package:saarthi_ai/windows/windows_template_office_converter.dart';
+import 'package:saarthi_ai/windows/windows_template_office_layout.dart';
 
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();

@@ -7,22 +7,22 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/src/interface.dart';
-import '../lib/fitted_document_preview.dart';
-import '../lib/windows_receipt_print_dialog.dart';
+import '../lib/documents/fitted_document_preview.dart';
+import '../lib/windows/windows_receipt_print_dialog.dart';
 import 'windows_report_card_preview_test.dart' show ReportPreviewPrinting;
 
-import '../lib/windows_backend_bridge.dart';
-import '../lib/windows_atomic_financial_coordinator.dart';
+import '../lib/windows/windows_backend_bridge.dart';
+import '../lib/windows/windows_atomic_financial_coordinator.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
-import '../lib/windows_fee_receipt_preview.dart';
-import '../lib/windows_person_avatar.dart';
-import '../lib/windows_fee_structure.dart';
-import '../lib/windows_fee_unpaid_filter.dart';
+import '../lib/windows/windows_fee_receipt_preview.dart';
+import '../lib/windows/windows_person_avatar.dart';
+import '../lib/windows/windows_fee_structure.dart';
+import '../lib/windows/windows_fee_unpaid_filter.dart';
 import '../lib/windows_local_firestore.dart' as local;
 import '../lib/windows_runtime_flags.dart';
 import '../lib/platform/platform_config.dart';
 import '../lib/main_dashboard_screen_windows.dart';
-import '../lib/windows_ui_localization.dart' as ui;
+import '../lib/windows/windows_ui_localization.dart' as ui;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

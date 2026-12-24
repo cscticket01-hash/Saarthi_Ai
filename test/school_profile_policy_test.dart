@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/school_profile_policy.dart';
+import '../lib/shared/school_profile_policy.dart';
 
 void main() {
   test('asset-only profile cannot enter the sync pipeline', () {

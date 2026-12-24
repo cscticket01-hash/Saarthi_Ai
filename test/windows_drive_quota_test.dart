@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_drive_quota.dart';
+import '../lib/windows/windows_drive_quota.dart';
 
 void main() {
   test('no authorized reader reports Unknown with permission reason', () async {

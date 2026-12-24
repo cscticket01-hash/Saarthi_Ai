@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_expense_intent.dart';
-import '../lib/windows_school_expense_sync.dart';
+import '../lib/windows/windows_expense_intent.dart';
+import '../lib/windows/windows_school_expense_sync.dart';
 
 void main() {
   test('expense save projects only one immutable school-owned delta', () {

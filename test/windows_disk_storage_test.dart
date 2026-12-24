@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_disk_storage.dart';
+import '../lib/windows/windows_disk_storage.dart';
 
 void main() {
   test(

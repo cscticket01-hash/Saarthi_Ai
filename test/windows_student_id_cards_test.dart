@@ -1,10 +1,10 @@
-import '../lib/school_qr_link.dart';
+import '../lib/sync/school_qr_link.dart';
 import 'dart:io';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_student_id_cards.dart';
+import '../lib/windows/windows_student_id_cards.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_school_backup_export.dart';
+import '../lib/windows/windows_school_backup_export.dart';
 
 void main() {
   const school = 'vs-11111111111111111111111111111111';

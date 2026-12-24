@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_sync_performance.dart';
+import '../lib/windows/windows_sync_performance.dart';
 
 void main() {
   testWidgets('no invented timings before a real sample', (tester) async {

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saarthi_ai/student_lifecycle_policy.dart';
+import 'package:saarthi_ai/shared/student_lifecycle_policy.dart';
 
 void main() {
   const school = 'school-a',

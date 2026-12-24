@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_analytics_identity.dart';
-import '../lib/windows_staff_payroll.dart';
+import '../lib/windows/windows_analytics_identity.dart';
+import '../lib/windows/windows_staff_payroll.dart';
 import '../lib/windows_local_firestore.dart' as local;
 import '../lib/windows_runtime_flags.dart';
 import '../lib/main_dashboard_screen_windows.dart';
-import '../lib/windows_ui_localization.dart' as ui;
+import '../lib/windows/windows_ui_localization.dart' as ui;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

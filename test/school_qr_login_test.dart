@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import '../lib/school_qr_link.dart';
-import '../lib/qr_authentication_engine.dart';
+import '../lib/sync/school_qr_link.dart';
+import '../lib/id_card/qr_authentication_engine.dart';
 import '../lib/mobile/school_session.dart';
 import 'mobile_session_cache_store_test.dart' as sharedCacheRegression;
 

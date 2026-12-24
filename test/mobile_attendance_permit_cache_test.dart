@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import '../lib/attendance_schedule.dart';
+import '../lib/sync/attendance_schedule.dart';
 import '../lib/mobile/attendance_store.dart';
 import '../lib/mobile/school_session.dart';
 import '../lib/mobile/session_cache_store.dart';

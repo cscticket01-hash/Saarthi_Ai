@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../attendance_schedule.dart';
-import '../liquid_glass_theme.dart';
+import '../sync/attendance_schedule.dart';
+import '../shared/liquid_glass_theme.dart';
 import 'attendance_location.dart';
 import 'school_session.dart';
 

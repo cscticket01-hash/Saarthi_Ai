@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import '../lib/windows_sync_pause.dart';
+import '../lib/windows/windows_sync_pause.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
-import '../lib/windows_pending_school_sync.dart';
+import '../lib/windows/windows_pending_school_sync.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

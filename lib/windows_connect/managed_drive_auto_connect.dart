@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
-import '../school_backend_transport.dart';
+import '../sync/school_backend_transport.dart';
 import '../windows_secure_storage.dart';
 import 'central_school_cloud.dart';
 import 'google_authorization.dart';

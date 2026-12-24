@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/live_sync_protocol.dart';
+import '../lib/sync/live_sync_protocol.dart';
 
 void main(){
   const school='vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

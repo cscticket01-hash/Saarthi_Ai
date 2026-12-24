@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/windows_save_pdf.dart';
+import '../lib/windows/windows_save_pdf.dart';
 void main() {
   test('Save As writes to selected path and cancellation creates no file', () async {
     final dir = await Directory.systemTemp.createTemp('saarthi_pdf_test');

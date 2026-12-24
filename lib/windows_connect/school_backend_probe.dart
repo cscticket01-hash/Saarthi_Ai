@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import '../school_backend_transport.dart';
+import '../sync/school_backend_transport.dart';
 
 /// Probe an unsaved connection without privileged Google OAuth tokens, Firebase
 /// credentials or the local/offline fallback used by normal school operations.

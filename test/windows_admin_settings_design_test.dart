@@ -7,10 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../lib/windows_admin_settings_design.dart';
+import '../lib/windows/windows_admin_settings_design.dart';
 import '../lib/main_dashboard_screen_windows.dart' show AdminSettingsScreen,WindowsSectionLocks,WindowsDeviceManagementRoute;
-import '../lib/windows_admin_security.dart';
-import '../lib/windows_local_auth.dart' as local;
+import '../lib/windows/windows_admin_security.dart';
+import '../lib/windows/windows_local_auth.dart' as local;
 
 void main() {
   setUp(() {

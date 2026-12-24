@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/school_document_renderer.dart';
+import '../lib/documents/school_document_renderer.dart';
 
 void main() {
   test('default and all sixteen selected layouts generate printable PDFs',

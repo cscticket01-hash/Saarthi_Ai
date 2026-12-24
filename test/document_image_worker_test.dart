@@ -4,8 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as image;
 
-import '../lib/document_image_worker.dart';
-import '../lib/document_processing_engine.dart';
+import '../lib/documents/document_image_worker.dart';
+import '../lib/documents/document_processing_engine.dart';
 import '../lib/document_pipeline.dart';
 
 class FixtureImageHandle implements ImageWorkerHandle {

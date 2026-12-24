@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:pdf/widgets.dart' as pw;
-import '../lib/id_card_layout.dart';
+import '../lib/id_card/id_card_layout.dart';
 
 void main() {
   test('repeated print artwork shares PDF bytes without changing source or geometry', () async {

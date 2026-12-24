@@ -1,7 +1,7 @@
 import 'dart:io';
-import '../lib/qr_authentication_engine.dart';
+import '../lib/id_card/qr_authentication_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/id_card_engine.dart';
+import '../lib/id_card/id_card_engine.dart';
 void main(){
  final directory=Directory('build/id-final-rasters');
  test('production offline ZXing decoder reads every composed final 300 DPI ID export',() async {

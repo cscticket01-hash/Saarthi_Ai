@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
-import '../lib/document_processing_engine.dart';
+import '../lib/documents/document_processing_engine.dart';
 
 void main() {
   test('TemplateForge artwork uses the same compression engine with exact pixels', () {

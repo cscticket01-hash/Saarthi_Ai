@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/sync_latency_statistics.dart';
+import '../lib/sync/sync_latency_statistics.dart';
 
 void main() {
   test('empty observations never manufacture latency or percentiles', () {

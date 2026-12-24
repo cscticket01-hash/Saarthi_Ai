@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart' show compute;
 
 import 'managed_school_session.dart';
 import 'atomic_portrait_preflight.dart';
-import '../school_media_budgets.dart';
+import '../shared/school_media_budgets.dart';
 
 typedef AtomicBundleRequest = Future<Map<String,dynamic>> Function(
   String action, Map<String,dynamic> body);

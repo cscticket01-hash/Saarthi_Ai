@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saarthi_ai/windows_sync_parallel_admission.dart';
+import 'package:saarthi_ai/windows/windows_sync_parallel_admission.dart';
 
 void main() {
   const school = 'vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

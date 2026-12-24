@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saarthi_ai/global_id_card_offline_policy.dart';
+import 'package:saarthi_ai/id_card/global_id_card_offline_policy.dart';
 void main(){
   final row=<String,dynamic>{'id':'gid-${List.filled(32,'a').join()}','name':'Synthetic','kind':'studentId',
     'state':'published','mappingState':'verified','accessType':'free','pricePaise':0,'unlocked':true,

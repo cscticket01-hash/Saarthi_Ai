@@ -4,7 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'windows_local_firestore.dart' show FirebaseFirestore;
 import 'windows_connect/managed_school_session.dart';
-import 'windows_sync_recovery.dart';
+import 'windows/windows_sync_recovery.dart';
 
 /// TEST-only quarantine restore. No active profile switch or queue changes.
 class WindowsDisasterRehearsal extends StatefulWidget {

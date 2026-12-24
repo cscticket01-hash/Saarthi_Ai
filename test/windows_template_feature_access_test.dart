@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saarthi_ai/windows_template_feature_access.dart';
-import 'package:saarthi_ai/windows_document_templates.dart';
+import 'package:saarthi_ai/windows/windows_template_feature_access.dart';
+import 'package:saarthi_ai/windows/windows_document_templates.dart';
 void main(){
  const school='vs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',uid='test-account',now=1800000000000;
  Map<String,dynamic> policy({bool paid=true,bool global=true})=>{'success':true,'schoolId':school,

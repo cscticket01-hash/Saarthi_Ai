@@ -9,7 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../lib/mobile/attendance_store.dart';
 import '../lib/mobile/class_attendance_screen.dart';
 import '../lib/mobile/attendance_confirmation_schedule.dart';
-import '../lib/attendance_schedule.dart';
+import '../lib/sync/attendance_schedule.dart';
 import '../lib/mobile/school_session.dart';
 
 void main() {

@@ -5,10 +5,10 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
-import '../lib/document_processing_engine.dart';
-import '../lib/school_media_budgets.dart';
-import '../lib/school_pdf_media.dart';
-import '../lib/id_card_layout.dart';
+import '../lib/documents/document_processing_engine.dart';
+import '../lib/shared/school_media_budgets.dart';
+import '../lib/shared/school_pdf_media.dart';
+import '../lib/id_card/id_card_layout.dart';
 
 void main() {
   test('PDF preflight rejects truncated render output before publishing', () {

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import '../windows_secure_storage.dart';
 import 'package:http/http.dart' as http;
-import '../school_backend_transport.dart';
+import '../sync/school_backend_transport.dart';
 import 'google_authorization.dart';
 
 class SetupActionRequired implements Exception {

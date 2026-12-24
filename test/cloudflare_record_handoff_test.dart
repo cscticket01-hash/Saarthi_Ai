@@ -4,9 +4,9 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../lib/cloudflare_record_handoff.dart';
-import '../lib/windows_pending_school_sync.dart';
-import '../lib/windows_drive_delivery_queue.dart';
+import '../lib/sync/cloudflare_record_handoff.dart';
+import '../lib/windows/windows_pending_school_sync.dart';
+import '../lib/windows/windows_drive_delivery_queue.dart';
 import '../lib/windows_local_firestore.dart';
 import '../lib/windows_runtime_flags.dart';
 

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/cloud_transfer_status.dart';
+import '../lib/sync/cloud_transfer_status.dart';
 
 void main() {
   test('completed Drive writes disappear from the alert panel without erasing history', () {

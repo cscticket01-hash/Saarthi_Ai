@@ -1,39 +1,39 @@
-import 'windows_appearance.dart';
-import 'windows_sync_system_health.dart';
-import 'liquid_glass_theme.dart';
-import 'vidya_saarthi_logo.dart';
-import 'windows_device_management.dart';
-import 'windows_student_import.dart';
-import 'windows_clean_install_entry.dart';
+import 'windows/windows_appearance.dart';
+import 'windows/windows_sync_system_health.dart';
+import 'shared/liquid_glass_theme.dart';
+import 'shared/vidya_saarthi_logo.dart';
+import 'windows/windows_device_management.dart';
+import 'windows/windows_student_import.dart';
+import 'windows/windows_clean_install_entry.dart';
 import 'windows_connect/managed_school_session.dart';
-import 'windows_managed_school_gate.dart';
-import 'school_cloud_engine.dart';
+import 'windows/windows_managed_school_gate.dart';
+import 'shared/school_cloud_engine.dart';
 import 'windows_connect/central_school_cloud.dart';
-import 'windows_ui_localization.dart';
+import 'windows/windows_ui_localization.dart';
 
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind, PlatformDispatcher;
-import 'windows_runtime_diagnostics.dart';
-import 'windows_inactivity_timer.dart';
+import 'windows/windows_runtime_diagnostics.dart';
+import 'windows/windows_inactivity_timer.dart';
 
-import 'windows_platform_client.dart';
-import 'windows_license_gate.dart';
+import 'windows/windows_platform_client.dart';
+import 'windows/windows_license_gate.dart';
 
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/material.dart' hide Text, InputDecoration;
 import 'package:flutter/services.dart';
 
 import 'main_dashboard_screen_windows.dart';
-import 'windows_html_shim.dart' as windows_html;
-import 'windows_local_auth.dart';
-import 'windows_local_session.dart';
-import 'windows_local_settings.dart';
-import 'windows_local_storage.dart';
+import 'windows/windows_html_shim.dart' as windows_html;
+import 'windows/windows_local_auth.dart';
+import 'windows/windows_local_session.dart';
+import 'windows/windows_local_settings.dart';
+import 'windows/windows_local_storage.dart';
 import 'windows_local_firestore.dart';
-import 'windows_connection_center.dart';
-import 'windows_admin_setup.dart';
-import 'windows_admin_security.dart';
-import 'windows_update_manager.dart';
+import 'windows/windows_connection_center.dart';
+import 'windows/windows_admin_setup.dart';
+import 'windows/windows_admin_security.dart';
+import 'windows/windows_update_manager.dart';
 
 final _schoolNavigatorKey = GlobalKey<NavigatorState>();
 

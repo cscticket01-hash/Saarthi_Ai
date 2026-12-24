@@ -1,13 +1,13 @@
 import 'dart:io';
 import 'dart:convert';
 
-import '../lib/windows_sync_recovery.dart';
-import '../lib/sync_recovery_policy.dart';
+import '../lib/windows/windows_sync_recovery.dart';
+import '../lib/sync/sync_recovery_policy.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/windows_sync_comparison.dart';
-import '../lib/windows_sync_projection.dart';
+import '../lib/windows/windows_sync_comparison.dart';
+import '../lib/windows/windows_sync_projection.dart';
 import '../lib/windows_connect/central_school_cloud.dart';
 
 void main() {

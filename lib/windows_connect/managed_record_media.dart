@@ -1,12 +1,12 @@
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
-import '../document_processing_engine.dart';
+import '../documents/document_processing_engine.dart';
 
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../windows_school_image_cache.dart';
+import '../windows/windows_school_image_cache.dart';
 import '../windows_local_firestore.dart';
 import 'central_school_cloud.dart';
 import 'school_drive_images.dart' show schoolDriveFileId;

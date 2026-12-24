@@ -14,15 +14,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
-import '../lib/windows_inactivity_timer.dart';
-import '../lib/windows_runtime_diagnostics.dart';
+import '../lib/windows/windows_inactivity_timer.dart';
+import '../lib/windows/windows_runtime_diagnostics.dart';
 
 import '../lib/main_windows.dart';
-import '../lib/windows_admin_setup.dart';
-import '../lib/windows_local_settings.dart';
+import '../lib/windows/windows_admin_setup.dart';
+import '../lib/windows/windows_local_settings.dart';
 import '../lib/windows_connect/managed_school_session.dart';
-import '../lib/windows_appearance.dart';
-import '../lib/windows_managed_school_gate.dart';
+import '../lib/windows/windows_appearance.dart';
+import '../lib/windows/windows_managed_school_gate.dart';
 import '../lib/main_dashboard_screen_windows.dart' show WindowsSectionLocks;
 
 void main() {
