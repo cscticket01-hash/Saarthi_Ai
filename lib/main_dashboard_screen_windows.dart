@@ -1,5 +1,6 @@
 import 'windows_person_fields.dart';
 import 'windows_calculation_engine.dart';
+import 'windows_management_access.dart';
 import 'windows_school_audit.dart';
 import 'windows_store_extra_fees.dart';
 import 'windows_offline_assistant.dart';
@@ -8436,6 +8437,19 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
               'Admin Panel',
               style: TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.w800),
             )),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (appearanceContext) {
+                    WindowsAppearance.watch(appearanceContext);
+                    return const WindowsManagementAccessScreen();
+                  },
+                ),
+              ),
+              icon: const Icon(Icons.badge_outlined, size: 17),
+              label: const Text('Principal & Committee'),
+            ),
+            const SizedBox(width: 8),
             FilledButton.icon(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(

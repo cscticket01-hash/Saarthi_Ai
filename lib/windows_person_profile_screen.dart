@@ -645,7 +645,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       teacherStatus = 'Active';
     }
     const staffDesignations = <String>[
-      'Office Staff', 'Other Staff', 'Driver', 'Peon', 'Principal', 'Guard', 'Support Staff', 'Other',
+      'Office Staff', 'Other Staff', 'Driver', 'Peon', 'Guard', 'Support Staff', 'Other',
     ];
     final rawStaffDesig = (_person['designation'] ?? '').toString().trim();
     var staffDesignation = staffDesignations.firstWhere(

@@ -487,7 +487,6 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                           'Other Staff',
                           'Driver',
                           'Peon',
-                          'Principal',
                           'Guard',
                           'Support Staff',
                           'Other',
@@ -596,7 +595,11 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                       ]),
                     ],
                     const SizedBox(height: 10),
-                    TextField(controller: address, decoration: const InputDecoration(labelText: 'Address')),
+                    TextField(
+                      controller: address,
+                      inputFormatters: const [TitleCaseAddressFormatter()],
+                      decoration: const InputDecoration(labelText: 'Address'),
+                    ),
                     const SizedBox(height: 10),
                     IndiaAddressFields(country: country, state: state, district: district, enabled: !saving),
                     SwitchListTile(
@@ -697,11 +700,16 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                               await WindowsAdminSecurity.consumeApproval(token:approved,scope:'protected-settings',target:target);
                             }
                           }
+                          final internalEmployeeId = employee.text.trim().isNotEmpty
+                              ? employee.text.trim()
+                              : (existing?['employeeId']?.toString().trim().isNotEmpty == true
+                                  ? existing!['employeeId'].toString().trim()
+                                  : 'STF-${DateTime.now().millisecondsSinceEpoch}');
                           await OtherStaffDirectory.save(profile, {
                             ...?existing,
                             'salaryProfile':salaryProfile,
                             'name': name.text,
-                            'employeeId': employee.text,
+                            'employeeId': internalEmployeeId,
                             'role': role,
                             'designation': department.text,
                             'mobile': mobile.text,
