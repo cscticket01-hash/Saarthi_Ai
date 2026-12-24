@@ -262,6 +262,15 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
     String rs(int paise) =>
         'Rs.${WindowsCalculationEngine.formatPaiseToRupees(paise, withSymbol: false)}';
 
+    const auditColWidths = <int, pw.TableColumnWidth>{
+      0: pw.FlexColumnWidth(2.6),
+      1: pw.FlexColumnWidth(1.4),
+    };
+    const auditAlignments = <int, pw.Alignment>{
+      0: pw.Alignment.centerLeft,
+      1: pw.Alignment.centerRight,
+    };
+
     doc.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
@@ -284,6 +293,9 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
             pw.Text('1. INCOME SUMMARY', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 4),
             pw.TableHelper.fromTextArray(
+              columnWidths: auditColWidths,
+              cellAlignments: auditAlignments,
+              headerAlignments: auditAlignments,
               headers: const ['Particulars', 'Amount'],
               data: [
                 ['Regular Tuition Fees', rs(audit.tuitionIncomePaise)],
@@ -297,6 +309,9 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
             pw.Text('2. EXPENSE & OUTFLOW SUMMARY', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 4),
             pw.TableHelper.fromTextArray(
+              columnWidths: auditColWidths,
+              cellAlignments: auditAlignments,
+              headerAlignments: auditAlignments,
               headers: const ['Particulars', 'Amount'],
               data: [
                 ['School Operating Expenses', rs(audit.expensesPaise)],
@@ -309,6 +324,9 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
             pw.Text('3. CLOSING SUMMARY', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 4),
             pw.TableHelper.fromTextArray(
+              columnWidths: auditColWidths,
+              cellAlignments: auditAlignments,
+              headerAlignments: auditAlignments,
               headers: const ['Metric', 'Value'],
               data: [
                 ['Net Surplus / Balance', rs(audit.netSurplusPaise)],
@@ -321,6 +339,9 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
             pw.Text('4. ACADEMIC & ATTENDANCE SUMMARY', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 4),
             pw.TableHelper.fromTextArray(
+              columnWidths: auditColWidths,
+              cellAlignments: auditAlignments,
+              headerAlignments: auditAlignments,
               headers: const ['Metric', 'Value'],
               data: [
                 ['Active Students / Teachers', '$_activeStudentsCount / $_activeTeachersCount'],

@@ -1311,9 +1311,27 @@ class WindowsDocumentTemplates {
           children: [
             ListTile(
               title: Text(title),
-              trailing: IconButton(
-                onPressed: () => Navigator.pop(ctx),
-                icon: const Icon(Icons.close),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onPrint != null)
+                    IconButton(
+                      tooltip: printLabel,
+                      onPressed: onPrint,
+                      icon: const Icon(Icons.print),
+                    ),
+                  if (onDownload != null)
+                    IconButton(
+                      tooltip: 'Download PDF',
+                      onPressed: onDownload,
+                      icon: const Icon(Icons.download),
+                    ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
               ),
             ),
             if (notice != null)
