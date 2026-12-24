@@ -79,15 +79,29 @@ class _NativeIdCardPreviewState extends State<NativeIdCardPreview> {
       return r.shape == 'oval' ? ClipOval(child: photo) : photo;
     }
     if (r.kind == 'qr') {
-      if(qr.isNotEmpty&&IdCardIdentity.isGlobalId(widget.template.id)){
-        final side=math.min(r.contentWidth,r.contentHeight);
-        return Center(child:SizedBox.square(dimension:side,child:QrImageView(data:qr,errorCorrectionLevel:QrErrorCorrectLevel.L,padding:EdgeInsets.all(IdCardLayout.qrPadding(qr,side)),backgroundColor:Colors.white)));
-      }
-      return qr.isEmpty ? const SizedBox.shrink() : QrImageView(
-        data: qr,
-        padding: widget.template.id == 'student-green-blue-modern-v1'
-            ? const EdgeInsets.all(4) : EdgeInsets.zero,
-        backgroundColor: Colors.white,
+      if (qr.isEmpty) return const SizedBox.shrink();
+      final side = math.min(r.contentWidth, r.contentHeight);
+      final pad = IdCardIdentity.isGlobalId(widget.template.id)
+          ? IdCardLayout.qrPadding(qr, side)
+          : 4.0;
+      return Center(
+        child: SizedBox.square(
+          dimension: side,
+          child: QrImageView(
+            data: qr,
+            errorCorrectionLevel: QrErrorCorrectLevel.M,
+            padding: EdgeInsets.all(pad),
+            backgroundColor: Colors.white,
+            eyeStyle: const QrEyeStyle(
+              eyeShape: QrEyeShape.square,
+              color: Color(0xFF000000),
+            ),
+            dataModuleStyle: const QrDataModuleStyle(
+              dataModuleShape: QrDataModuleShape.square,
+              color: Color(0xFF000000),
+            ),
+          ),
+        ),
       );
     }
     final value = r.label + (data[r.key]?.toString() ?? '');

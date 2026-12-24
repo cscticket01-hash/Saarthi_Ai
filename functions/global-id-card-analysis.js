@@ -47,7 +47,7 @@ const categoryOf=lines=>{
   const t=normalized(line).replace(/[-–—]/g,' ');
   if(/\bstudent\s+(?:id|identity)\s+card\b/.test(t)||/(?:छात्र|विद्यार्थी)\s+पहचान\s+पत्र|(?:ছাত্র|শিক্ষার্থী)\s+পরিচয়\s+পত্র|ছাত্ৰ\s+পৰিচয়\s+পত্ৰ/u.test(t))matches.add('studentId');
   if(/\bteacher\s+(?:id|identity)\s+card\b/.test(t)||/शिक्षक\s+पहचान\s+पत्र|শিক্ষক\s+(?:পরিচয়\s+পত্র|পৰিচয়\s+পত্ৰ)/u.test(t))matches.add('teacherId');
-  if(/\b(?:other\s+staff|staff|employee|non\s+teaching\s+staff)\s+(?:id|identity)\s+card\b/.test(t)||/कर्मचारी\s+पहचान\s+पत्र|কর্মচারী\s+পরিচয়\s+পত্র|কৰ্মচাৰী\s+পৰিচয়\s+(?:পত্ৰ|পত্র)/u.test(t))matches.add('otherStaffId');
+  if(/\b(?:other\s+staff|office\s+staff|support\s+staff|staff|employee|non\s+teaching\s+staff|driver|guard|peon|principal)\s+(?:id|identity)\s+card\b/.test(t)||/कर्मचारी\s+पहचान\s+पत्र|কর্মচারী\s+পরিচয়\s+পত্র|কৰ্মচাৰী\s+পৰিচয়\s+(?:পত্ৰ|পত্র)/u.test(t))matches.add('otherStaffId');
  }
  return matches.size===1?{kind:[...matches][0],evidence:'explicit_card_heading'}:{kind:null,evidence:matches.size>1?'conflicting_headings':'unknown'};
 };

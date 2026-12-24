@@ -161,7 +161,11 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<void> upload([Map<String,dynamic>? previous]) async {
-    if(busy||uploadingName!=null||!storageReady||(previous!=null&&cardBusy(previous['id'].toString())))return;
+    if(!storageReady){
+      if(mounted)setState(()=>message='Template storage is not ready yet ($storageReason). Click Refresh to retry.');
+      return;
+    }
+    if(busy||uploadingName!=null||(previous!=null&&cardBusy(previous['id'].toString())))return;
     final category=previous?['kind']?.toString()??kind;
     final picked=await openFile(acceptedTypeGroups:[const XTypeGroup(label:'PDF',extensions:['pdf'],mimeTypes:['application/pdf'])]);
     if(picked==null||!mounted)return;
@@ -178,7 +182,8 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         CheckboxListTile(value:cleanTemplate,onChanged:(v)=>update(()=>cleanTemplate=v==true),
           title:const Text('Clean template PDF'),
           subtitle:const Text('Sample values, photos and codes have already been removed.')),
-        const Text('PDF stays private until mapping and sample removal are verified. All designs are free for now.'),
+        const SizedBox(height:6),
+        const Text('Requirements: ID card size <= 150x150 mm (e.g. CR80, not A4), max 8 MiB. PDF stays private until mapping is verified.',style:TextStyle(fontSize:12)),
       ])),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
         FilledButton(onPressed:synthetic?()=>Navigator.pop(ctx,true):null,child:const Text('Upload draft'))],
