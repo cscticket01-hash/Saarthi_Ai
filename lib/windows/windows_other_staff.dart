@@ -1,3 +1,4 @@
+/// Teachers & Other Office Staff directory UI and persistence helpers.
 import 'windows_person_fields.dart';
 import 'windows_person_profile_screen.dart';
 import 'windows_employment_salary_profile.dart';
