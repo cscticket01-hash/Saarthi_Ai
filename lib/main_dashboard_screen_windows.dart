@@ -634,18 +634,27 @@ class WindowsSectionLocks {
 /// issued only after the current Admin session and optional section lock
 /// have been checked on the preceding screen. No credentials are carried.
 class _DeviceManagementAdmission {
-  _DeviceManagementAdmission(this.profile,this.school,this.sessionGeneration);
+  _DeviceManagementAdmission(
+    this.profile,
+    this.school,
+    this.sessionGeneration, {
+    this.bypassAdminGate = false,
+  });
   final String profile;
   final Object? school;
   final int sessionGeneration;
-  final DateTime expires=DateTime.now().add(const Duration(seconds:5));
-  bool _used=false;
-  bool consume(){
-    final db=FirebaseFirestore.instance;
-    final ok=!_used&&DateTime.now().isBefore(expires)&&
-        db.activeProfileId==profile&&db.activeProfileIdentity['schoolSyncId']==school&&
-        WindowsAdminSecurity.panelSessionIsCurrent(sessionGeneration);
-    _used=true;
+  final bool bypassAdminGate;
+  final DateTime expires = DateTime.now().add(const Duration(seconds: 5));
+  bool _used = false;
+  bool consume() {
+    final db = FirebaseFirestore.instance;
+    final ok = !_used &&
+        DateTime.now().isBefore(expires) &&
+        db.activeProfileId == profile &&
+        db.activeProfileIdentity['schoolSyncId'] == school &&
+        (bypassAdminGate ||
+            WindowsAdminSecurity.panelSessionIsCurrent(sessionGeneration));
+    _used = true;
     return ok;
   }
 }
@@ -1869,7 +1878,10 @@ Widget _windowsSharedAdminSidebar(BuildContext context, {required ValueChanged<W
     header: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: _schoolProfileCacheRef().snapshots(), builder: (ctx, snapshot) {WindowsAppearance.watch(ctx);
         final profile = _mergeSchoolProfile(snapshot.data?.data());
-        final logo = profile['logoUrl']?.toString() ?? '';
+        final logoBase64 = profile['logoBase64']?.toString().trim() ?? '';
+        final logo = logoBase64.startsWith('data:image/')
+            ? logoBase64
+            : (profile['logoUrl']?.toString() ?? '');
         return Padding(padding: const EdgeInsets.all(12), child: Material(
           color: WindowsAppearance.background(const Color(0xFF123D38)), borderRadius: BorderRadius.circular(18),
           child: ListTile(onTap: onAnalytics,
@@ -10862,7 +10874,12 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
       if(!sameSchool())return;
       if(!enabled){
         await Navigator.of(context).pushNamed('/admin/device-management',
-          arguments:_DeviceManagementAdmission(profile,school,generation));
+          arguments:_DeviceManagementAdmission(
+            profile,
+            school,
+            generation,
+            bypassAdminGate:true,
+          ));
         return;
       }
       if(!await WindowsAdminSecurity.hasPanelSession()){
