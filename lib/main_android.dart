@@ -946,6 +946,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   late final TextEditingController _profileMobileController;
   bool _profileSaving = false;
   String? _profileMessage;
+  Uint8List? _personPhotoBytes;
+  Uint8List? _schoolLogoBytes;
+  bool _mediaLoading = false;
   Map<String, dynamic>? _attendanceSummary;
   String? _attendanceSummaryError;
   bool _attendanceSummaryLoading = false;
@@ -1014,6 +1017,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     _s.connectionChanges.addListener(_connectionChanged);
     _data = Map<String, dynamic>.from(_s.dashboard);
     _loading = _data.isEmpty;
+    unawaited(_loadDashboardMedia());
     _load();
     _timer = Timer.periodic(const Duration(minutes: 1), (_) => _presence());
     _noticeOpened = SchoolNotifications.opened.listen(
@@ -1023,6 +1027,69 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       if (SchoolNotifications.belongsToSession(m.data, _s.link?.projectId))
         _load(afterSignal: true);
     });
+  }
+
+  Uint8List? _decodeBase64Image(Object? raw) {
+    final text = (raw ?? '').toString().trim();
+    if (text.isEmpty) return null;
+    final cleaned = text.contains(',') ? text.split(',').last.trim() : text;
+    try {
+      final bytes = base64Decode(cleaned);
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _loadDashboardMedia() async {
+    final schoolMap = _data['school'] is Map
+        ? _data['school'] as Map
+        : (_s.dashboard['school'] is Map
+            ? _s.dashboard['school'] as Map
+            : const {});
+    Uint8List? photo =
+        _personPhotoBytes ?? _decodeBase64Image(_s.person['photoBase64']);
+    if (photo == null && _s.dashboard['atomicPortraitBundle'] is Map) {
+      try {
+        photo = await _s.publishedAtomicPortrait();
+      } catch (_) {}
+    }
+    Uint8List? logo = _schoolLogoBytes ??
+        _decodeBase64Image(
+          schoolMap['logoBase64'] ??
+              _data['schoolLogoBase64'] ??
+              _s.dashboard['schoolLogoBase64'],
+        );
+    if (mounted && (photo != _personPhotoBytes || logo != _schoolLogoBytes)) {
+      setState(() {
+        _personPhotoBytes = photo;
+        _schoolLogoBytes = logo;
+      });
+    }
+    if (_mediaLoading || (photo != null && logo != null)) return;
+    _mediaLoading = true;
+    try {
+      if (photo == null) {
+        try {
+          final reply = await _s.schoolCall('mobile_asset', {'kind': 'photo'});
+          photo = _decodeBase64Image(reply['base64']);
+        } catch (_) {}
+      }
+      if (logo == null) {
+        try {
+          final reply = await _s.schoolCall('mobile_asset', {'kind': 'logo'});
+          logo = _decodeBase64Image(reply['base64']);
+        } catch (_) {}
+      }
+      if (mounted && (photo != null || logo != null)) {
+        setState(() {
+          if (photo != null) _personPhotoBytes = photo;
+          if (logo != null) _schoolLogoBytes = logo;
+        });
+      }
+    } finally {
+      _mediaLoading = false;
+    }
   }
 
   @override
@@ -1665,22 +1732,29 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         _card(
           Row(
             children: [
-              CircleAvatar(
-                radius: 25,
-                backgroundColor: const Color(0xFF00D9A5).withValues(alpha: 0.2),
-                backgroundImage:
-                    photoUrl.startsWith('http') ? NetworkImage(photoUrl) : null,
-                child: photoUrl.startsWith('http')
-                    ? null
-                    : Text(
-                        name.isNotEmpty ? name[0].toUpperCase() : 'S',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 18,
-                          color: Color(0xFF00D9A5),
+              Builder(builder: (_) {
+                final ImageProvider? avatarImage = _personPhotoBytes != null
+                    ? MemoryImage(_personPhotoBytes!)
+                    : (photoUrl.startsWith('http')
+                        ? NetworkImage(photoUrl)
+                        : null);
+                return CircleAvatar(
+                  radius: 25,
+                  backgroundColor:
+                      const Color(0xFF00D9A5).withValues(alpha: 0.2),
+                  backgroundImage: avatarImage,
+                  child: avatarImage != null
+                      ? null
+                      : Text(
+                          name.isNotEmpty ? name[0].toUpperCase() : 'S',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 18,
+                            color: Color(0xFF00D9A5),
+                          ),
                         ),
-                      ),
-              ),
+                );
+              }),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -2346,14 +2420,24 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           Text('${today.day.toString().padLeft(2, '0')}/${today.month.toString().padLeft(2, '0')}/${today.year}',
             style: const TextStyle(color: Colors.white60, fontSize: 12)),
         ])),
-        _card(Wrap(spacing: 8, children: [
-          ChoiceChip(label: const Text('Overview'), selected: _studentAttendanceTab == 0,
-            onSelected: (_) => setState(() => _studentAttendanceTab = 0)),
-          ChoiceChip(label: const Text('Monthly'), selected: _studentAttendanceTab == 1,
-            onSelected: (_) => setState(() => _studentAttendanceTab = 1)),
-          ChoiceChip(label: const Text('Daily Record'), selected: _studentAttendanceTab == 2,
-            onSelected: (_) => setState(() => _studentAttendanceTab = 2)),
-        ])),
+        _card(Row(
+          children: [
+            for (var i = 0; i < 3; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(
+                child: ChoiceChip(
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(['Overview', 'Monthly', 'Daily Record'][i]),
+                  ),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  selected: _studentAttendanceTab == i,
+                  onSelected: (_) => setState(() => _studentAttendanceTab = i),
+                ),
+              ),
+            ],
+          ],
+        )),
         if (_studentAttendanceTab == 0) ...[
           _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text("This Month's Attendance", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
@@ -2482,14 +2566,6 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     children: [
       _heading('My school documents', 'Your digital student wallet'),
       const SizedBox(height: 12),
-      const Row(children: [
-        Icon(Icons.verified_user_outlined, color: Colors.tealAccent),
-        SizedBox(width: 10),
-        Text('School-verified ID card',
-          style: TextStyle(fontWeight: FontWeight.bold)),
-      ]),
-      _card(MobileCurrentIdCard(session: _s)),
-      const SizedBox(height: 10),
       const Row(children: [
         Icon(Icons.auto_stories_outlined, color: Colors.tealAccent),
         SizedBox(width: 10),
@@ -3027,27 +3103,6 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                             )
                           : null,
                     ),
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            backgroundColor: const Color(0xCC041E1C),
-                            label: const Text('School Campus',
-                                style: TextStyle(fontSize: 10.5)),
-                          ),
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(roleLabel,
-                                style: const TextStyle(
-                                    fontSize: 11, fontWeight: FontWeight.w800)),
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -3058,32 +3113,53 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                   children: [
                     Transform.translate(
                       offset: const Offset(0, -34),
-                      child: CircleAvatar(
-                        radius: 37,
-                        backgroundColor: const Color(0xFF041E1C),
-                        child: CircleAvatar(
-                          radius: 34,
-                          backgroundColor: const Color(0xFF00D9A5).withValues(alpha: 0.2),
-                          backgroundImage: photoUrl.startsWith('http')
-                              ? NetworkImage(photoUrl)
-                              : null,
-                          child: photoUrl.startsWith('http')
-                              ? null
-                              : Text(
-                                  name.isNotEmpty ? name[0].toUpperCase() : 'V',
-                                  style: const TextStyle(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w800,
-                                      color: Color(0xFF00D9A5)),
-                                ),
-                        ),
-                      ),
+                      child: Builder(builder: (_) {
+                        final ImageProvider? avatarImage =
+                            _personPhotoBytes != null
+                                ? MemoryImage(_personPhotoBytes!)
+                                : (photoUrl.startsWith('http')
+                                    ? NetworkImage(photoUrl)
+                                    : null);
+                        return CircleAvatar(
+                          radius: 37,
+                          backgroundColor: const Color(0xFF041E1C),
+                          child: CircleAvatar(
+                            radius: 34,
+                            backgroundColor: const Color(0xFF00D9A5)
+                                .withValues(alpha: 0.2),
+                            backgroundImage: avatarImage,
+                            child: avatarImage != null
+                                ? null
+                                : Text(
+                                    name.isNotEmpty
+                                        ? name[0].toUpperCase()
+                                        : 'V',
+                                    style: const TextStyle(
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF00D9A5)),
+                                  ),
+                          ),
+                        );
+                      }),
                     ),
                     Transform.translate(
                       offset: const Offset(0, -22),
-                      child: Text(name,
-                          style: const TextStyle(
-                              fontSize: 21, fontWeight: FontWeight.w800)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(name,
+                              style: const TextStyle(
+                                  fontSize: 21, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 6),
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(roleLabel,
+                                style: const TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.w800)),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -3420,23 +3496,30 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
               final logoUrl = schoolMap['logoUrl']?.toString().trim() ?? '';
               return ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: logoUrl.startsWith('http')
-                    ? Image.network(
-                        logoUrl,
+                child: _schoolLogoBytes != null
+                    ? Image.memory(
+                        _schoolLogoBytes!,
                         width: 28,
                         height: 28,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const Icon(
-                          Icons.school_rounded,
-                          color: Color(0xFF00E6A8),
-                          size: 24,
-                        ),
                       )
-                    : const Icon(
-                        Icons.school_rounded,
-                        color: Color(0xFF00E6A8),
-                        size: 24,
-                      ),
+                    : logoUrl.startsWith('http')
+                        ? Image.network(
+                            logoUrl,
+                            width: 28,
+                            height: 28,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Icon(
+                              Icons.school_rounded,
+                              color: Color(0xFF00E6A8),
+                              size: 24,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.school_rounded,
+                            color: Color(0xFF00E6A8),
+                            size: 24,
+                          ),
               );
             }),
             const SizedBox(width: 10),
