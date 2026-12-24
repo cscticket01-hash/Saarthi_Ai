@@ -1041,6 +1041,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     }
   }
 
+  /// Loads student/staff portrait and school logo from cache or `mobile_asset`.
   Future<void> _loadDashboardMedia() async {
     final schoolMap = _data['school'] is Map
         ? _data['school'] as Map
