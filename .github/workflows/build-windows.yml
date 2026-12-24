@@ -106,22 +106,22 @@ jobs:
           $required = @(
             'lib\main_windows.dart',
             'lib\main_dashboard_screen_windows.dart',
-            'lib\windows_html_shim.dart',
-            'lib\windows_mobile_scanner_shim.dart',
+            'lib\windows\windows_html_shim.dart',
+            'lib\windows\windows_mobile_scanner_shim.dart',
             'lib\windows_local_firestore.dart',
-            'lib\windows_local_auth.dart',
-            'lib\windows_local_session.dart',
-            'lib\windows_local_settings.dart',
-            'lib\windows_local_storage.dart',
-            'lib\windows_settings_panel.dart',
-            'lib\windows_firebase_sync.dart',
-            'lib\windows_service_status.dart',
-            'lib\windows_update_service.dart',
-            'lib\windows_backend_bridge.dart',
+            'lib\windows\windows_local_auth.dart',
+            'lib\windows\windows_local_session.dart',
+            'lib\windows\windows_local_settings.dart',
+            'lib\windows\windows_local_storage.dart',
+            'lib\windows\windows_settings_panel.dart',
+            'lib\windows\windows_firebase_sync.dart',
+            'lib\windows\windows_service_status.dart',
+            'lib\windows\windows_update_service.dart',
+            'lib\windows\windows_backend_bridge.dart',
             'lib\windows_sync_engine.dart',
             'lib\windows_runtime_flags.dart',
-            'lib\windows_app_restart.dart',
-            'lib\windows_update_manager.dart'
+            'lib\windows\windows_app_restart.dart',
+            'lib\windows\windows_update_manager.dart'
           )
           foreach ($file in $required) {
             if (!(Test-Path $file)) { throw "Missing Windows source: $file" }
@@ -174,13 +174,13 @@ jobs:
           $windowsSources = @(
             'lib\main_windows.dart',
             'lib\main_dashboard_screen_windows.dart',
-            'lib\windows_settings_panel.dart',
-            'lib\windows_firebase_sync.dart',
+            'lib\windows\windows_settings_panel.dart',
+            'lib\windows\windows_firebase_sync.dart',
             'lib\windows_local_firestore.dart',
-            'lib\windows_local_auth.dart',
-            'lib\windows_backend_bridge.dart',
+            'lib\windows\windows_local_auth.dart',
+            'lib\windows\windows_backend_bridge.dart',
             'lib\windows_sync_engine.dart',
-            'lib\windows_update_manager.dart'
+            'lib\windows\windows_update_manager.dart'
           )
 
           $bad = @()
