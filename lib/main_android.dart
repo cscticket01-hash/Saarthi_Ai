@@ -24,6 +24,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 
 import 'mobile/school_session.dart';
+import 'mobile/management_pass_session.dart';
 import 'mobile/current_id_card.dart';
 import 'mobile/attendance_history.dart';
 import 'mobile/attendance_summary.dart';
@@ -82,7 +83,12 @@ Future<void> main() async {
   SchoolSession.instance.discardHistoricalIdPdf = true;
   runApp(
     MobileStartupGate(
-      restore: SchoolSession.instance.restore,
+      restore: () async {
+        await Future.wait([
+          SchoolSession.instance.restore(),
+          ManagementPassSession.instance.restore(),
+        ]);
+      },
       readyBuilder: (_) => const SaarthiMobileApp(),
       onReady: () {
         unawaited(initializeAttendanceBackground());
@@ -130,9 +136,11 @@ class SaarthiMobileApp extends StatelessWidget {
       saarthiMobile: true,
       child: child ?? const SizedBox.shrink(),
     ),
-    home: SchoolSession.instance.loggedIn
-        ? const _SchoolDashboard()
-        : const _SchoolLogin(),
+    home: ManagementPassSession.instance.loggedIn
+        ? const _ManagementMonitorScreen()
+        : SchoolSession.instance.loggedIn
+            ? const _SchoolDashboard()
+            : const _SchoolLogin(),
   );
 }
 
@@ -156,14 +164,22 @@ class _QrScannerState extends State<_QrScanner> {
       final raw = code.rawValue;
       if (raw == null) continue;
       try {
+        final mgmtPass = ManagementPass.tryParse(raw);
+        if (mgmtPass != null) {
+          if (mounted) Navigator.pop(context, mgmtPass);
+          return;
+        }
         final link = _capture.capture(raw);
         if (link == null) return;
         // Scanner disposal on route exit: no artificial 2-second stop wait.
         if (mounted) Navigator.pop(context, link);
         return;
-      } catch (_) {
-        if (mounted) setState(() =>
-          _error = 'Invalid or older ID QR. Ask your school to regenerate this card.');
+      } catch (e) {
+        if (mounted) {
+          setState(() => _error = e is FormatException
+              ? e.message
+              : 'Invalid or older ID QR. Ask your school to regenerate this card.');
+        }
         return;
       }
     }
@@ -511,11 +527,35 @@ class _SchoolLoginState extends State<_SchoolLogin> {
   }
 
   Future<void> _scan() async {
-    final link = await Navigator.push<SchoolLink>(
+    final scanned = await Navigator.push<Object?>(
       context,
       MaterialPageRoute(builder: (_) => const _QrScanner()),
     );
-    if (link == null || !mounted) return;
+    if (scanned == null || !mounted) return;
+    if (scanned is ManagementPass) {
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      try {
+        await ManagementPassSession.instance.activate(scanned);
+        if (!mounted) return;
+        await Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const _ManagementMonitorScreen()),
+        );
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _error = e.toString().replaceFirst('Bad state: ', '');
+          });
+        }
+      }
+      return;
+    }
+    if (scanned is! SchoolLink) return;
+    final link = scanned;
     String? prefillClass;
     String prefillRoll = '';
     if (link.role == 'student') {
@@ -2701,4 +2741,444 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     );
   }
 
+}
+
+class _ManagementMonitorScreen extends StatefulWidget {
+  const _ManagementMonitorScreen();
+
+  @override
+  State<_ManagementMonitorScreen> createState() =>
+      _ManagementMonitorScreenState();
+}
+
+class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
+  final _session = ManagementPassSession.instance;
+  bool _loading = true;
+  bool _attendanceBusy = false;
+  Map<String, dynamic> _data = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _data = Map<String, dynamic>.from(_session.monitorData);
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    if (mounted) setState(() => _loading = true);
+    try {
+      final fresh = await _session.fetchMonitorData();
+      if (!mounted) return;
+      setState(() {
+        _data = fresh;
+        _loading = false;
+      });
+    } on ManagementPassRevokedException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+      await Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const _SchoolLogin()),
+        (_) => false,
+      );
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _markPrincipalAttendance(String mode) async {
+    if (_attendanceBusy) return;
+    setState(() => _attendanceBusy = true);
+    try {
+      final pos = await captureSchoolAttendanceLocation();
+      final entry = await _session.submitPrincipalAttendance(
+        mode: mode,
+        latitude: pos.latitude,
+        longitude: pos.longitude,
+        accuracy: pos.accuracy,
+      );
+      if (!mounted) return;
+      final label = mode == 'exit' ? 'Check-Out' : 'Check-In';
+      final dist = entry['distanceMeters'];
+      final distNote = dist != null ? ' • ${dist}m from school' : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Principal $label recorded (GPS ±${pos.accuracy.round()}m$distNote).',
+          ),
+        ),
+      );
+      setState(() {});
+    } on ManagementPassRevokedException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+      await Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const _SchoolLogin()),
+        (_) => false,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _attendanceBusy = false);
+    }
+  }
+
+  Future<void> _logout() async {
+    await _session.logout();
+    if (!mounted) return;
+    await Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const _SchoolLogin()),
+      (_) => false,
+    );
+  }
+
+  Widget _metricTile(String title, String value, IconData icon, Color accent) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 18,
+            backgroundColor: accent.withValues(alpha: 0.18),
+            child: Icon(icon, color: accent, size: 19),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pass = _session.pass;
+    if (pass == null) {
+      return const _SchoolLogin();
+    }
+    final isPrincipal = pass.geofenceAttendance;
+    final cloudSynced = _data['cloudSynced'] == true;
+    final notices = (_data['notices'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    return LiquidGlassBackdrop(
+      saarthiMobile: true,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            _session.schoolName.isNotEmpty
+                ? _session.schoolName
+                : 'School Monitor',
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Refresh Live Monitor',
+              onPressed: _loading ? null : _refresh,
+              icon: _loading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded),
+            ),
+            IconButton(
+              tooltip: 'Logout',
+              onPressed: _logout,
+              icon: const Icon(Icons.logout_rounded),
+            ),
+          ],
+        ),
+        body: RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: (isPrincipal
+                            ? const Color(0xFF00D9A5)
+                            : const Color(0xFF64B5F6))
+                        .withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 22,
+                          backgroundColor: (isPrincipal
+                                  ? const Color(0xFF00D9A5)
+                                  : const Color(0xFF64B5F6))
+                              .withValues(alpha: 0.2),
+                          child: Icon(
+                            isPrincipal
+                                ? Icons.verified_user_rounded
+                                : Icons.groups_rounded,
+                            color: isPrincipal
+                                ? const Color(0xFF00D9A5)
+                                : const Color(0xFF64B5F6),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                pass.name,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${pass.designation} • Read-Only Live Monitor',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: Colors.white70,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: const Text('Instant QR • No OTP'),
+                          avatar: const Icon(Icons.qr_code_2, size: 16),
+                        ),
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            pass.deviceBind
+                                ? 'Device Bound'
+                                : 'Pass Active',
+                          ),
+                          avatar: const Icon(Icons.phonelink_lock, size: 16),
+                        ),
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            cloudSynced
+                                ? 'Live Cloud Synced'
+                                : 'Pass Verified (Cloud Sync Ready)',
+                          ),
+                          avatar: Icon(
+                            cloudSynced
+                                ? Icons.cloud_done_rounded
+                                : Icons.cloud_queue_rounded,
+                            size: 16,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (isPrincipal) ...[
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF00D9A5).withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: const Color(0xFF00D9A5).withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.my_location_rounded,
+                            color: Color(0xFF00D9A5),
+                            size: 20,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Principal Radius Attendance',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Available only inside the school GPS radius. Committee members do not have attendance marking.',
+                        style: TextStyle(fontSize: 12, color: Colors.white70),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: _attendanceBusy
+                                  ? null
+                                  : () => _markPrincipalAttendance('entry'),
+                              icon: const Icon(Icons.login_rounded),
+                              label: const Text('Check In'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _attendanceBusy
+                                  ? null
+                                  : () => _markPrincipalAttendance('exit'),
+                              icon: const Icon(Icons.logout_rounded),
+                              label: const Text('Check Out'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_session.attendanceLog.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          'Last punch: ${_session.attendanceLog.first['mode'] == 'exit' ? 'Check-Out' : 'Check-In'} • '
+                          '${DateTime.fromMillisecondsSinceEpoch((_session.attendanceLog.first['capturedAt'] as num).toInt()).toLocal().toString().substring(0, 16)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF00D9A5),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              const Text(
+                'Live School Overview (Read-Only)',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              _metricTile(
+                'Student Attendance Today',
+                cloudSynced
+                    ? '${_data['studentPresent'] ?? 0} / ${_data['studentTotal'] ?? 0} Present'
+                    : 'Waiting for school cloud sync',
+                Icons.school_rounded,
+                const Color(0xFF00D9A5),
+              ),
+              const SizedBox(height: 10),
+              _metricTile(
+                'Teachers & Staff Today',
+                cloudSynced
+                    ? '${_data['teacherPresent'] ?? 0} / ${_data['teacherTotal'] ?? 0} Present'
+                    : 'Waiting for school cloud sync',
+                Icons.badge_rounded,
+                const Color(0xFF64B5F6),
+              ),
+              const SizedBox(height: 10),
+              _metricTile(
+                'Fees & Store Collection',
+                cloudSynced
+                    ? '₹${_data['feesMonth'] ?? 0} (Store: ₹${_data['storeMonth'] ?? 0})'
+                    : 'Waiting for school cloud sync',
+                Icons.account_balance_wallet_rounded,
+                const Color(0xFFFFC857),
+              ),
+              const SizedBox(height: 10),
+              _metricTile(
+                'School Expenses (Month)',
+                cloudSynced
+                    ? '₹${_data['expensesMonth'] ?? 0}'
+                    : 'Waiting for school cloud sync',
+                Icons.receipt_long_rounded,
+                const Color(0xFFFF7A90),
+              ),
+              if (notices.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                const Text(
+                  'Recent School Notices',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                for (final n in notices.take(5))
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          n['title']?.toString() ?? 'Notice',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        if ((n['body']?.toString() ?? '').isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              n['body'].toString(),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
