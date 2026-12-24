@@ -810,7 +810,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final updates = <String, dynamic>{
       'name': toUpperPersonField(nameCtrl.text),
       if (widget.kind == WindowsPersonProfileKind.student) ...{
-        'class': toUpperPersonField(classCtrl.text),
+        'class': classCtrl.text.trim(),
         'rollNo': toUpperPersonField(rollCtrl.text),
         'fatherName': toUpperPersonField(fatherCtrl.text),
         'parentName': toUpperPersonField(fatherCtrl.text),

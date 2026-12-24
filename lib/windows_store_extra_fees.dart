@@ -6,11 +6,13 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'windows_appearance.dart';
+import 'windows_browser_print.dart';
 import 'windows_calculation_engine.dart';
 import 'windows_document_templates.dart';
 import 'windows_local_firestore.dart';
 import 'windows_local_settings.dart';
 import 'windows_person_fields.dart';
+import 'windows_save_pdf.dart';
 import 'windows_sync_engine.dart';
 
 /// Ultra-simple School Store (Books, Bag, Uniform, Copy, Pen, ID Card) &
@@ -29,6 +31,7 @@ class _WindowsStoreExtraFeesScreenState
   late final TabController _tabController;
   final TextEditingController _discountCtrl = TextEditingController();
   final TextEditingController _walkInNameCtrl = TextEditingController();
+  final TextEditingController _studentSearchCtrl = TextEditingController();
 
   bool _loading = true;
   bool _saving = false;
@@ -65,6 +68,7 @@ class _WindowsStoreExtraFeesScreenState
     _tabController.dispose();
     _discountCtrl.dispose();
     _walkInNameCtrl.dispose();
+    _studentSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -93,9 +97,7 @@ class _WindowsStoreExtraFeesScreenState
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
-      final catalog = rawItems.isEmpty
-          ? _defaultCatalog.map((e) => Map<String, dynamic>.from(e)).toList()
-          : rawItems;
+      final catalog = rawItems;
 
       final sales = salesSnap.docs
           .map((d) => {'id': d.id, ...d.data()})
@@ -124,19 +126,30 @@ class _WindowsStoreExtraFeesScreenState
   }
 
   List<String> get _classes {
-    final set = <String>{'All'};
+    final map = <String, String>{'ALL': 'All'};
     for (final s in _students) {
       final cls = s['class']?.toString().trim() ?? '';
-      if (cls.isNotEmpty) set.add(cls);
+      if (cls.isNotEmpty) {
+        map.putIfAbsent(cls.toUpperCase(), () => cls);
+      }
     }
-    return set.toList();
+    return map.values.toList();
   }
 
   List<Map<String, dynamic>> get _filteredStudents {
-    if (_selectedClass == 'All') return _students;
-    return _students
-        .where((s) => (s['class']?.toString().trim() ?? '') == _selectedClass)
-        .toList();
+    final target = _selectedClass.trim().toUpperCase();
+    final query = _studentSearchCtrl.text.trim().toLowerCase();
+    return _students.where((s) {
+      if (_selectedClass != 'All' &&
+          (s['class']?.toString().trim().toUpperCase() ?? '') != target) {
+        return false;
+      }
+      if (query.isNotEmpty) {
+        final hay = '${s['name'] ?? ''} ${s['rollNo'] ?? ''} ${s['class'] ?? ''}'.toLowerCase();
+        if (!hay.contains(query)) return false;
+      }
+      return true;
+    }).toList();
   }
 
   int get _subtotalPaise {
@@ -343,6 +356,8 @@ class _WindowsStoreExtraFeesScreenState
 
       if (!mounted) return;
       setState(() {
+        _selectedStudent = null;
+        _studentSearchCtrl.clear();
         _cart.clear();
         _discountCtrl.clear();
         _walkInNameCtrl.clear();
@@ -439,11 +454,41 @@ class _WindowsStoreExtraFeesScreenState
 
     final bytes = Uint8List.fromList(await doc.save());
     if (!mounted) return;
+    final receiptNo = sale['receiptNumber']?.toString() ?? 'Receipt';
     await WindowsDocumentTemplates.preview(
       context,
       bytes,
-      title: 'Receipt ${sale['receiptNumber'] ?? ''}',
+      title: 'Receipt $receiptNo',
       printLabel: 'Print Receipt',
+      onPrint: () async {
+        try {
+          if (mounted) {
+            await WindowsBrowserPrint.open(
+              context,
+              bytes,
+              title: 'Receipt $receiptNo',
+              preserveActualSize: true,
+            );
+          }
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Print error: $e')),
+            );
+          }
+        }
+      },
+      onDownload: () async {
+        try {
+          await WindowsSavePdf.save(bytes, '$receiptNo.pdf');
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Download error: $e')),
+            );
+          }
+        }
+      },
     );
   }
 
@@ -804,58 +849,89 @@ class _WindowsStoreExtraFeesScreenState
                           ),
                         )
                       else
-                        Row(
+                        Column(
                           children: [
-                            SizedBox(
-                              width: 140,
-                              child: DropdownButtonFormField<String>(
-                                value: _classes.contains(_selectedClass) ? _selectedClass : 'All',
-                                decoration: const InputDecoration(
-                                  labelText: 'Class',
-                                  border: OutlineInputBorder(),
-                                ),
-                                items: [
-                                  for (final c in _classes)
-                                    DropdownMenuItem(value: c, child: Text(c)),
-                                ],
-                                onChanged: (v) {
-                                  if (v == null) return;
-                                  setState(() {
-                                    _selectedClass = v;
-                                    _selectedStudent = null;
-                                  });
-                                },
+                            TextField(
+                              controller: _studentSearchCtrl,
+                              onChanged: (_) => setState(() {
+                                if (_selectedStudent != null &&
+                                    !_filteredStudents.any((s) => s['id'] == _selectedStudent!['id'])) {
+                                  _selectedStudent = null;
+                                }
+                              }),
+                              decoration: const InputDecoration(
+                                labelText: 'Search Student (Name / Roll)',
+                                prefixIcon: Icon(Icons.search, size: 18),
+                                isDense: true,
+                                border: OutlineInputBorder(),
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                value: _selectedStudent?['id']?.toString(),
-                                decoration: const InputDecoration(
-                                  labelText: 'Select Student *',
-                                  border: OutlineInputBorder(),
-                                ),
-                                hint: const Text('Choose student'),
-                                items: [
-                                  for (final s in _filteredStudents)
-                                    DropdownMenuItem(
-                                      value: s['id']?.toString(),
-                                      child: Text(
-                                        '${s['name']} (${s['class'] ?? ''} - Roll ${s['rollNo'] ?? ''})',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: 140,
+                                  child: DropdownButtonFormField<String>(
+                                    value: _classes.contains(_selectedClass) ? _selectedClass : 'All',
+                                    decoration: const InputDecoration(
+                                      labelText: 'Class',
+                                      border: OutlineInputBorder(),
                                     ),
-                                ],
-                                onChanged: (id) {
-                                  setState(() {
-                                    _selectedStudent = _filteredStudents.firstWhere(
-                                      (s) => s['id']?.toString() == id,
-                                      orElse: () => <String, dynamic>{},
-                                    );
-                                    if (_selectedStudent!.isEmpty) _selectedStudent = null;
-                                  });
-                                },
-                              ),
+                                    items: [
+                                      for (final c in _classes)
+                                        DropdownMenuItem(value: c, child: Text(c)),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v == null) return;
+                                      setState(() {
+                                        _selectedClass = v;
+                                        _selectedStudent = null;
+                                      });
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Builder(
+                                    builder: (context) {
+                                      final selectedId = _selectedStudent?['id']?.toString();
+                                      final validSelectedId = selectedId != null &&
+                                              _filteredStudents.any(
+                                                (s) => s['id']?.toString() == selectedId,
+                                              )
+                                          ? selectedId
+                                          : null;
+                                      return DropdownButtonFormField<String>(
+                                        value: validSelectedId,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Select Student *',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    hint: Text(_filteredStudents.isEmpty ? 'No matching student' : 'Choose student'),
+                                    items: [
+                                      for (final s in _filteredStudents)
+                                        DropdownMenuItem(
+                                          value: s['id']?.toString(),
+                                          child: Text(
+                                            '${s['name']} (${s['class'] ?? ''} - Roll ${s['rollNo'] ?? ''})',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                    ],
+                                    onChanged: (id) {
+                                      setState(() {
+                                        _selectedStudent = _filteredStudents.firstWhere(
+                                          (s) => s['id']?.toString() == id,
+                                          orElse: () => <String, dynamic>{},
+                                        );
+                                        if (_selectedStudent!.isEmpty) _selectedStudent = null;
+                                      });
+                                        },
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -890,18 +966,30 @@ class _WindowsStoreExtraFeesScreenState
                         runSpacing: 10,
                         children: [
                           for (final item in _catalog)
-                            ActionChip(
-                              avatar: Icon(
-                                item['category'] == 'Event Fee'
-                                    ? Icons.celebration_outlined
-                                    : Icons.shopping_bag_outlined,
-                                size: 16,
-                                color: primary,
-                              ),
-                              label: Text(
-                                '${item['name']} • ${WindowsCalculationEngine.formatPaiseToRupees(WindowsCalculationEngine.parseRupeesToPaise(item['price']))}',
-                              ),
-                              onPressed: () => _addItemToCart(item),
+                            Builder(
+                              builder: (context) {
+                                final isEvent = item['category'] == 'Event Fee';
+                                final hasStock = !isEvent && item.containsKey('stockQty');
+                                final stock = (item['stockQty'] as num?)?.toInt() ?? 0;
+                                final outOfStock = hasStock && stock <= 0;
+                                final priceText = WindowsCalculationEngine.formatPaiseToRupees(
+                                  WindowsCalculationEngine.parseRupeesToPaise(item['price']),
+                                );
+                                final stockSuffix = !hasStock
+                                    ? ''
+                                    : (outOfStock ? ' • Out of Stock' : ' • Stock: $stock');
+                                return ActionChip(
+                                  avatar: Icon(
+                                    isEvent
+                                        ? Icons.celebration_outlined
+                                        : Icons.shopping_bag_outlined,
+                                    size: 16,
+                                    color: outOfStock ? Colors.redAccent : primary,
+                                  ),
+                                  label: Text('${item['name']} • $priceText$stockSuffix'),
+                                  onPressed: outOfStock ? null : () => _addItemToCart(item),
+                                );
+                              },
                             ),
                         ],
                       ),

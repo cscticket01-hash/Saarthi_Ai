@@ -110,7 +110,7 @@ void main() {
     expect(find.text('Needs attention'), findsNothing);
     expect(find.text('Pending Uploads'), findsNothing);
     expect(find.text('Live Queue Activity'), findsOneWidget);
-    await tester.tap(find.text('View full queue').hitTestable());
+    await tester.tap(find.text('View pending items').hitTestable());
     await tester.pumpAndSettle();
     expect(find.text('Pending Queue & Conflict Review'), findsOneWidget);
     expect(find.text('students_directory • conflict'), findsOneWidget);
@@ -143,8 +143,10 @@ void main() {
   });
 
   testWidgets(
-    'four inline destinations retain advanced tools without a nested drawer',
+    'clean sync page keeps user controls without technical telemetry',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 1100));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         MaterialApp(
           home: WindowsSyncControlCenter(
@@ -156,19 +158,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Drawer), findsNothing);
       expect(find.byTooltip('Back'), findsOneWidget);
-      expect(find.text('Backup School Data'), findsNothing);
-      expect(find.text('Export Sanitized Report'), findsNothing);
-      expect(find.text('Diagnostics and recovery tools'),findsNothing);
+      expect(find.text('Sync & Backup'), findsOneWidget);
+      expect(find.text('Advanced Tools'), findsNothing);
+      expect(find.text('Measured status & recovery'), findsNothing);
       await tester.tap(find.byType(PopupMenuButton<int>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Troubleshoot'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Export Sanitized Report'),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Export Sanitized Report'), findsOneWidget);
+      expect(find.text('Recycle Bin'), findsOneWidget);
+      expect(find.text('Backup School Data'), findsOneWidget);
+      expect(find.text('Restore School Data'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -192,13 +191,9 @@ void main() {
     };
     await tester.pumpWidget(MaterialApp(home: WindowsSyncControlCenter(diskProbe: (_) async => {'status': 'Unknown'}, refreshOnOpen: () async {})));
     await tester.pump(); await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.text('View full sync history').hitTestable());
+    await tester.tap(find.text('View pending items').hitTestable());
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Smart Repair — Safe Retry'), 200,
-        scrollable: find.byType(Scrollable).first);
-    expect(find.text('Smart Repair — Safe Retry'), findsOneWidget);
-    expect(find.text('Conflict — administrator review'), findsOneWidget);
-    expect(find.text('Unauthorized — authentication required'), findsNothing);
+    expect(find.text('Pending Queue & Conflict Review'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

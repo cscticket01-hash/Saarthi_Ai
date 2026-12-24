@@ -79,7 +79,7 @@ void main() {
         final cards = find.byType(WindowsSettingsCard);
         expect(tester.getSize(cards.first).height + tester.getSize(cards.last).height, lessThan(500));
       }
-      expect(find.text('Windows master app update • Current v$windowsAppVersion'), findsOneWidget);
+      expect(find.text('Current v$windowsAppVersion'), findsOneWidget);
       expect(find.text('Sync Status • Synced'), findsOneWidget);
       expect(tester.takeException(), isNull, reason: spec.$1);
       expect(tester.getSize(find.byType(WindowsSettingsBody)).height, spec.$2.height - kToolbarHeight);

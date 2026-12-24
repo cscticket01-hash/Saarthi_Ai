@@ -8,9 +8,11 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'windows_appearance.dart';
+import 'windows_browser_print.dart';
 import 'windows_calculation_engine.dart';
 import 'windows_document_templates.dart';
 import 'windows_local_firestore.dart';
+import 'windows_save_pdf.dart';
 
 /// Admin-only School Financial & Security Audit Screen.
 class WindowsSchoolAuditScreen extends StatefulWidget {
@@ -34,6 +36,11 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
   List<Map<String, dynamic>> _salaries = const [];
   List<Map<String, dynamic>> _catalog = const [];
   List<Map<String, dynamic>> _deletedTrail = const [];
+  int _activeStudentsCount = 0;
+  int _activeTeachersCount = 0;
+  int _examResultsCount = 0;
+  List<Map<String, dynamic>> _studentAttendanceRows = const [];
+  List<Map<String, dynamic>> _teacherAttendanceRows = const [];
 
   @override
   void initState() {
@@ -104,6 +111,11 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
         db.collection('teacher_salary').get(),
         db.collection('school_settings').doc('store_extra_fees_catalog').get(),
         db.collection('students_directory').get(),
+        db.collection('teachers_directory').get(),
+        db.collection('attendance_records').get(),
+        db.collection('teacher_attendance').get(),
+        db.collection('exam_center_results').get(),
+        db.collection('school_settings').doc('staff_payroll_directory').get(),
       ]);
 
       final payDocs = (results[0] as QuerySnapshot<Map<String, dynamic>>)
@@ -126,6 +138,28 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
       final stuDocs = (results[5] as QuerySnapshot<Map<String, dynamic>>)
           .docs
           .map((d) => {'id': d.id, ...d.data()})
+          .toList();
+      final teachDocs = (results[6] as QuerySnapshot<Map<String, dynamic>>)
+          .docs
+          .map((d) => {'id': d.id, ...d.data()})
+          .toList();
+      final stuAttDocs = (results[7] as QuerySnapshot<Map<String, dynamic>>)
+          .docs
+          .map((d) => {'id': d.id, ...d.data()})
+          .toList();
+      final teachAttDocs = (results[8] as QuerySnapshot<Map<String, dynamic>>)
+          .docs
+          .map((d) => {'id': d.id, ...d.data()})
+          .toList();
+      final examResDocs = (results[9] as QuerySnapshot<Map<String, dynamic>>)
+          .docs
+          .map((d) => {'id': d.id, ...d.data()})
+          .where((r) => r['deleted'] != true && r['_syncDeleted'] != true)
+          .toList();
+      final staffDoc = results[10] as DocumentSnapshot<Map<String, dynamic>>;
+      final staffDocs = (staffDoc.data()?['staff'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
           .toList();
 
       final catalog = (catalogDoc.data()?['items'] as List? ?? const [])
@@ -158,6 +192,8 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
       collectDeleted('Fee / Store Receipt', payDocs);
       collectDeleted('School Expense', expDocs);
       collectDeleted('Student Record', stuDocs);
+      collectDeleted('Teacher Record', teachDocs);
+      collectDeleted('Staff Record', staffDocs);
 
       if (!mounted) return;
       setState(() {
@@ -167,6 +203,13 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
         _salaries = salDocs;
         _catalog = catalog;
         _deletedTrail = trail;
+        _activeStudentsCount =
+            stuDocs.where((s) => s['deleted'] != true && s['_syncDeleted'] != true).length;
+        _activeTeachersCount =
+            teachDocs.where((t) => t['deleted'] != true && t['_syncDeleted'] != true).length;
+        _studentAttendanceRows = stuAttDocs;
+        _teacherAttendanceRows = teachAttDocs;
+        _examResultsCount = examResDocs.length;
         _loading = false;
       });
     } catch (_) {
@@ -203,6 +246,12 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
       );
 
   Future<void> _exportPdf(SchoolAuditSummary audit) async {
+    final stuAtt = WindowsCalculationEngine.calculateAttendance(
+      _studentAttendanceRows.where(_inPeriod),
+    );
+    final teachAtt = WindowsCalculationEngine.calculateAttendance(
+      _teacherAttendanceRows.where(_inPeriod),
+    );
     final schoolName = FirebaseFirestore
             .instance
             .activeProfileIdentity['schoolName']
@@ -268,6 +317,18 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
                 ['Deleted / Cancelled Audit Items', '${_deletedTrail.length}'],
               ],
             ),
+            pw.SizedBox(height: 12),
+            pw.Text('4. ACADEMIC & ATTENDANCE SUMMARY', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 4),
+            pw.TableHelper.fromTextArray(
+              headers: const ['Metric', 'Value'],
+              data: [
+                ['Active Students / Teachers', '$_activeStudentsCount / $_activeTeachersCount'],
+                ['Student Attendance', '${stuAtt.percentageLabel} (${stuAtt.present} P / ${stuAtt.absent} A)'],
+                ['Teacher Attendance', '${teachAtt.percentageLabel} (${teachAtt.present} P / ${teachAtt.absent} A)'],
+                ['Exam Results Recorded', '$_examResultsCount'],
+              ],
+            ),
             pw.Spacer(),
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -301,6 +362,38 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
       bytes,
       title: 'School Audit Report',
       printLabel: 'Print Audit Report',
+      onPrint: () async {
+        try {
+          if (mounted) {
+            await WindowsBrowserPrint.open(
+              context,
+              bytes,
+              title: 'School Audit Report',
+              preserveActualSize: true,
+            );
+          }
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Print error: $e')),
+            );
+          }
+        }
+      },
+      onDownload: () async {
+        try {
+          await WindowsSavePdf.save(
+            bytes,
+            'School_Audit_Report_${DateTime.now().toString().substring(0, 10)}.pdf',
+          );
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Download error: $e')),
+            );
+          }
+        }
+      },
     );
   }
 
@@ -349,6 +442,12 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
     final cardBg = WindowsAppearance.background(const Color(0xFF172229));
     final primary = WindowsAppearance.primary;
     final audit = _computeSummary();
+    final stuAtt = WindowsCalculationEngine.calculateAttendance(
+      _studentAttendanceRows.where(_inPeriod),
+    );
+    final teachAtt = WindowsCalculationEngine.calculateAttendance(
+      _teacherAttendanceRows.where(_inPeriod),
+    );
 
     return Scaffold(
       backgroundColor: bg,
@@ -450,6 +549,19 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
                         ],
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _auditCard(
+                  cardBg,
+                  '4. Academic & Attendance Audit',
+                  Icons.event_available_rounded,
+                  Colors.lightBlueAccent,
+                  [
+                    ('Active Students / Teachers', '$_activeStudentsCount Students • $_activeTeachersCount Teachers'),
+                    ('Student Attendance', '${stuAtt.percentageLabel} (${stuAtt.present} P / ${stuAtt.absent} A / ${stuAtt.totalDays} Total)'),
+                    ('Teacher Attendance', '${teachAtt.percentageLabel} (${teachAtt.present} P / ${teachAtt.absent} A / ${teachAtt.totalDays} Total)'),
+                    ('Exam Results Recorded', '$_examResultsCount records'),
                   ],
                 ),
                 const SizedBox(height: 18),

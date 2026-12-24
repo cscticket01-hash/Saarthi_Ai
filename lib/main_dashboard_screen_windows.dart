@@ -18362,14 +18362,9 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
           ),
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: _selectedClassFilter == 'All Classes'
-                  ? FirebaseFirestore.instance
-                      .collection('students_directory')
-                      .snapshots()
-                  : FirebaseFirestore.instance
-                      .collection('students_directory')
-                      .where('class', isEqualTo: _selectedClassFilter)
-                      .snapshots(),
+              stream: FirebaseFirestore.instance
+                  .collection('students_directory')
+                  .snapshots(),
               builder: (context, snapshot) {WindowsAppearance.watch(context);
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return Center(
@@ -18398,6 +18393,11 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                 for (final doc in rawDocs) {
                   final data = doc.data() as Map<String, dynamic>;
                   if (data['deleted'] == true || data['_syncDeleted'] == true) {
+                    continue;
+                  }
+                  if (_selectedClassFilter != 'All Classes' &&
+                      (data['class']?.toString().trim().toUpperCase() ?? '') !=
+                          _selectedClassFilter.trim().toUpperCase()) {
                     continue;
                   }
                   final key = _studentDirectoryIdentity(data);
@@ -22401,15 +22401,19 @@ class _ExamCenterScreenState extends State<ExamCenterScreen> {
         .toSet()
         .toList();
 
-    final entries = await Future.wait<MapEntry<String, int>>(
-      classes.map((className) async {
-        final snapshot = await FirebaseFirestore.instance
-            .collection('students_directory')
-            .where('class', isEqualTo: className)
-            .get();
-        return MapEntry(className, snapshot.docs.where((doc) => WindowsExamPolicy.activeStudent(doc.data())).length);
-      }),
-    );
+    final allStuSnap = await FirebaseFirestore.instance
+        .collection('students_directory')
+        .get();
+    final activeDocs = allStuSnap.docs
+        .where((doc) => WindowsExamPolicy.activeStudent(doc.data()))
+        .toList();
+    final entries = classes.map((className) {
+      final target = className.trim().toUpperCase();
+      final count = activeDocs
+          .where((doc) => (doc.data()['class']?.toString().trim().toUpperCase() ?? '') == target)
+          .length;
+      return MapEntry(className, count);
+    }).toList();
     return Map<String, int>.fromEntries(entries);
   }
 
@@ -24638,7 +24642,6 @@ class _ExamMarksEntryScreenState
                   QuerySnapshot<Map<String, dynamic>>>(
                 stream: FirebaseFirestore.instance
                     .collection('students_directory')
-                    .where('class', isEqualTo: _studentClass)
                     .snapshots(),
                 builder: (context, snapshot) {WindowsAppearance.watch(context);
                   if (snapshot.connectionState ==
@@ -24650,8 +24653,11 @@ class _ExamMarksEntryScreenState
                     );
                   }
 
+                  final targetClass = _studentClass.trim().toUpperCase();
                   final students = (snapshot.data?.docs.toList() ?? [])
-                      .where((doc) => WindowsExamPolicy.activeStudent(doc.data()))
+                      .where((doc) =>
+                          WindowsExamPolicy.activeStudent(doc.data()) &&
+                          (doc.data()['class']?.toString().trim().toUpperCase() ?? '') == targetClass)
                       .toList();
                   students.sort((a, b) {
                     final ar = int.tryParse(
