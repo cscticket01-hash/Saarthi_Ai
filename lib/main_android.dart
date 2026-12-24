@@ -22,6 +22,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'mobile/school_session.dart';
@@ -1450,100 +1451,473 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     );
   }
 
-  Widget _home() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _heading('Hello, ${_s.person['name'] ?? 'Student'}', _s.schoolName),
-      _card(
-        Row(
-          children: [
-            const Icon(
-              Icons.verified_user_outlined,
-              color: Colors.tealAccent,
-              size: 35,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _s.person['class']?.toString() ??
-                        _s.person['designation']?.toString() ??
-                        'School member',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  Text(
-                    _teacher
-                        ? 'Teacher ID: ${_s.person['teacherId'] ?? _s.person['personId'] ?? _s.person['id'] ?? '—'}'
-                        : _staff
-                            ? 'Employee ID: ${_s.person['employeeId'] ?? _s.person['staffId'] ?? _s.person['personId'] ?? _s.person['id'] ?? '—'}'
-                            : 'Roll: ${_s.person['rollNo'] ?? '—'}',
-                    style: const TextStyle(color: Colors.white54),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+  String _cleanClassLabel(Object? raw) {
+    final v = (raw ?? '').toString().trim();
+    return v.replaceFirst(RegExp(r'^Class\s+', caseSensitive: false), '');
+  }
+
+  Future<void> _openClassHomeworkModal() async {
+    final assignments = _s.classAttendanceAssignments;
+    if (assignments.isEmpty) return;
+    var selectedClass = assignments.first['classId']?.toString() ?? '1';
+    final titleCtrl = TextEditingController();
+    final msgCtrl = TextEditingController();
+    bool sending = false;
+    String? err;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF062521),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      _card(ListTile(
-        leading: const Icon(Icons.badge_outlined),
-        title: const Text('My ID Card'),
-        onTap: () => _openMobileSection('My ID Card', MobileCurrentIdCard(session: _s)),
-      )),
-      _card(ListTile(
-        leading: const Icon(Icons.calendar_month),
-        title: Text(_s.link?.role == 'student' ? 'School Calendar & Leave' : 'School Calendar'),
-        onTap: () => _openMobileSection('School Calendar', _calendar()),
-      )),
-      const SizedBox(height: 8),
-      const Text(
-        'School notices',
-        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-      ),
-      const SizedBox(height: 14),
-      if (_schoolNotices.isEmpty)
-        _card(const Text('No notices from your school yet.')),
-      ..._schoolNotices.map(
-        (n) => _card(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            18,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                n['title']?.toString() ?? 'School notice',
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                ),
+              const Text(
+                'Send Homework / Class Notice',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
               ),
-              const SizedBox(height: 8),
-              Text(
-                n['description']?.toString() ?? n['message']?.toString() ?? '',
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(noticeDateLabel(n), style: Theme.of(context).textTheme.bodySmall),
-              ),
-              if (noticeEditLabel(n) case final String edited)
-                Text(edited, style: Theme.of(context).textTheme.bodySmall),
-              if (n['category'] != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Text(
-                    n['category'].toString(),
-                    style: const TextStyle(
-                      color: Colors.tealAccent,
-                      fontSize: 11,
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: selectedClass,
+                decoration: const InputDecoration(labelText: 'Assigned Class'),
+                items: [
+                  for (final a in assignments)
+                    DropdownMenuItem(
+                      value: a['classId']?.toString() ?? '1',
+                      child: Text(
+                        a['className']?.toString() ??
+                            'Class ${a['classId'] ?? ''}',
+                      ),
                     ),
-                  ),
+                ],
+                onChanged: sending
+                    ? null
+                    : (v) {
+                        if (v != null) setModal(() => selectedClass = v);
+                      },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: titleCtrl,
+                enabled: !sending,
+                decoration: const InputDecoration(
+                  labelText: 'Subject / Title (e.g. Math Homework)',
                 ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: msgCtrl,
+                enabled: !sending,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Homework or Class Update',
+                ),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 8),
+                Text(err!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+              ],
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: sending
+                    ? null
+                    : () async {
+                        final t = titleCtrl.text.trim();
+                        final d = msgCtrl.text.trim();
+                        if (t.isEmpty || d.isEmpty) {
+                          setModal(() => err = 'Enter both title and homework details.');
+                          return;
+                        }
+                        setModal(() {
+                          sending = true;
+                          err = null;
+                        });
+                        try {
+                          await _s.publishMobileNotice(
+                            title: t,
+                            description: d,
+                            audience: 'class',
+                            classId: selectedClass,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Sent to Class $selectedClass students.')),
+                            );
+                            unawaited(_load(afterSignal: true));
+                          }
+                        } catch (e) {
+                          setModal(() {
+                            sending = false;
+                            err = e.toString().replaceFirst('Bad state: ', '');
+                          });
+                        }
+                      },
+                icon: const Icon(Icons.send_rounded),
+                label: Text(sending ? 'Sending…' : 'Send to Class Students'),
+              ),
             ],
           ),
         ),
       ),
-    ],
-  );
+    );
+    titleCtrl.dispose();
+    msgCtrl.dispose();
+  }
+
+  Widget _quickActionTile(
+    IconData icon,
+    String title,
+    String subtitle,
+    VoidCallback onTap,
+  ) =>
+      Material(
+        color: Colors.white.withValues(alpha: 0.065),
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: const Color(0xFF55E7D4).withValues(alpha: 0.28),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: const Color(0xFF55E7D4), size: 22),
+                const SizedBox(height: 8),
+                Text(title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13.5)),
+                const SizedBox(height: 2),
+                Text(subtitle,
+                    style:
+                        const TextStyle(fontSize: 11, color: Colors.white60)),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _home() {
+    final isStudent = !_teacher && !_staff;
+    final photoUrl = _s.person['photoUrl']?.toString().trim() ?? '';
+    final name = _s.person['name']?.toString() ?? 'Student';
+    final todayKey = _day(attendanceIndiaTime(DateTime.now()));
+    Map<String, dynamic>? todayRow;
+    for (final row in _attendance) {
+      if (row['date'] == todayKey) {
+        todayRow = row;
+        break;
+      }
+    }
+    final todayStatus = todayRow == null
+        ? 'Not Marked'
+        : _studentAttendanceStatus(todayRow);
+    final checkIn = todayRow?['entryTime']?.toString() ??
+        todayRow?['checkInAt']?.toString() ??
+        '';
+    final checkOut = todayRow?['exitTime']?.toString() ??
+        todayRow?['checkOutAt']?.toString() ??
+        '';
+
+    var totalDue = 0.0;
+    for (final f in _list(_data['fees'])) {
+      totalDue += double.tryParse(
+            (f['remainingAmount'] ?? f['balance'] ?? f['due'] ?? '0')
+                .toString(),
+          ) ??
+          0.0;
+    }
+
+    final classHomework = _schoolNotices
+        .where((n) =>
+            n['audience']?.toString() == 'class' ||
+            (n['classId']?.toString().trim().isNotEmpty ?? false))
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _heading(
+          'Hello, $name',
+          isStudent
+              ? 'Student'
+              : (_s.person['designation']?.toString() ??
+                  (_teacher ? 'Teacher' : 'Staff')),
+        ),
+        const SizedBox(height: 12),
+        _card(
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 25,
+                backgroundColor: const Color(0xFF00D9A5).withValues(alpha: 0.2),
+                backgroundImage:
+                    photoUrl.startsWith('http') ? NetworkImage(photoUrl) : null,
+                child: photoUrl.startsWith('http')
+                    ? null
+                    : Text(
+                        name.isNotEmpty ? name[0].toUpperCase() : 'S',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 18,
+                          color: Color(0xFF00D9A5),
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isStudent
+                          ? 'Class ${_cleanClassLabel(_s.person['class'])}'
+                          : (_s.person['designation']?.toString() ??
+                              'School member'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      _teacher
+                          ? 'Teacher ID: ${_s.person['teacherId'] ?? _s.person['personId'] ?? _s.person['id'] ?? '—'}'
+                          : _staff
+                              ? 'Employee ID: ${_s.person['employeeId'] ?? _s.person['staffId'] ?? _s.person['personId'] ?? _s.person['id'] ?? '—'}'
+                              : 'Roll: ${_s.person['rollNo'] ?? '—'}',
+                      style: const TextStyle(color: Colors.white54),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (isStudent) ...[
+          Row(
+            children: [
+              Expanded(
+                child: _card(
+                  InkWell(
+                    onTap: () => setState(() => _page = 1),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Today Attendance',
+                            style: TextStyle(fontSize: 12, color: Colors.white60)),
+                        const SizedBox(height: 4),
+                        Text(
+                          todayStatus,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: todayStatus == 'Present'
+                                ? const Color(0xFF00E6A8)
+                                : todayStatus == 'Absent'
+                                    ? const Color(0xFFFF637C)
+                                    : const Color(0xFFFFC857),
+                          ),
+                        ),
+                        if (checkIn.isNotEmpty)
+                          Text(
+                            checkOut.isNotEmpty
+                                ? 'In: $checkIn • Out: $checkOut'
+                                : 'In: $checkIn',
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.white60),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _card(
+                  InkWell(
+                    onTap: () => _openMobileSection('Fees & Store', _fees()),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Fees Status',
+                            style: TextStyle(fontSize: 12, color: Colors.white60)),
+                        const SizedBox(height: 4),
+                        Text(
+                          totalDue <= 0
+                              ? 'All Clear'
+                              : '₹${totalDue.toStringAsFixed(0)} Due',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: totalDue <= 0
+                                ? const Color(0xFF00E6A8)
+                                : const Color(0xFFFFC857),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.42,
+            children: [
+              _quickActionTile(
+                Icons.receipt_long_rounded,
+                'Fees & Store',
+                'Tuition, Books, Uniform',
+                () => _openMobileSection('Fees & Store', _fees()),
+              ),
+              _quickActionTile(
+                Icons.assignment_turned_in_rounded,
+                'Exams & Results',
+                'Routine & Marksheet',
+                () => _openMobileSection('Exams & Results', _examRoutine()),
+              ),
+              _quickActionTile(
+                Icons.badge_rounded,
+                'My ID Card',
+                'Digital School QR',
+                () => _openMobileSection(
+                    'My ID Card', MobileCurrentIdCard(session: _s)),
+              ),
+              _quickActionTile(
+                Icons.calendar_month_rounded,
+                'Calendar & Leave',
+                'Coming soon',
+                () => _openMobileSection(
+                  'School Calendar & Leave',
+                  _card(const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Coming Soon',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold)),
+                      SizedBox(height: 6),
+                      Text(
+                          'School Calendar & Leave request will be activated in the next update.'),
+                    ],
+                  )),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Class Teacher Homework & Updates',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 10),
+          if (classHomework.isEmpty)
+            _card(const Text('No homework or class updates from your class teacher yet.'))
+          else
+            ...classHomework.map(
+              (n) => _card(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      n['title']?.toString() ?? 'Class Update',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      n['description']?.toString() ??
+                          n['message']?.toString() ??
+                          '',
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(noticeDateLabel(n),
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ] else ...[
+          if (_teacher && _s.classAttendanceAssignments.isNotEmpty)
+            _card(ListTile(
+              leading: const Icon(Icons.assignment_add, color: Color(0xFF00E6A8)),
+              title: const Text('Send Homework / Class Notice'),
+              subtitle: const Text('Post homework to your assigned class students'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _openClassHomeworkModal,
+            )),
+          _card(ListTile(
+            leading: const Icon(Icons.badge_outlined),
+            title: const Text('My ID Card'),
+            onTap: () => _openMobileSection(
+                'My ID Card', MobileCurrentIdCard(session: _s)),
+          )),
+          _card(ListTile(
+            leading: const Icon(Icons.calendar_month),
+            title: const Text('School Calendar'),
+            onTap: () => _openMobileSection('School Calendar', _calendar()),
+          )),
+          const SizedBox(height: 8),
+          const Text(
+            'School notices',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 14),
+          if (_schoolNotices.isEmpty)
+            _card(const Text('No notices from your school yet.')),
+          ..._schoolNotices.map(
+            (n) => _card(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    n['title']?.toString() ?? 'School notice',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    n['description']?.toString() ??
+                        n['message']?.toString() ??
+                        '',
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(noticeDateLabel(n),
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
   Widget _studentLeavePanel() {
     final leaveRequests=_list(_s.dashboard['leaveRequests']);
     return _card(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -1797,6 +2171,20 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           ])),
         if (!schoolOpen)
           _card(const Text('School is closed today. Attendance is disabled.'))
+        else if (lockReason.isNotEmpty &&
+            (!_s.studentCheckoutEnabled || exitLock.isNotEmpty))
+          _card(const Row(
+            children: [
+              Icon(Icons.check_circle_outline, color: Color(0xFF00E6A8)),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  "Today's attendance is completed. Next marking opens tomorrow.",
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ))
         else ...[
           if (lockReason.isNotEmpty) _card(Text(lockReason)),
           Row(
@@ -2053,15 +2441,34 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           else
             for (final row in rows)
               _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(row['date']?.toString() ?? '—', style: const TextStyle(fontWeight: FontWeight.bold)),
+                Row(children: [
+                  Text(row['date']?.toString() ?? '—', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const Spacer(),
+                  if (row['markedByName'] != null)
+                    Text('By ${row['markedByName']}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                ]),
                 const SizedBox(height: 7),
                 Row(children: [
                   const Icon(Icons.verified_outlined, color: Color(0xFF55E7D4)),
                   const SizedBox(width: 8),
-                  Text(_studentAttendanceStatus(row), style: const TextStyle(fontWeight: FontWeight.w700)),
-                  const Spacer(),
-                  if (row['markedByName'] != null)
-                    Text('By ${row['markedByName']}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_studentAttendanceStatus(row), style: const TextStyle(fontWeight: FontWeight.w700)),
+                        Builder(builder: (_) {
+                          final checkIn = (row['entryTime'] ?? row['checkInAt'] ?? row['time'] ?? '').toString().trim();
+                          final checkOut = (row['exitTime'] ?? row['checkOutAt'] ?? '').toString().trim();
+                          if (checkIn.isEmpty && checkOut.isEmpty) return const SizedBox.shrink();
+                          final parts = <String>[
+                            if (checkIn.isNotEmpty) 'Check-In: $checkIn',
+                            if (checkOut.isNotEmpty) 'Check-Out: $checkOut',
+                          ];
+                          return Text(parts.join(' • '), style: const TextStyle(color: Colors.white60, fontSize: 11.5));
+                        }),
+                      ],
+                    ),
+                  ),
                 ]),
               ])),
         ],
@@ -2493,6 +2900,65 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         ),
       );
 
+  bool _mobEditing = false;
+  bool _mobAnimating = false;
+  String _mobInputValue = '';
+
+  Future<void> _handleMobileSlideTap() async {
+    if (_mobAnimating || _profileSaving) return;
+    final active = _s.link;
+    final now = DateTime.now();
+    final monthKey =
+        'vs_num_edits_${active?.schoolId ?? 'local'}_${active?.personId ?? 'user'}_${now.year}-${now.month.toString().padLeft(2, '0')}';
+    const secure = FlutterSecureStorage();
+    final usedCount = int.tryParse((await secure.read(key: monthKey)) ?? '0') ?? 0;
+
+    if (!_mobEditing) {
+      if (usedCount >= 3) {
+        if (mounted) {
+          setState(() => _profileMessage = 'Monthly limit reached (3/3 changes used this month).');
+        }
+        return;
+      }
+      _profileMobileController.clear();
+      setState(() {
+        _mobAnimating = true;
+        _mobEditing = true;
+        _mobInputValue = '';
+        _profileMessage = null;
+      });
+      Future.delayed(const Duration(milliseconds: 320), () {
+        if (mounted) setState(() => _mobAnimating = false);
+      });
+      return;
+    }
+
+    final val = _profileMobileController.text.trim();
+    if (!RegExp(r'^[0-9]{10}$').hasMatch(val)) {
+      setState(() {
+        _mobAnimating = true;
+        _mobEditing = false;
+        _mobInputValue = '';
+      });
+      Future.delayed(const Duration(milliseconds: 320), () {
+        if (mounted) setState(() => _mobAnimating = false);
+      });
+      return;
+    }
+
+    await _saveStudentMobileNumber();
+    if (mounted) {
+      setState(() {
+        _mobAnimating = true;
+        _mobEditing = false;
+        _mobInputValue = '';
+      });
+      Future.delayed(const Duration(milliseconds: 320), () {
+        if (mounted) setState(() => _mobAnimating = false);
+      });
+    }
+  }
+
   Widget _studentProfilePage() {
     final person = _s.person;
     final isStudent = !_teacher && !_staff;
@@ -2503,17 +2969,31 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         : _teacher
             ? 'TEACHER'
             : (person['designation']?.toString().toUpperCase() ?? 'STAFF');
-    final subtitle = isStudent
-        ? 'Class ${person['class'] ?? '—'} • Roll ${person['rollNo'] ?? '—'}'
-        : (person['designation']?.toString() ??
-            person['subject']?.toString() ??
-            'School Member');
     final photoUrl = person['photoUrl']?.toString().trim() ?? '';
+    final schoolMap = _data['school'] is Map
+        ? _data['school'] as Map
+        : (_s.dashboard['school'] is Map ? _s.dashboard['school'] as Map : const {});
+    final schoolCoverUrl =
+        (schoolMap['coverUrl'] ?? schoolMap['schoolPhotoUrl'] ?? '').toString().trim();
+    final studentUid = (person['studentUid'] ?? '').toString().trim();
+    final hostel = person['hostelFacility'] == true ||
+            person['hostel'] == true ||
+            person['hostel']?.toString().toLowerCase() == 'yes'
+        ? 'Yes'
+        : 'No';
+    final currentMobile = (person['contact'] ??
+            person['mobile'] ??
+            person['mobileNumber'] ??
+            person['parentContact'] ??
+            _profileMobileController.text)
+        .toString()
+        .trim();
+    final readyToSave = RegExp(r'^[0-9]{10}$').hasMatch(_mobInputValue);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // FB-style Cover + Avatar Header
+        // FB-style School Campus Cover + Half-Overlapping Circular Photo
         Container(
           margin: const EdgeInsets.only(bottom: 14),
           decoration: BoxDecoration(
@@ -2525,22 +3005,50 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                height: 92,
+              SizedBox(
+                height: 112,
                 width: double.infinity,
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFF0A4D45), Color(0xFF0E7C6B), Color(0xFF145277)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-                padding: const EdgeInsets.all(14),
-                alignment: Alignment.topRight,
-                child: Chip(
-                  visualDensity: VisualDensity.compact,
-                  label: Text(roleLabel,
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    DecoratedBox(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Color(0xFF0A4D45), Color(0xFF0E7C6B), Color(0xFF145277)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                      ),
+                      child: schoolCoverUrl.startsWith('http')
+                          ? Image.network(
+                              schoolCoverUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                            )
+                          : null,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            backgroundColor: const Color(0xCC041E1C),
+                            label: const Text('School Campus',
+                                style: TextStyle(fontSize: 10.5)),
+                          ),
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(roleLabel,
+                                style: const TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.w800)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Padding(
@@ -2549,12 +3057,12 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Transform.translate(
-                      offset: const Offset(0, -32),
+                      offset: const Offset(0, -34),
                       child: CircleAvatar(
-                        radius: 36,
-                        backgroundColor: const Color(0xFF0B141A),
+                        radius: 37,
+                        backgroundColor: const Color(0xFF041E1C),
                         child: CircleAvatar(
-                          radius: 33,
+                          radius: 34,
                           backgroundColor: const Color(0xFF00D9A5).withValues(alpha: 0.2),
                           backgroundImage: photoUrl.startsWith('http')
                               ? NetworkImage(photoUrl)
@@ -2571,14 +3079,12 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                         ),
                       ),
                     ),
-                    Text(name,
-                        style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 2),
-                    Text(subtitle,
-                        style: const TextStyle(color: Color(0xFF65E7C8), fontSize: 13)),
-                    const SizedBox(height: 4),
-                    Text(_s.schoolName,
-                        style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                    Transform.translate(
+                      offset: const Offset(0, -22),
+                      child: Text(name,
+                          style: const TextStyle(
+                              fontSize: 21, fontWeight: FontWeight.w800)),
+                    ),
                   ],
                 ),
               ),
@@ -2590,12 +3096,15 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           if (isStudent) ...[
-            _fbProfileRow(Icons.school_outlined, 'Class & Roll',
-                '${person['class'] ?? '—'} • Roll ${person['rollNo'] ?? '—'}'),
-            _fbProfileRow(Icons.badge_outlined, 'Student ID',
-                '${person['studentUid'] ?? person['id'] ?? '—'}'),
+            _fbProfileRow(Icons.school_outlined, 'Class',
+                _cleanClassLabel(person['class'])),
+            _fbProfileRow(Icons.format_list_numbered_rounded, 'Roll',
+                '${person['rollNo'] ?? '—'}'),
+            if (studentUid.isNotEmpty)
+              _fbProfileRow(Icons.badge_outlined, 'Student ID (UID)', studentUid),
             _fbProfileRow(Icons.family_restroom_outlined, 'Parent / Guardian',
                 '${person['parentName'] ?? person['fatherName'] ?? '—'}'),
+            _fbProfileRow(Icons.home_work_outlined, 'Hostel Facility', hostel),
           ] else ...[
             _fbProfileRow(Icons.work_outline, 'Designation',
                 '${person['designation'] ?? (_teacher ? 'Teacher' : 'Staff')}'),
@@ -2611,33 +3120,101 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           _fbProfileRow(Icons.location_on_outlined, 'Address',
               '${person['address'] ?? person['streetAddress'] ?? '—'}'),
           const Divider(height: 22),
-          const Text('Registered Mobile Number (Max 3 edits / month)',
-              style: TextStyle(fontSize: 12.5, color: Colors.white70)),
+          const Text('Registered Mobile (Max 3 edits / month)',
+              style: TextStyle(fontSize: 12, color: Colors.white60)),
           const SizedBox(height: 8),
-          TextField(
-            controller: _profileMobileController,
-            enabled: !_profileSaving,
-            keyboardType: TextInputType.phone,
-            maxLength: 10,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(
-              labelText: 'Mobile number',
-              hintText: '10-digit mobile number',
-              counterText: '',
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _profileSaving ? null : _saveStudentMobileNumber,
-              icon: _profileSaving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.save_outlined),
-              label: Text(_profileSaving ? 'Saving…' : 'Update mobile number'),
+          LayoutBuilder(
+            builder: (ctx, constraints) => SizedBox(
+              height: 44,
+              child: Stack(
+                alignment: Alignment.centerRight,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 200),
+                      opacity: _mobEditing ? 0 : 1,
+                      child: Text(
+                        currentMobile.isEmpty ? 'Not set' : '+91 $currentMobile',
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 320),
+                    curve: Curves.easeOutCubic,
+                    width: _mobEditing ? constraints.maxWidth : 82,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: _mobEditing
+                          ? const Color(0xFF041E1C)
+                          : Colors.white.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(_mobEditing ? 14 : 999),
+                      border: Border.all(color: const Color(0xFF00E6A8)),
+                    ),
+                    child: Row(
+                      children: [
+                        if (_mobEditing)
+                          Expanded(
+                            child: TextField(
+                              controller: _profileMobileController,
+                              enabled: !_profileSaving,
+                              keyboardType: TextInputType.phone,
+                              maxLength: 10,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly
+                              ],
+                              onChanged: (v) =>
+                                  setState(() => _mobInputValue = v.trim()),
+                              decoration: const InputDecoration(
+                                hintText: 'Enter 10-digit number',
+                                border: InputBorder.none,
+                                contentPadding:
+                                    EdgeInsets.symmetric(horizontal: 12),
+                                counterText: '',
+                              ),
+                            ),
+                          ),
+                        SizedBox(
+                          width: 78,
+                          height: 40,
+                          child: TextButton(
+                            onPressed: (_mobAnimating || _profileSaving)
+                                ? null
+                                : _handleMobileSlideTap,
+                            style: TextButton.styleFrom(
+                              backgroundColor: !_mobEditing
+                                  ? Colors.transparent
+                                  : readyToSave
+                                      ? const Color(0xFF00E6A8)
+                                      : Colors.white.withValues(alpha: 0.12),
+                              foregroundColor: !_mobEditing
+                                  ? const Color(0xFF00E6A8)
+                                  : readyToSave
+                                      ? const Color(0xFF02241B)
+                                      : Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                    _mobEditing ? 12 : 999),
+                              ),
+                            ),
+                            child: Text(
+                              !_mobEditing
+                                  ? 'Edit'
+                                  : readyToSave
+                                      ? 'Save'
+                                      : 'Cancel',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 12.5),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           if (_profileMessage != null) ...[
@@ -2646,28 +3223,30 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                 style: const TextStyle(color: Color(0xFF65E7C8), fontSize: 12)),
           ],
         ])),
-        if (isStudent) ...[
+        if (isStudent)
           _card(ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.event_note, color: Color(0xFF55E7D4)),
-            title: const Text('Exam Routine'),
+            leading: const Icon(Icons.description_outlined, color: Color(0xFF55E7D4)),
+            title: const Text('Marksheets & Certificates'),
+            subtitle: const Text('School-published PDFs'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _openMobileSection('Exam Routine', _examRoutine()),
-          )),
+            onTap: () => _openMobileSection('Marksheets & Certificates', _documents()),
+          ))
+        else
           _card(ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.receipt_long, color: Color(0xFF55E7D4)),
-            title: const Text('Fees & Receipts'),
+            leading: const Icon(Icons.badge_outlined, color: Color(0xFF55E7D4)),
+            title: const Text('Digital ID Card & Documents'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _openMobileSection('Fees & Receipts', _fees()),
+            onTap: () => _openMobileSection('My Documents', _documents()),
           )),
-        ],
         _card(ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.badge_outlined, color: Color(0xFF55E7D4)),
-          title: const Text('Digital ID Card & Documents'),
+          leading: const Icon(Icons.support_agent_rounded, color: Color(0xFF55E7D4)),
+          title: const Text('School Help / Complaint'),
+          subtitle: const Text('Report fee, attendance or profile issue'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => _openMobileSection('My Documents', _documents()),
+          onTap: _complaint,
         )),
       ],
     );
@@ -2830,33 +3409,76 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       saarthiMobile: true,
       child: Scaffold(
       appBar: AppBar(
-        title: const VidyaSaarthiBrand(),
+        title: Row(
+          children: [
+            Builder(builder: (_) {
+              final schoolMap = _data['school'] is Map
+                  ? _data['school'] as Map
+                  : (_s.dashboard['school'] is Map
+                      ? _s.dashboard['school'] as Map
+                      : const {});
+              final logoUrl = schoolMap['logoUrl']?.toString().trim() ?? '';
+              return ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: logoUrl.startsWith('http')
+                    ? Image.network(
+                        logoUrl,
+                        width: 28,
+                        height: 28,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const Icon(
+                          Icons.school_rounded,
+                          color: Color(0xFF00E6A8),
+                          size: 24,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.school_rounded,
+                        color: Color(0xFF00E6A8),
+                        size: 24,
+                      ),
+              );
+            }),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _s.schoolName.isNotEmpty ? _s.schoolName : 'School',
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         actions: [
-          IconButton(
-            tooltip: _dashboardRefreshInFlight > 0 ? 'Refreshing school data' : 'Refresh school data',
-            onPressed: _dashboardRefreshInFlight > 0 || _blocked ? null : () => unawaited(_load(afterSignal: true)),
-            icon: _dashboardRefreshInFlight > 0
-                ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.refresh),
-          ),
           PopupMenuButton<String>(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Settings',
             onSelected: (v) {
-              if (v == 'complaint') _complaint();
-              if (v == 'settings') Navigator.push(context, MaterialPageRoute(builder: (_) => MobileSettingsScreen(
-                version: SchoolSession.version,
-                buildNumber: int.tryParse(const String.fromEnvironment('APP_BUILD', defaultValue: '0')) ?? 0,
-                checkUpdate: () => _s.platformCall('updates/latest', {'platform': 'android'}),
-                installUpdate: (update) => _update(update: update),
-              )));
+              if (v == 'update') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => MobileAppUpdateScreen(
+                      version: SchoolSession.version,
+                      buildNumber: _mobileAppBuild,
+                      checkUpdate: () => _s.platformCall('updates/latest', {'platform': 'android'}),
+                      installUpdate: (update) => _update(update: update),
+                    ),
+                  ),
+                );
+              }
               if (v == 'logout') {
                 showDialog<bool>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('Sign out?'),
-                    content: const Text('You will need to scan your school ID QR again to log back in.'),
+                    title: const Text('Are you sure?'),
+                    content: const Text('Do you really want to logout from this device?'),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sign out')),
+                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Yes, Logout')),
                     ],
                   ),
                 ).then((confirmed) {
@@ -2865,9 +3487,11 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
               }
             },
             itemBuilder: (_) => const [
-              PopupMenuItem(value: 'complaint', child: Text('Report app problem')),
-              PopupMenuItem(value: 'settings', child: Text('Settings')),
-              PopupMenuItem(value: 'logout', child: Text('Sign out / change school')),
+              PopupMenuItem(value: 'update', child: Text('App Update')),
+              PopupMenuItem(
+                value: 'logout',
+                child: Text('Logout', style: TextStyle(color: Colors.redAccent)),
+              ),
             ],
           ),
         ],
@@ -3002,174 +3626,177 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
     );
   }
 
-  Widget _metricTile(String title, String value, IconData icon, Color accent) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+  int _mgmtTab = 0;
+
+  Future<void> _dialPhone(String rawPhone) async {
+    final clean = rawPhone.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (clean.isEmpty) return;
+    final uri = Uri(scheme: 'tel', path: clean);
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _openStaffAttendanceModal() async {
+    final list = (_data['staffAttendanceToday'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF062521),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: accent.withValues(alpha: 0.18),
-            child: Icon(icon, color: accent, size: 19),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(fontSize: 12, color: Colors.white70),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                const Expanded(
+                  child: Text(
+                    'Teachers & Staff Today',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                   ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close),
                 ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            if (list.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  'No teacher or staff attendance records synced yet today.',
+                  style: TextStyle(color: Colors.white70),
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: list.length,
+                  separatorBuilder: (_, __) =>
+                      const Divider(color: Colors.white12, height: 1),
+                  itemBuilder: (_, i) {
+                    final m = list[i];
+                    final phone = (m['phone'] ?? m['mobile'] ?? '').toString().trim();
+                    final status = (m['status'] ?? 'Present').toString();
+                    final time = (m['time'] ?? m['entryTime'] ?? '').toString();
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  m['name']?.toString() ?? 'Staff',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700, fontSize: 14.5),
+                                ),
+                                Text(
+                                  [
+                                    if ((m['role']?.toString() ?? '').isNotEmpty)
+                                      m['role'].toString(),
+                                    if (time.isNotEmpty) time,
+                                  ].join(' • '),
+                                  style: const TextStyle(
+                                      fontSize: 12, color: Colors.white60),
+                                ),
+                                if (phone.isNotEmpty)
+                                  Text(
+                                    phone,
+                                    style: const TextStyle(
+                                        fontSize: 12, color: Color(0xFF65E7C8)),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(status,
+                                style: const TextStyle(fontSize: 11)),
+                          ),
+                          if (phone.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            IconButton.filled(
+                              tooltip: 'Call',
+                              onPressed: () => _dialPhone(phone),
+                              icon: const Icon(Icons.call, size: 18),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
 
-  Future<void> _openManagementProfile(ManagementPass pass) async {
-    final mobileCtrl = TextEditingController(
-      text: _data['mobile']?.toString() ?? '',
-    );
-    String? msg;
-    bool saving = false;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF0E1B24),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            18,
-            18,
-            18,
-            MediaQuery.of(ctx).viewInsets.bottom + 20,
+  Widget _metricTile(
+    String title,
+    String value,
+    IconData icon,
+    Color accent, {
+    VoidCallback? onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: Row(
             children: [
-              Container(
-                height: 76,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF0A4D45), Color(0xFF0E7C6B), Color(0xFF145277)],
-                  ),
-                ),
-                padding: const EdgeInsets.all(14),
-                child: Row(
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: accent.withValues(alpha: 0.18),
+                child: Icon(icon, color: accent, size: 19),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CircleAvatar(
-                      radius: 24,
-                      backgroundColor: Colors.black26,
-                      child: Text(
-                        pass.name.isNotEmpty ? pass.name[0].toUpperCase() : 'M',
-                        style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF00D9A5)),
-                      ),
+                    Text(
+                      title,
+                      style: const TextStyle(fontSize: 12, color: Colors.white70),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(pass.name,
-                              style: const TextStyle(
-                                  fontSize: 17, fontWeight: FontWeight.w800)),
-                          Text(
-                              '${pass.designation} • ${_session.schoolName.isNotEmpty ? _session.schoolName : pass.schoolId}',
-                              style: const TextStyle(
-                                  fontSize: 12, color: Colors.white70)),
-                        ],
+                    const SizedBox(height: 2),
+                    Text(
+                      value,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
-              const Text('Registered Mobile Number (Max 3 edits / month)',
-                  style: TextStyle(fontSize: 12.5, color: Colors.white70)),
-              const SizedBox(height: 8),
-              TextField(
-                controller: mobileCtrl,
-                enabled: !saving,
-                keyboardType: TextInputType.phone,
-                maxLength: 10,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: 'Mobile number',
-                  hintText: '10-digit mobile number',
-                  counterText: '',
-                ),
-              ),
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final number = mobileCtrl.text.trim();
-                        if (!RegExp(r'^[6-9][0-9]{9}$').hasMatch(number)) {
-                          setModal(() => msg = 'Enter a valid 10-digit mobile number.');
-                          return;
-                        }
-                        final now = DateTime.now();
-                        final monthKey =
-                            'vs_num_edits_${pass.schoolId}_${pass.memberId}_${now.year}-${now.month.toString().padLeft(2, '0')}';
-                        const secure = FlutterSecureStorage();
-                        final used = int.tryParse((await secure.read(key: monthKey)) ?? '0') ?? 0;
-                        if (used >= 3) {
-                          setModal(() => msg = 'Monthly limit reached (3/3 changes used this month).');
-                          return;
-                        }
-                        setModal(() {
-                          saving = true;
-                          msg = null;
-                        });
-                        await secure.write(key: monthKey, value: '${used + 1}');
-                        if (mounted) {
-                          setState(() => _data['mobile'] = number);
-                        }
-                        setModal(() {
-                          saving = false;
-                          msg = 'Mobile number updated (${3 - (used + 1)}/3 left this month).';
-                        });
-                      },
-                icon: const Icon(Icons.save_outlined),
-                label: Text(saving ? 'Saving…' : 'Update mobile number'),
-              ),
-              if (msg != null) ...[
-                const SizedBox(height: 8),
-                Text(msg!,
-                    style: const TextStyle(color: Color(0xFF65E7C8), fontSize: 12)),
-              ],
+              if (onTap != null)
+                const Icon(Icons.chevron_right_rounded, color: Colors.white54),
             ],
           ),
         ),
       ),
     );
-    mobileCtrl.dispose();
   }
 
   @override
@@ -3184,37 +3811,115 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+    final logoUrl = (_data['schoolLogoUrl'] ?? '').toString().trim();
+    final schoolCoverUrl = (_data['schoolCoverUrl'] ?? '').toString().trim();
+    final committeeList = (_data['committeeMembers'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final principalInfo = _data['principal'] is Map
+        ? Map<String, dynamic>.from(_data['principal'] as Map)
+        : const <String, dynamic>{};
+
+    final todayLogs = _session.attendanceLog.where((e) {
+      final ts = (e['capturedAt'] as num?)?.toInt() ?? 0;
+      return attendanceDay(DateTime.fromMillisecondsSinceEpoch(ts)) ==
+          attendanceDay(DateTime.now());
+    }).toList();
+    final checkedInToday = todayLogs.any((e) => e['mode'] != 'exit');
+    final checkedOutToday = todayLogs.any((e) => e['mode'] == 'exit');
 
     return LiquidGlassBackdrop(
       saarthiMobile: true,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(
-            _session.schoolName.isNotEmpty
-                ? _session.schoolName
-                : 'School Monitor',
+          title: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: logoUrl.startsWith('http')
+                    ? Image.network(
+                        logoUrl,
+                        width: 28,
+                        height: 28,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const Icon(
+                          Icons.school_rounded,
+                          color: Color(0xFF00E6A8),
+                          size: 24,
+                        ),
+                      )
+                    : const Icon(
+                        Icons.school_rounded,
+                        color: Color(0xFF00E6A8),
+                        size: 24,
+                      ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _session.schoolName.isNotEmpty
+                      ? _session.schoolName
+                      : 'School Monitor',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
           actions: [
-            IconButton(
-              tooltip: 'My Profile',
-              onPressed: () => _openManagementProfile(pass),
-              icon: const Icon(Icons.person_outline_rounded),
-            ),
-            IconButton(
-              tooltip: 'Refresh Live Monitor',
-              onPressed: _loading ? null : _refresh,
-              icon: _loading
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.refresh_rounded),
-            ),
-            IconButton(
-              tooltip: 'Logout',
-              onPressed: _logout,
-              icon: const Icon(Icons.logout_rounded),
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.settings_outlined),
+              tooltip: 'Settings',
+              onSelected: (v) {
+                if (v == 'update') {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => MobileAppUpdateScreen(
+                        version: SchoolSession.version,
+                        buildNumber: _mobileAppBuild,
+                        checkUpdate: () => SchoolSession.instance.platformCall(
+                          'updates/latest',
+                          {'platform': 'android'},
+                        ),
+                        installUpdate: (update) => _installMobileAndroidUpdate(
+                          context,
+                          update: update,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                if (v == 'logout') {
+                  showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('Are you sure?'),
+                      content: const Text(
+                          'Do you really want to logout from this device?'),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Yes, Logout'),
+                        ),
+                      ],
+                    ),
+                  ).then((confirmed) {
+                    if (confirmed == true) unawaited(_logout());
+                  });
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'update', child: Text('App Update')),
+                PopupMenuItem(
+                  value: 'logout',
+                  child: Text('Logout', style: TextStyle(color: Colors.redAccent)),
+                ),
+              ],
             ),
           ],
         ),
@@ -3222,257 +3927,442 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
           onRefresh: _refresh,
           child: ListView(
             padding: const EdgeInsets.all(16),
-            children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: (isPrincipal
-                            ? const Color(0xFF00D9A5)
-                            : const Color(0xFF64B5F6))
-                        .withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 22,
-                          backgroundColor: (isPrincipal
-                                  ? const Color(0xFF00D9A5)
-                                  : const Color(0xFF64B5F6))
-                              .withValues(alpha: 0.2),
-                          child: Icon(
-                            isPrincipal
-                                ? Icons.verified_user_rounded
-                                : Icons.groups_rounded,
-                            color: isPrincipal
-                                ? const Color(0xFF00D9A5)
-                                : const Color(0xFF64B5F6),
+            children: _mgmtTab == 0
+                ? [
+                    Text(
+                      'Hello, ${pass.name}',
+                      style: const TextStyle(
+                          fontSize: 22, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${pass.designation} • Live School Monitor',
+                      style: const TextStyle(fontSize: 12.5, color: Colors.white60),
+                    ),
+                    if (isPrincipal) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF00D9A5).withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: const Color(0xFF00D9A5).withValues(alpha: 0.35),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.my_location_rounded,
+                                    color: Color(0xFF00D9A5), size: 20),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Principal Radius Attendance',
+                                  style: TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Available only inside the school GPS radius.',
+                              style:
+                                  TextStyle(fontSize: 12, color: Colors.white70),
+                            ),
+                            const SizedBox(height: 12),
+                            if (checkedInToday && checkedOutToday)
+                              const Text(
+                                "✓ Today's Check-In & Check-Out completed. Next marking opens tomorrow.",
+                                style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFF00E6A8),
+                                    fontWeight: FontWeight.w600),
+                              )
+                            else
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      onPressed: _attendanceBusy || checkedInToday
+                                          ? null
+                                          : () => _markPrincipalAttendance('entry'),
+                                      icon: const Icon(Icons.login_rounded),
+                                      label: const Text('Check In'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: _attendanceBusy || !checkedInToday || checkedOutToday
+                                          ? null
+                                          : () => _markPrincipalAttendance('exit'),
+                                      icon: const Icon(Icons.logout_rounded),
+                                      label: const Text('Check Out'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Live School Overview',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 10),
+                    _metricTile(
+                      'Student Attendance Today',
+                      cloudSynced
+                          ? '${_data['studentPresent'] ?? 0} / ${_data['studentTotal'] ?? 0} Present'
+                          : 'Waiting for school cloud sync',
+                      Icons.school_rounded,
+                      const Color(0xFF00D9A5),
+                    ),
+                    const SizedBox(height: 10),
+                    _metricTile(
+                      'Teachers & Staff Today',
+                      cloudSynced
+                          ? '${_data['teacherPresent'] ?? 0} / ${_data['teacherTotal'] ?? 0} Present'
+                          : 'Waiting for school cloud sync',
+                      Icons.badge_rounded,
+                      const Color(0xFF64B5F6),
+                      onTap: isPrincipal ? _openStaffAttendanceModal : null,
+                    ),
+                    const SizedBox(height: 10),
+                    _metricTile(
+                      'Fees & Store Collection',
+                      cloudSynced
+                          ? '₹${_data['feesMonth'] ?? 0} (Store: ₹${_data['storeMonth'] ?? 0})'
+                          : 'Waiting for school cloud sync',
+                      Icons.account_balance_wallet_rounded,
+                      const Color(0xFFFFC857),
+                    ),
+                    const SizedBox(height: 10),
+                    _metricTile(
+                      'School Expenses (Month)',
+                      cloudSynced
+                          ? '₹${_data['expensesMonth'] ?? 0}'
+                          : 'Waiting for school cloud sync',
+                      Icons.receipt_long_rounded,
+                      const Color(0xFFFF7A90),
+                    ),
+                  ]
+                : _mgmtTab == 1
+                    ? [
+                        const Text(
+                          'School Notices',
+                          style: TextStyle(
+                              fontSize: 20, fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 12),
+                        if (notices.isEmpty)
+                          const Text('No recent notices published.')
+                        else
+                          for (final n in notices.take(10))
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    n['title']?.toString() ?? 'Notice',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                  if ((n['body']?.toString() ?? '').isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        n['body'].toString(),
+                                        style: const TextStyle(
+                                            fontSize: 12.5,
+                                            color: Colors.white70),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                      ]
+                    : [
+                        // FB-Style Cover + Photo Profile
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.12)),
+                          ),
+                          clipBehavior: Clip.antiAlias,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                pass.name,
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
+                              SizedBox(
+                                height: 112,
+                                width: double.infinity,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    DecoratedBox(
+                                      decoration: const BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [
+                                            Color(0xFF0A4D45),
+                                            Color(0xFF0E7C6B),
+                                            Color(0xFF145277)
+                                          ],
+                                        ),
+                                      ),
+                                      child: schoolCoverUrl.startsWith('http')
+                                          ? Image.network(schoolCoverUrl,
+                                              fit: BoxFit.cover)
+                                          : null,
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.all(12),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          const Chip(
+                                            visualDensity: VisualDensity.compact,
+                                            backgroundColor: Color(0xCC041E1C),
+                                            label: Text('School Campus',
+                                                style: TextStyle(fontSize: 10.5)),
+                                          ),
+                                          Chip(
+                                            visualDensity: VisualDensity.compact,
+                                            label: Text(
+                                              isPrincipal
+                                                  ? 'PRINCIPAL'
+                                                  : 'COMMITTEE',
+                                              style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${pass.designation} • Read-Only Live Monitor',
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  color: Colors.white70,
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Transform.translate(
+                                      offset: const Offset(0, -34),
+                                      child: CircleAvatar(
+                                        radius: 37,
+                                        backgroundColor: const Color(0xFF041E1C),
+                                        child: CircleAvatar(
+                                          radius: 34,
+                                          backgroundColor: const Color(0xFF00D9A5)
+                                              .withValues(alpha: 0.2),
+                                          child: Text(
+                                            pass.name.isNotEmpty
+                                                ? pass.name[0].toUpperCase()
+                                                : 'M',
+                                            style: const TextStyle(
+                                                fontSize: 26,
+                                                fontWeight: FontWeight.w800,
+                                                color: Color(0xFF00D9A5)),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Transform.translate(
+                                      offset: const Offset(0, -22),
+                                      child: Text(pass.name,
+                                          style: const TextStyle(
+                                              fontSize: 21,
+                                              fontWeight: FontWeight.w800)),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          label: const Text('Instant QR • No OTP'),
-                          avatar: const Icon(Icons.qr_code_2, size: 16),
-                        ),
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(
-                            pass.deviceBind
-                                ? 'Device Bound'
-                                : 'Pass Active',
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.12)),
                           ),
-                          avatar: const Icon(Icons.phonelink_lock, size: 16),
-                        ),
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(
-                            cloudSynced
-                                ? 'Live Cloud Synced'
-                                : 'Pass Verified (Cloud Sync Ready)',
-                          ),
-                          avatar: Icon(
-                            cloudSynced
-                                ? Icons.cloud_done_rounded
-                                : Icons.cloud_queue_rounded,
-                            size: 16,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Profile Details',
+                                  style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 8),
+                              Text('Designation: ${pass.designation}',
+                                  style: const TextStyle(color: Colors.white70)),
+                              Text(
+                                  'School: ${_session.schoolName.isNotEmpty ? _session.schoolName : pass.schoolId}',
+                                  style: const TextStyle(color: Colors.white70)),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (isPrincipal) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF00D9A5).withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: const Color(0xFF00D9A5).withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(
-                            Icons.my_location_rounded,
-                            color: Color(0xFF00D9A5),
-                            size: 20,
-                          ),
-                          SizedBox(width: 8),
-                          Text(
-                            'Principal Radius Attendance',
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
+                        const SizedBox(height: 14),
+                        if (isPrincipal)
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.12)),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Available only inside the school GPS radius. Committee members do not have attendance marking.',
-                        style: TextStyle(fontSize: 12, color: Colors.white70),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: _attendanceBusy
-                                  ? null
-                                  : () => _markPrincipalAttendance('entry'),
-                              icon: const Icon(Icons.login_rounded),
-                              label: const Text('Check In'),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('School Committee Members',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700)),
+                                const SizedBox(height: 8),
+                                if (committeeList.isEmpty)
+                                  const Text(
+                                      'Committee member contacts will appear after school sync.',
+                                      style: TextStyle(color: Colors.white60))
+                                else
+                                  for (final c in committeeList) ...[
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(c['name']?.toString() ?? '',
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w700)),
+                                              Text(
+                                                '${c['designation'] ?? 'Committee'} • ${c['mobile'] ?? c['phone'] ?? ''}',
+                                                style: const TextStyle(
+                                                    fontSize: 12,
+                                                    color: Colors.white60),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if ((c['mobile'] ?? c['phone'] ?? '')
+                                            .toString()
+                                            .trim()
+                                            .isNotEmpty)
+                                          IconButton.filled(
+                                            tooltip: 'Call',
+                                            onPressed: () => _dialPhone(
+                                                (c['mobile'] ?? c['phone'])
+                                                    .toString()),
+                                            icon: const Icon(Icons.call,
+                                                size: 18),
+                                          ),
+                                      ],
+                                    ),
+                                    const Divider(color: Colors.white12),
+                                  ],
+                              ],
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _attendanceBusy
-                                  ? null
-                                  : () => _markPrincipalAttendance('exit'),
-                              icon: const Icon(Icons.logout_rounded),
-                              label: const Text('Check Out'),
+                          )
+                        else
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.12)),
                             ),
-                          ),
-                        ],
-                      ),
-                      if (_session.attendanceLog.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          'Last punch: ${_session.attendanceLog.first['mode'] == 'exit' ? 'Check-Out' : 'Check-In'} • '
-                          '${DateTime.fromMillisecondsSinceEpoch((_session.attendanceLog.first['capturedAt'] as num).toInt()).toLocal().toString().substring(0, 16)}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF00D9A5),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              const Text(
-                'Live School Overview (Read-Only)',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 10),
-              _metricTile(
-                'Student Attendance Today',
-                cloudSynced
-                    ? '${_data['studentPresent'] ?? 0} / ${_data['studentTotal'] ?? 0} Present'
-                    : 'Waiting for school cloud sync',
-                Icons.school_rounded,
-                const Color(0xFF00D9A5),
-              ),
-              const SizedBox(height: 10),
-              _metricTile(
-                'Teachers & Staff Today',
-                cloudSynced
-                    ? '${_data['teacherPresent'] ?? 0} / ${_data['teacherTotal'] ?? 0} Present'
-                    : 'Waiting for school cloud sync',
-                Icons.badge_rounded,
-                const Color(0xFF64B5F6),
-              ),
-              const SizedBox(height: 10),
-              _metricTile(
-                'Fees & Store Collection',
-                cloudSynced
-                    ? '₹${_data['feesMonth'] ?? 0} (Store: ₹${_data['storeMonth'] ?? 0})'
-                    : 'Waiting for school cloud sync',
-                Icons.account_balance_wallet_rounded,
-                const Color(0xFFFFC857),
-              ),
-              const SizedBox(height: 10),
-              _metricTile(
-                'School Expenses (Month)',
-                cloudSynced
-                    ? '₹${_data['expensesMonth'] ?? 0}'
-                    : 'Waiting for school cloud sync',
-                Icons.receipt_long_rounded,
-                const Color(0xFFFF7A90),
-              ),
-              if (notices.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                const Text(
-                  'Recent School Notices',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 8),
-                for (final n in notices.take(5))
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          n['title']?.toString() ?? 'Notice',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        if ((n['body']?.toString() ?? '').isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              n['body'].toString(),
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: Colors.white70,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Principal Contact',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700)),
+                                const SizedBox(height: 10),
+                                if ((principalInfo['mobile'] ??
+                                        principalInfo['phone'] ??
+                                        '')
+                                    .toString()
+                                    .trim()
+                                    .isEmpty)
+                                  const Text(
+                                      'Principal contact will appear after school sync.',
+                                      style: TextStyle(color: Colors.white60))
+                                else
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                                principalInfo['name']
+                                                        ?.toString() ??
+                                                    'Principal',
+                                                style: const TextStyle(
+                                                    fontWeight:
+                                                        FontWeight.w700)),
+                                            Text(
+                                              'Principal • ${principalInfo['mobile'] ?? principalInfo['phone']}',
+                                              style: const TextStyle(
+                                                  fontSize: 12,
+                                                  color: Colors.white60),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      IconButton.filled(
+                                        tooltip: 'Call Principal',
+                                        onPressed: () => _dialPhone(
+                                            (principalInfo['mobile'] ??
+                                                    principalInfo['phone'])
+                                                .toString()),
+                                        icon: const Icon(Icons.call, size: 18),
+                                      ),
+                                    ],
+                                  ),
+                              ],
                             ),
                           ),
                       ],
-                    ),
-                  ),
-              ],
-            ],
           ),
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _mgmtTab,
+          onDestinationSelected: (i) => setState(() => _mgmtTab = i),
+          destinations: const [
+            NavigationDestination(
+                icon: Icon(Icons.analytics_outlined), label: 'Monitor'),
+            NavigationDestination(
+                icon: Icon(Icons.notifications_none), label: 'Notices'),
+            NavigationDestination(
+                icon: Icon(Icons.person_outline), label: 'Profile'),
+          ],
         ),
       ),
     );

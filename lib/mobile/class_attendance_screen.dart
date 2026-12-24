@@ -40,9 +40,13 @@ class TeacherClassAttendanceSection extends StatelessWidget {
             title:Text('Class $cls'),
             subtitle:Text('${item['kind']=='proxy'?'Proxy · today only':'Class Teacher'} • $label'),
             trailing:const Icon(Icons.chevron_right),
-            onTap:snapshot.connectionState!=ConnectionState.done||snapshot.hasError||state!=null?null:() async {
+            onTap:snapshot.connectionState!=ConnectionState.done||snapshot.hasError?null:() async {
               await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>
-                TeacherClassAttendanceScreen(session:session,classId:cls)));
+                TeacherClassAttendanceScreen(
+                  session:session,
+                  classId:cls,
+                  readOnlySubmitted: state != null,
+                )));
             },
           );
         }),
@@ -51,9 +55,15 @@ class TeacherClassAttendanceSection extends StatelessWidget {
 }
 
 class TeacherClassAttendanceScreen extends StatefulWidget {
-  const TeacherClassAttendanceScreen({super.key,required this.session,required this.classId});
+  const TeacherClassAttendanceScreen({
+    super.key,
+    required this.session,
+    required this.classId,
+    this.readOnlySubmitted = false,
+  });
   final SchoolSession session;
   final String classId;
+  final bool readOnlySubmitted;
   @override State<TeacherClassAttendanceScreen> createState()=>_TeacherClassAttendanceScreenState();
 }
 class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScreen> {
@@ -138,12 +148,61 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
     if(mounted)Navigator.of(context).pop();
   }
   Future<void> _submit() async {
-    if(_saving||!_rosterVerified||!_current||_roster==null||_roster?['day']!=attendanceDay(DateTime.now())||_students.isEmpty||_marks.length!=_students.length)return;
-    final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('Submit class attendance?'),
-      content:Text('Class ${widget.classId} · ${_students.length} students\nPresent: ${_count('present')} • Absent: ${_count('absent')} • Leave: ${_count('leave')}\nCheck the entire list before confirming.'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Review')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Confirm'))]));
+    if(widget.readOnlySubmitted||_saving||!_rosterVerified||!_current||_roster==null||_roster?['day']!=attendanceDay(DateTime.now())||_students.isEmpty||_marks.length!=_students.length)return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        int secs = 20;
+        Timer? timer;
+        bool started = false;
+        return StatefulBuilder(
+          builder: (ctx, setD) {
+            if (!started) {
+              started = true;
+              timer = Timer.periodic(const Duration(seconds: 1), (t) {
+                if (!ctx.mounted) {
+                  t.cancel();
+                  return;
+                }
+                if (secs <= 1) {
+                  t.cancel();
+                  setD(() => secs = 0);
+                } else {
+                  setD(() => secs--);
+                }
+              });
+            }
+            return AlertDialog(
+              title: const Text('Are you sure?'),
+              content: Text(
+                'Class ${widget.classId} · ${_students.length} students\n'
+                'Present: ${_count('present')} • Absent: ${_count('absent')} • Leave: ${_count('leave')}\n\n'
+                '${secs > 0 ? 'Please verify carefully (${secs}s remaining)...' : 'Ready to confirm.'}',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    timer?.cancel();
+                    Navigator.pop(ctx, false);
+                  },
+                  child: const Text('No'),
+                ),
+                FilledButton(
+                  onPressed: secs > 0
+                      ? null
+                      : () {
+                          timer?.cancel();
+                          Navigator.pop(ctx, true);
+                        },
+                  child: Text(secs > 0 ? 'Yes (${secs}s)' : 'Yes'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
     if(accepted!=true||!_current||!_rosterVerified||_roster?['day']!=attendanceDay(DateTime.now()))return;
     setState(()=>_saving=true);
     try{
@@ -184,12 +243,18 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
           Text('Absent: ${_count('absent')}'),Text('Leave: ${_count('leave')}'),
           Text('Pending: ${_students.length-_marks.length}'),
         ])),
-        Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-          TextButton(onPressed:!valid||_saving?null:(){setState((){
-            for(final p in _students){final docId=p['documentId']?.toString()??'';if(docId.isNotEmpty)_marks[docId]='present';}
-          });_persistDraftSafely();},child:const Text('Mark entire class present')),
-          TextButton(onPressed:!valid||_saving?null:(){setState(_marks.clear);_persistDraftSafely();},child:const Text('Clear')),
-        ]),
+        if(widget.readOnlySubmitted)
+          Padding(
+            padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
+            child:Text('✓ Submitted for ${_roster?['day']??'today'}. Marking reopens tomorrow.',style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w600)),
+          ),
+        if(!widget.readOnlySubmitted)
+          Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+            TextButton(onPressed:!valid||_saving?null:(){setState((){
+              for(final p in _students){final docId=p['documentId']?.toString()??'';if(docId.isNotEmpty)_marks[docId]='present';}
+            });_persistDraftSafely();},child:const Text('Mark entire class present')),
+            TextButton(onPressed:!valid||_saving?null:(){setState(_marks.clear);_persistDraftSafely();},child:const Text('Clear')),
+          ]),
         Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
           child:TextField(
             controller:_searchController,
@@ -207,16 +272,17 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
                   Wrap(spacing:7,children:[
                     for(final value in const ['present','absent','leave']) ChoiceChip(
                       label:Text(value=='present'?'Present':value=='absent'?'Absent':'Leave'),
-                      selected:_marks[id]==value,onSelected:!valid||_saving?null:(selected){setState((){
+                      selected:_marks[id]==value,onSelected:widget.readOnlySubmitted||!valid||_saving?null:(selected){setState((){
                         if(selected){_marks[id]=value;}else{_marks.remove(id);}
                       });_persistDraftSafely();}),
                   ]),
                 ]))));
           })),
-        Padding(padding:const EdgeInsets.all(12),child:FilledButton.icon(
-          onPressed:valid&&!_saving&&_students.isNotEmpty&&_marks.length==_students.length?_submit:null,
-          icon:_saving?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.send),
-          label:Text(_saving?'Saving…':'Submit Attendance (${_marks.length}/${_students.length})'))),
+        if(!widget.readOnlySubmitted)
+          Padding(padding:const EdgeInsets.all(12),child:FilledButton.icon(
+            onPressed:valid&&!_saving&&_students.isNotEmpty&&_marks.length==_students.length?_submit:null,
+            icon:_saving?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.send),
+            label:Text(_saving?'Saving…':'Submit Attendance (${_marks.length}/${_students.length})'))),
       ])))));
   }
 }
