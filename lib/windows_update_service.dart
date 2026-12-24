@@ -98,58 +98,71 @@ class WindowsUpdateService {
 
   static Future<WindowsUpdateInfo> check() async {
     final uri = Uri.parse(
-      'https://api.github.com/repos/$_owner/$_repo/releases?per_page=100',
+      'https://api.github.com/repos/$_owner/$_repo/releases?per_page=15',
     );
 
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
-    try {
-      final request = await client.getUrl(uri);
-      request.headers.set(
-        HttpHeaders.acceptHeader,
-        'application/vnd.github+json',
-      );
-      request.headers.set(
-        HttpHeaders.userAgentHeader,
-        'Vidya-Saarthi-Windows/$windowsAppVersion',
-      );
-      final response = await request.close().timeout(
-        const Duration(seconds: 20),
-      );
-      final body = await utf8.decoder
-          .bind(response)
-          .join()
-          .timeout(const Duration(seconds: 20));
-
-      if (response.statusCode != 200) {
-        throw StateError(
-          'Update server response ${response.statusCode}. GitHub release public/accessibile hona chahiye.',
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 15);
+      try {
+        final request = await client.getUrl(uri);
+        request.headers.set(
+          HttpHeaders.acceptHeader,
+          'application/vnd.github+json',
         );
-      }
-
-      final decoded = jsonDecode(body);
-      if (decoded is! List) {
-        throw StateError('Update response invalid hai.');
-      }
-
-      final selected = latestPublishedWindowsInstaller(decoded);
-      if (selected != null) {
-        return WindowsUpdateInfo(
-          latestVersion: selected.version,
-          downloadUrl: selected.url,
-          fileName: selected.fileName,
-          releaseNotes: selected.notes,
-          sha256Digest: selected.digest,
-          sizeBytes: selected.sizeBytes,
+        request.headers.set(
+          HttpHeaders.userAgentHeader,
+          'Vidya-Saarthi-Windows/$windowsAppVersion',
         );
-      }
+        final response = await request.close().timeout(
+          const Duration(seconds: 20),
+        );
+        final body = await utf8.decoder
+            .bind(response)
+            .join()
+            .timeout(const Duration(seconds: 20));
 
-      throw StateError('Windows installer release nahi mila.');
-    } on SocketException {
-      throw StateError('Internet connection nahi mil raha.');
-    } finally {
-      client.close(force: true);
+        if (response.statusCode != 200) {
+          throw StateError(
+            'Update server response ${response.statusCode}. GitHub release public/accessibile hona chahiye.',
+          );
+        }
+
+        final decoded = jsonDecode(body);
+        if (decoded is! List) {
+          throw StateError('Update response invalid hai.');
+        }
+
+        final selected = latestPublishedWindowsInstaller(decoded);
+        if (selected != null) {
+          return WindowsUpdateInfo(
+            latestVersion: selected.version,
+            downloadUrl: selected.url,
+            fileName: selected.fileName,
+            releaseNotes: selected.notes,
+            sha256Digest: selected.digest,
+            sizeBytes: selected.sizeBytes,
+          );
+        }
+
+        throw StateError('Windows installer release nahi mila.');
+      } on SocketException {
+        if (attempt < 2) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+          continue;
+        }
+        throw StateError('Internet connection nahi mil raha.');
+      } on TimeoutException {
+        if (attempt < 2) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+          continue;
+        }
+        rethrow;
+      } finally {
+        client.close(force: true);
+      }
     }
+    throw StateError('Internet connection nahi mil raha.');
   }
 
   static Future<WindowsUpdateInfo?> checkAndRemember() async {

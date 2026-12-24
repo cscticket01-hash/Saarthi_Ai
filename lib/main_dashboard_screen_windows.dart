@@ -15286,12 +15286,13 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                 ),
               ),
               onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return
-                        const AddTeacherScreen(); },
-                  ),
+                showDialog<void>(
+                  context: context,
+                  barrierDismissible: false,
+                  builder: (appearanceContext) {
+                    WindowsAppearance.watch(appearanceContext);
+                    return const AddTeacherScreen();
+                  },
                 );
               },
               icon: const Icon(
@@ -15819,9 +15820,25 @@ class _AddTeacherScreenState
           WindowsAppearance.background(const Color(0xFF10191F)),
       border: OutlineInputBorder(
         borderRadius:
-            BorderRadius.circular(12),
-        borderSide:
-            BorderSide.none,
+            BorderRadius.circular(10),
+        borderSide: BorderSide(
+          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
+        ),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius:
+            BorderRadius.circular(10),
+        borderSide: BorderSide(
+          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius:
+            BorderRadius.circular(10),
+        borderSide: BorderSide(
+          color: WindowsAppearance.primary,
+          width: 1.5,
+        ),
       ),
     );
   }
@@ -16244,125 +16261,32 @@ class _AddTeacherScreenState
 
   @override
   Widget build(BuildContext context) {WindowsAppearance.watch(context);
-    return Scaffold(
-      backgroundColor:
-          WindowsAppearance.background(const Color(0xFF0B141A)),
-      appBar: AppBar(
-        backgroundColor:
-            WindowsAppearance.background(const Color(0xFF111B21)),
-        title:  Text(
-          'Add New Teacher',
-          style: TextStyle(fontFamily: 'Segoe UI', 
-            color: WindowsAppearance.foreground(Colors.white),
-            fontWeight:
-                FontWeight.w800,
-          ),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding:
-            const EdgeInsets.all(18),
-        child: Center(
-          child: ConstrainedBox(
-            constraints:
-                const BoxConstraints(
-              maxWidth: 850,
+    return AlertDialog(
+      backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      title: Row(
+        children: [
+          Icon(Icons.person_add_alt_1, color: WindowsAppearance.primary, size: 22),
+          const SizedBox(width: 10),
+          Text(
+            'Add New Teacher',
+            style: TextStyle(
+              fontFamily: 'Segoe UI',
+              color: WindowsAppearance.foreground(Colors.white),
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
             ),
-            child: Container(
-              padding:
-                  const EdgeInsets.all(
-                22,
-              ),
-              decoration:
-                  BoxDecoration(
-                color:
-                    WindowsAppearance.background(const Color(0xFF172229)),
-                borderRadius:
-                    BorderRadius
-                        .circular(
-                  20,
-                ),
-                border: Border.all(
-                  color: WindowsAppearance.outline(Colors.white)
-                      .withOpacity(
-                    0.06,
-                  ),
-                ),
-              ),
-              child: Column(
-                children: [
-                  GestureDetector(
-                    onTap: _saving
-                        ? null
-                        : _pickPhoto,
-                    child: Container(
-                      width: 115,
-                      height: 115,
-                      padding:
-                          const EdgeInsets
-                              .all(4),
-                      decoration:
-                          BoxDecoration(
-                        shape:
-                            BoxShape.circle,
-                        border:
-                            Border.all(
-                          color: WindowsAppearance.outline(Colors
-                              .purpleAccent),
-                          width: 2,
-                        ),
-                      ),
-                      child: ClipOval(
-                        child:
-                            _photoBytes !=
-                                    null
-                                ? Image
-                                    .memory(
-                                    base64Decode(
-                                      base64Encode(
-                                        _photoBytes!,
-                                      ),
-                                    ),
-                                    fit: BoxFit
-                                        .cover,
-                                  )
-                                : Container(
-                                    color:
-                                        WindowsAppearance.background(const Color(0xFF10191F)),
-                                    child:
-                                              Icon(
-                                      Icons
-                                          .add_a_photo_rounded,
-                                      color: WindowsAppearance.foreground(Colors
-                                          .purpleAccent),
-                                      size:
-                                          35,
-                                    ),
-                                  ),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(
-                    height: 8,
-                  ),
-
-                   Text(
-                    'Upload Teacher Photo',
-                    style: TextStyle(fontFamily: 'Segoe UI', 
-                      color:
-                          WindowsAppearance.foreground(Colors.white54),
-                      fontSize: 11,
-                    ),
-                  ),
-
-                  const SizedBox(
-                    height: 22,
-                  ),
-
-                  TextField(
-                    controller:
-                        _nameCtrl,
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _nameCtrl,
                     style:
                          TextStyle(fontFamily: 'Segoe UI', 
                       color:
@@ -16815,78 +16739,49 @@ class _AddTeacherScreenState
                     ),
                   ),
 
-                  const SizedBox(
-                    height: 22,
-                  ),
-
-                  SizedBox(
-                    width:
-                        double.infinity,
-                    height: 50,
-                    child:
-                        ElevatedButton.icon(
-                      style:
-                          ElevatedButton
-                              .styleFrom(
-                        backgroundColor:
-                            WindowsAppearance.primary,
-                        foregroundColor:
-                            WindowsAppearance.onPrimary,
-                        disabledBackgroundColor:
-                            WindowsAppearance.primary.withValues(alpha: 0.45),
-                        disabledForegroundColor:
-                            WindowsAppearance.onPrimary.withValues(alpha: 0.7),
-                        shape:
-                            RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius
-                                  .circular(
-                            13,
-                          ),
-                        ),
-                      ),
-                      onPressed:
-                          _saving
-                              ? null
-                              : _saveTeacher,
-                      icon: _saving
-                          ?  SizedBox(
-                              width: 19,
-                              height: 19,
-                              child:
-                                  CircularProgressIndicator(
-                                strokeWidth:
-                                    2,
-                                color: WindowsAppearance.onPrimary,
-                              ),
-                            )
-                          :  Icon(
-                              Icons
-                                  .save_rounded,
-                              color:
-                                  WindowsAppearance.onPrimary,
-                            ),
-                      label: Text(
-                        _saving
-                            ? 'Saving Teacher...'
-                            : 'SAVE TEACHER PROFILE',
-                        style:
-                             TextStyle(fontFamily: 'Segoe UI', 
-                          color:
-                              WindowsAppearance.onPrimary,
-                          fontWeight:
-                              FontWeight
-                                  .w800,
-                        ),
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
           ),
+      actions: [
+        OutlinedButton.icon(
+          onPressed: _saving ? null : _pickPhoto,
+          icon: const Icon(Icons.photo_camera_outlined, size: 17),
+          label: Text(_photoBytes == null ? 'Upload Photo' : 'Photo Selected'),
         ),
-      ),
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: WindowsAppearance.primary,
+            foregroundColor: WindowsAppearance.onPrimary,
+            disabledBackgroundColor: WindowsAppearance.primary.withValues(alpha: 0.45),
+            disabledForegroundColor: WindowsAppearance.onPrimary.withValues(alpha: 0.7),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          onPressed: _saving ? null : _saveTeacher,
+          icon: _saving
+              ? SizedBox(
+                  width: 17,
+                  height: 17,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: WindowsAppearance.onPrimary,
+                  ),
+                )
+              : Icon(Icons.save_rounded, size: 18, color: WindowsAppearance.onPrimary),
+          label: Text(
+            _saving ? 'Saving...' : 'Save Teacher',
+            style: TextStyle(
+              fontFamily: 'Segoe UI',
+              color: WindowsAppearance.onPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -70,12 +70,12 @@ class _WindowsUniversalSearchPanelState
     _hintIndex = _hintRng.nextInt(_animatedWords.length);
     _hintTimer = Timer.periodic(const Duration(milliseconds: 65), (_) {
       if (!mounted || _hasFocus || _query.isNotEmpty) return;
+      if (_pauseTicks > 0) {
+        _pauseTicks--;
+        return;
+      }
       final word = _animatedWords[_hintIndex];
       setState(() {
-        if (_pauseTicks > 0) {
-          _pauseTicks--;
-          return;
-        }
         if (!_erasing) {
           if (_charCount < word.length) {
             _charCount++;

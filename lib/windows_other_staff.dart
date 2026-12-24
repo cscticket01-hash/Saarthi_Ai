@@ -425,30 +425,61 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
         builder: (ctx, setD) => PopScope(
           canPop: !saving,
           child: AlertDialog(
-            title: Text(
-              existing == null
-                  ? 'Add ${OtherStaffDirectory.categoryFor({'role': role})}'
-                  : 'Edit ${OtherStaffDirectory.categoryFor({'role': role})}',
+            backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            title: Row(
+              children: [
+                Icon(Icons.person_add_alt_1, color: WindowsAppearance.primary, size: 22),
+                const SizedBox(width: 10),
+                Text(
+                  existing == null ? 'Add New Staff' : 'Edit Staff',
+                  style: TextStyle(
+                    fontFamily: 'Segoe UI',
+                    color: WindowsAppearance.foreground(Colors.white),
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
             ),
             content: SizedBox(
-              width: 460,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: name,
-                      inputFormatters: const [UpperCaseTextFormatter()],
-                      decoration: const InputDecoration(labelText: 'Name'),
+              width: 520,
+              child: Theme(
+                data: Theme.of(ctx).copyWith(
+                  inputDecorationTheme: InputDecorationTheme(
+                    filled: true,
+                    fillColor: WindowsAppearance.background(const Color(0xFF10191F)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22)),
                     ),
-                    if (existing != null &&
-                        (_confirmedUids[existing['mobileStableId']]?.isNotEmpty ?? false))
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: WindowsAppearance.primary, width: 1.5),
+                    ),
+                  ),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       TextField(
-                        controller: employee,
-                        decoration: const InputDecoration(
-                          labelText: 'Employee ID',
-                        ),
+                        controller: name,
+                        inputFormatters: const [UpperCaseTextFormatter()],
+                        decoration: const InputDecoration(labelText: 'Staff Full Name *'),
                       ),
+                      const SizedBox(height: 10),
+                      if (existing != null &&
+                          (_confirmedUids[existing['mobileStableId']]?.isNotEmpty ?? false)) ...[
+                        TextField(
+                          controller: employee,
+                          decoration: const InputDecoration(
+                            labelText: 'Employee ID',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                     Builder(
                       builder: (context) {
                         const baseDesignations = <String>[
@@ -497,6 +528,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                         );
                       },
                     ),
+                    const SizedBox(height: 10),
                     TextField(
                       controller: mobile,
                       keyboardType: TextInputType.phone,
@@ -506,29 +538,38 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                       ],
                       decoration: const InputDecoration(labelText: 'Mobile (10 digits)'),
                     ),
+                    const SizedBox(height: 10),
                     TextField(
                       controller: email,
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(labelText: 'Email Address (for OTP)'),
                     ),
+                    const SizedBox(height: 10),
                     WindowsDateOfBirthField(controller: birth, enabled: !saving),
+                    const SizedBox(height: 10),
                     WindowsDateOfBirthField(
                       controller: joining, isBirthDate: false, enabled: !saving,
                       decoration: const InputDecoration(labelText: 'Joining date (DD/MM/YYYY) *'),
                     ),
-                    const SizedBox(height:10),
+                    const SizedBox(height: 10),
                     const Align(alignment:Alignment.centerLeft,child:Text('Employment & Salary Details *',style:TextStyle(fontWeight:FontWeight.bold))),
+                    const SizedBox(height: 8),
                     DropdownButtonFormField<String>(value:employmentType.isEmpty?null:employmentType,
                       decoration:const InputDecoration(labelText:'Employment Type *'),hint:const Text('Select employment type'),
                       items:const [DropdownMenuItem(value:'Permanent',child:Text('Permanent')),
                         DropdownMenuItem(value:'Contractual',child:Text('Contractual')),
                         DropdownMenuItem(value:'Guest',child:Text('Guest'))],
                       onChanged:saving?null:(v)=>setD(()=>employmentType=v??employmentType)),
-                    if(employmentType.isNotEmpty&&employmentType!='Permanent')WindowsDateOfBirthField(
-                      controller:contractEnd,isBirthDate:false,enabled:!saving,
-                      decoration:const InputDecoration(labelText:'Contract End Date *')),
+                    if(employmentType.isNotEmpty&&employmentType!='Permanent')...[
+                      const SizedBox(height: 10),
+                      WindowsDateOfBirthField(
+                        controller:contractEnd,isBirthDate:false,enabled:!saving,
+                        decoration:const InputDecoration(labelText:'Contract End Date *')),
+                    ],
+                    const SizedBox(height: 10),
                     TextField(controller:basic,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
                       decoration:const InputDecoration(labelText:'Fixed Monthly Salary (₹) *')),
+                    const SizedBox(height: 10),
                     Row(children:[
                       Expanded(child:TextField(controller:allowance,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
                         decoration:const InputDecoration(labelText:'Monthly Allowance (₹)'))),
@@ -536,20 +577,25 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                       Expanded(child:TextField(controller:recurringDeduction,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
                         decoration:const InputDecoration(labelText:'Monthly Deduction (₹)'))),
                     ]),
+                    const SizedBox(height: 10),
                     DropdownButtonFormField<String>(value:incrementType.isEmpty?null:incrementType,
                       decoration:const InputDecoration(labelText:'Yearly Increment Policy *'),hint:const Text('Select increment policy'),
                       items:const [DropdownMenuItem(value:'Percentage',child:Text('Percentage')),
                         DropdownMenuItem(value:'Fixed Amount',child:Text('Fixed Amount')),
                         DropdownMenuItem(value:'No Increment',child:Text('No Increment'))],
                       onChanged:saving?null:(v)=>setD((){incrementType=v??incrementType;incrementValue.text=incrementType=='Percentage'?'10':'';})),
-                    if(incrementType.isNotEmpty&&incrementType!='No Increment')Row(children:[
-                      Expanded(child:TextField(controller:incrementValue,enabled:!saving,
-                        keyboardType:const TextInputType.numberWithOptions(decimal:true),
-                        decoration:InputDecoration(labelText:incrementType=='Percentage'?'Yearly Increment (%) *':'Yearly Increment Amount (₹) *'))),
-                      const SizedBox(width:8),
-                      Expanded(child:WindowsDateOfBirthField(controller:firstIncrement,isBirthDate:false,enabled:!saving,
-                        decoration:const InputDecoration(labelText:'First Increment Date *'))),
-                    ]),
+                    if(incrementType.isNotEmpty&&incrementType!='No Increment')...[
+                      const SizedBox(height: 10),
+                      Row(children:[
+                        Expanded(child:TextField(controller:incrementValue,enabled:!saving,
+                          keyboardType:const TextInputType.numberWithOptions(decimal:true),
+                          decoration:InputDecoration(labelText:incrementType=='Percentage'?'Yearly Increment (%) *':'Yearly Increment Amount (₹) *'))),
+                        const SizedBox(width:8),
+                        Expanded(child:WindowsDateOfBirthField(controller:firstIncrement,isBirthDate:false,enabled:!saving,
+                          decoration:const InputDecoration(labelText:'First Increment Date *'))),
+                      ]),
+                    ],
+                    const SizedBox(height: 10),
                     TextField(controller: address, decoration: const InputDecoration(labelText: 'Address')),
                     const SizedBox(height: 10),
                     IndiaAddressFields(country: country, state: state, district: district, enabled: !saving),
@@ -565,35 +611,6 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                         height: 70,
                         fit: BoxFit.cover,
                       ),
-                    TextButton.icon(
-                      onPressed: saving
-                          ? null
-                          : () async {
-                              try {
-                                final file = await ImagePicker().pickImage(
-                                  source: ImageSource.gallery,
-                                  maxWidth: 600,
-                                  imageQuality: 80,
-                                );
-                                if (file == null) return;
-                                final bytes = await file.readAsBytes();
-                                OtherStaffDirectory.requireSchool(profile);
-                                if (bytes.length > 5 * 1024 * 1024)
-                                  throw StateError(
-                                    'Select a photo smaller than 5 MB.',
-                                  );
-                                if (ctx.mounted)
-                                  setD(
-                                    () => photo =
-                                        WindowsSchoolImageCache.dataUrl(bytes),
-                                  );
-                              } catch (e) {
-                                if (ctx.mounted) setD(() => problem = '$e');
-                              }
-                            },
-                      icon: const Icon(Icons.photo),
-                      label: const Text('Select photo'),
-                    ),
                     if (problem != null)
                       Text(
                         problem!,
@@ -602,8 +619,38 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                   ],
                 ),
               ),
+              ),
             ),
             actions: [
+              OutlinedButton.icon(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        try {
+                          final file = await ImagePicker().pickImage(
+                            source: ImageSource.gallery,
+                            maxWidth: 600,
+                            imageQuality: 80,
+                          );
+                          if (file == null) return;
+                          final bytes = await file.readAsBytes();
+                          OtherStaffDirectory.requireSchool(profile);
+                          if (bytes.length > 5 * 1024 * 1024)
+                            throw StateError(
+                              'Select a photo smaller than 5 MB.',
+                            );
+                          if (ctx.mounted)
+                            setD(
+                              () => photo =
+                                  WindowsSchoolImageCache.dataUrl(bytes),
+                            );
+                        } catch (e) {
+                          if (ctx.mounted) setD(() => problem = '$e');
+                        }
+                      },
+                icon: const Icon(Icons.photo_camera_outlined, size: 17),
+                label: Text(photo.isEmpty ? 'Upload Photo' : 'Photo Selected'),
+              ),
               TextButton(
                 onPressed: saving ? null : () => Navigator.pop(ctx, false),
                 child: const Text('Cancel'),

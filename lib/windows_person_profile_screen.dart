@@ -664,15 +664,43 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
-          title: Text(
-            'Edit $_personName',
-            style: TextStyle(color: WindowsAppearance.foreground(Colors.white)),
+          backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: Row(
+            children: [
+              Icon(Icons.edit_outlined, color: WindowsAppearance.primary, size: 22),
+              const SizedBox(width: 10),
+              Text(
+                'Edit $_personName',
+                style: TextStyle(
+                  fontFamily: 'Segoe UI',
+                  color: WindowsAppearance.foreground(Colors.white),
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
           ),
           content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
+            width: 520,
+            child: Theme(
+              data: Theme.of(ctx).copyWith(
+                inputDecorationTheme: InputDecorationTheme(
+                  filled: true,
+                  fillColor: WindowsAppearance.background(const Color(0xFF10191F)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: WindowsAppearance.primary, width: 1.5),
+                  ),
+                ),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextField(
@@ -893,6 +921,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                   decoration: const InputDecoration(labelText: 'PIN Code (6 digits)'),
                 ),
               ],
+            ),
             ),
           ),
         ),
