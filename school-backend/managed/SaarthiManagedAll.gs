@@ -6504,6 +6504,32 @@ function VS_managedRoot() {
  * The Windows client must additionally match the returned owner email to its
  * currently authenticated school admin before displaying the image.
  */
+function VS_setDriveReadOnly(fileOrId, readOnly, reason) {
+  try {
+    const id = typeof fileOrId === 'string'
+      ? fileOrId
+      : (fileOrId && typeof fileOrId.getId === 'function' ? fileOrId.getId() : '');
+    if (!id || typeof Drive === 'undefined' || !Drive.Files || typeof Drive.Files.update !== 'function') {
+      return false;
+    }
+    Drive.Files.update({
+      contentRestrictions: [{
+        readOnly: readOnly === true,
+        reason: reason || 'Managed by Vidya Saarthi'
+      }]
+    }, id);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function VS_trashManagedFile(file) {
+  if (!file) return;
+  VS_setDriveReadOnly(file, false, 'Deleted from Vidya Saarthi');
+  file.setTrashed(true);
+}
+
 function VS_managedOwnerProfilePhoto(root) {
   try {
     if (!root || typeof root.getOwner !== 'function') return {};
@@ -6780,7 +6806,7 @@ function VS_managedDeletedFile(store,id,data) {
   if(marker.indexOf('VIDYA_UPLOAD:'+store.school+':'+key+':')!==0)return 'retained-legacy';
   const records=VS_sheetRecords(store);
   if(Object.keys(records).some(other=>other!==id&&!records[other]._syncDeleted&&records[other].fileId===data._syncDeletedFileId))return 'retained-shared';
-  file.setTrashed(true);
+  VS_trashManagedFile(file);
   if(!file.isTrashed())throw new Error('Document file deletion not acknowledged');
   data._syncFileCleanupComplete=true;VS_sheetPut(store,{id:id,schoolId:store.school,data:data});
   return 'deleted';
@@ -6799,6 +6825,7 @@ function VS_recycleSnapshot(collection,id,existing,deletionRevision) {
   const text=JSON.stringify(snapshot);if(Utilities.base64Decode(Utilities.base64Encode(text)).length>600*1024)throw new Error('Recycle snapshot exceeds safe limit');
   const file=folder.createFile('Deleted_'+deletionRevision+'.json',text,'application/json');
   file.setDescription('VIDYA_RECYCLE:'+existing.schoolId+':'+deletionRevision+':'+VS_layoutHash(snapshot));
+  VS_setDriveReadOnly(file,true,'Managed by Vidya Saarthi');
   const read=JSON.parse(file.getBlob().getDataAsString());
   if(JSON.stringify(read)!==text)throw new Error('Recycle snapshot verification failed');
   return {fileId:file.getId(),recoverUntil:snapshot.recoverUntil};
@@ -7593,6 +7620,7 @@ function VS_createVerifiedRecordBackup() {
     const text=JSON.stringify(backup);if(text.length>20*1024*1024)throw new Error('Backup exceeds verification limit');
     const file=VS_managedFolder(VS_managedRoot(),'Backups').createFile('Verified_Record_Backup_'+Date.now()+'.json',text,'application/json');
     file.setDescription('VIDYA_RECORD_BACKUP:'+backup.schoolId+':'+VS_layoutHash(text));
+    VS_setDriveReadOnly(file,true,'Managed by Vidya Saarthi');
     const readback=VS_verifiedRecordBackup(file.getId());if(JSON.stringify(readback)!==text)throw new Error('Backup verification failed');
     const commitLock=LockService.getScriptLock();commitLock.waitLock(30000);
     try{if(Number(p.getProperty('VS_LAST_VERIFIED_RECORD_BACKUP_AT')||0)<=backup.createdAt){
@@ -7932,7 +7960,7 @@ function VS_managedHandle(e) {
           if(file)return jsonResponse({success:true,schoolId:school,fileId:file.getId(),fileUrl:'https://drive.google.com/file/d/'+file.getId()+'/view'});
           for(const source of VS_layoutUploadFolders(root,target)){const matches=source.getFilesByName(b.name);if(matches.hasNext()){const found=matches.next();if(matches.hasNext()||found.getDescription()!==marker||(file&&file.getId()!==found.getId()))throw new Error('Upload key collision; existing file retained');file=found;}}
         }
-        if(!file){file=target.createFile(Utilities.newBlob(bytes,b.mime,b.name));if(marker)file.setDescription(marker);}
+        if(!file){file=target.createFile(Utilities.newBlob(bytes,b.mime,b.name));if(marker)file.setDescription(marker);VS_setDriveReadOnly(file,true,'Managed by Vidya Saarthi');}
         if(marker)VS_rememberOriginalUpload(school,root.getId(),b,file,bytes.length,uploadDigest);
         result={fileId:file.getId(),fileUrl:'https://drive.google.com/file/d/'+file.getId()+'/view'};
       } finally {lock.releaseLock();}
@@ -8338,6 +8366,7 @@ function VS_jsonCommit(store,records){
   const folder=VS_managedFolder(VS_managedFolder(VS_managedRoot(),'School JSON'),store.collection),hash=VS_layoutHash(value);
   const file=folder.createFile(store.collection+'_'+value.generation+'.json',text,'application/json');
   file.setDescription('VIDYA_JSON:'+store.school+':'+store.collection+':'+hash);
+  VS_setDriveReadOnly(file,true,'Managed by Vidya Saarthi');
   if(VS_layoutHash(VS_jsonValidate(store,JSON.parse(file.getBlob().getDataAsString())))!==hash)throw new Error('JSON readback verification failed');
   if((p.getProperty(key)||null)!==previous)throw new Error('JSON head changed; retry Sync');
   p.setProperty(key,JSON.stringify({schemaVersion:1,schoolId:store.school,fileId:file.getId(),hash:hash,collectionRevision:Utilities.getUuid()}));
@@ -8460,7 +8489,7 @@ function VS_recordJsonBackup(store,item){
   const name=VS_layoutHash(item.id)+'_'+hash+'.json',marker='VIDYA_RECORD_JSON:'+store.school+':'+store.collection+':'+hash;
   const matches=folder.getFilesByName(name);let file;
   if(matches.hasNext()){file=matches.next();if(matches.hasNext())throw new Error('Record JSON backup collision; retained for review');if(file.getDescription()!==marker){if(file.getDescription()||VS_layoutHash(JSON.parse(VS_managedFile(file.getId()).getBlob().getDataAsString()))!==hash)throw new Error('Record JSON backup collision; retained for review');file.setDescription(marker);}}
-  else {file=folder.createFile(name,text,'application/json');file.setDescription(marker);}
+  else {file=folder.createFile(name,text,'application/json');file.setDescription(marker);VS_setDriveReadOnly(file,true,'Managed by Vidya Saarthi');}
   const verified=VS_managedFile(file.getId()),blob=verified.getBlob();
   if(blob.getBytes().length>1024*1024||VS_layoutHash(JSON.parse(blob.getDataAsString()))!==hash)throw new Error('Record JSON backup readback failed');
   return {fileId:file.getId(),fileUrl:'https://drive.google.com/file/d/'+file.getId()+'/view',sha256:hash,recordRevision:value.recordRevision};
@@ -8687,7 +8716,7 @@ function VS_removeStudentOwnedFile(fileId,parentId,stable,references){
   if(!fileId)return 'none';
   if(references.retirementScanComplete===false)return 'retained-unverified';
   if(references.has(fileId))return 'retained-shared';
-  const file=VS_managedFile(fileId);if(!file.isTrashed())file.setTrashed(true);
+  const file=VS_managedFile(fileId);if(!file.isTrashed())VS_trashManagedFile(file);
   if(!file.isTrashed())throw new Error('Student file deletion not acknowledged');return 'deleted';
 }
 
@@ -8733,7 +8762,7 @@ function VS_removeStudentRecordJsonBackups(deleted){
     while(files.hasNext()){if(++count>5000)throw new Error('Student backup cleanup requires bounded owner review');const file=files.next();if(!prefixes.has(file.getName().split('_')[0]))continue;
       const value=JSON.parse(VS_managedFile(file.getId()).getBlob().getDataAsString()),hash=VS_layoutHash(value);
       if(value.schoolId!==school||value.collection!==collection||!groups[collection].has(value.id)||file.getDescription()!=='VIDYA_RECORD_JSON:'+school+':'+collection+':'+hash)throw new Error('Student backup cleanup identity mismatch');
-      file.setTrashed(true);if(!file.isTrashed())throw new Error('Student backup deletion not acknowledged');
+      VS_trashManagedFile(file);if(!file.isTrashed())throw new Error('Student backup deletion not acknowledged');
     }
   });
 }
