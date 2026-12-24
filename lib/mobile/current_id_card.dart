@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../id_card/id_card_catalog.dart';
 import '../id_card/id_card_engine.dart';
@@ -40,7 +41,6 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
   static const _artworkDeadline = Duration(seconds: 5);
   static const _downloads = MethodChannel('vidyasaarthi/id_card_download');
   late final SchoolLink _link;
-  late final Timer _timer;
   late final StreamSubscription<RemoteMessage> _signals;
   _Card? _card;
   bool _loading = true;
@@ -71,16 +71,35 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
         unawaited(_refresh());
       }
     });
-    _timer = Timer.periodic(
-      const Duration(seconds: 45),
-      (_) => unawaited(_refresh()),
-    );
-    unawaited(_refresh());
+    unawaited(_refreshOnOpen());
+  }
+
+  String _todayStamp() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<bool> _claimDailyPing() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key =
+          'saarthi_id_card_ping_${_link.projectId}_${_link.personId}';
+      final today = _todayStamp();
+      if (prefs.getString(key) == today) return false;
+      await prefs.setString(key, today);
+      return true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> _refreshOnOpen() async {
+    await _claimDailyPing();
+    await _refresh();
   }
 
   @override
   void dispose() {
-    _timer.cancel();
     unawaited(_signals.cancel());
     WidgetsBinding.instance.removeObserver(this);
     _session.connectionChanges.removeListener(_dashboardChanged);
@@ -89,7 +108,13 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(() async {
+        if (_card == null || await _claimDailyPing()) {
+          await _refresh();
+        }
+      }());
+    }
   }
 
   void _dashboardChanged() {

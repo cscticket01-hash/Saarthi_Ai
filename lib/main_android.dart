@@ -1020,7 +1020,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     _loading = _data.isEmpty;
     unawaited(_loadDashboardMedia());
     _load();
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _presence());
+    _timer = Timer.periodic(const Duration(minutes: 5), (_) => _presence());
     _noticeOpened = SchoolNotifications.opened.listen(
       (_) => _load(afterSignal: true),
     );

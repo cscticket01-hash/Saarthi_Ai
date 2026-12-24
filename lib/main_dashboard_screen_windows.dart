@@ -5228,7 +5228,7 @@ void _handleLoginBack(bool didPop) {
     _startPortalInactivityTimer();
     unawaited(_developerInbox.initialize());
     unawaited(_developerInbox.flushSupport());
-    _supportPoll = Timer.periodic(const Duration(seconds: 15), (_) {
+    _supportPoll = Timer.periodic(const Duration(seconds: 60), (_) {
       unawaited(_developerInbox.tick());
       unawaited(_dispatchDueScheduledNotices());
     });
@@ -18859,59 +18859,8 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
   }
 
   Future<void> _showDriveDataMergePrompt(String email, int localCount) async {
-    final choice = await showDialog<String>(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) {
-        WindowsAppearance.watch(ctx);
-        return AlertDialog(
-          backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
-          title: Text(
-            'Data Merge ya Separate Rakhein?',
-            style: TextStyle(
-              fontFamily: 'Segoe UI',
-              color: WindowsAppearance.foreground(Colors.white),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          content: Text(
-            'Is PC par pehle se $localCount local school records maujood hain.\n\n'
-            '• Merge Data: Purana local data aur ${email.isEmpty ? "naye Gmail" : email} ka Drive data dono ek saath sync ho jayenge.\n'
-            '• Keep Separate: Is PC ka purana cache hata kar sirf ${email.isEmpty ? "is Gmail" : email} ka fresh Drive data load hoga (purane Gmail Drive par data safe rahega).',
-            style: TextStyle(
-              fontFamily: 'Segoe UI',
-              color: WindowsAppearance.foreground(Colors.white70),
-              fontSize: 13,
-              height: 1.45,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, 'later'),
-              child: const Text('Baad Me'),
-            ),
-            OutlinedButton(
-              onPressed: () => Navigator.pop(ctx, 'separate'),
-              child: const Text('Keep Separate'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: WindowsAppearance.primary,
-                foregroundColor: WindowsAppearance.onPrimary,
-              ),
-              onPressed: () => Navigator.pop(ctx, 'merge'),
-              child: const Text('Merge Data'),
-            ),
-          ],
-        );
-      },
-    );
     if (!mounted) return;
-    if (choice == 'merge') {
-      await _mergeLocalDriveData();
-    } else if (choice == 'separate') {
-      await _keepSeparateDriveData();
-    }
+    await _mergeLocalDriveData();
   }
 
   Future<void> _mergeLocalDriveData() async {
@@ -19444,27 +19393,11 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                     },
                                     itemBuilder: (_) => const [
                                       PopupMenuItem<String>(
-                                        value: 'merge',
-                                        child: ListTile(
-                                          dense: true,
-                                          leading: Icon(Icons.merge_type_rounded, size: 18),
-                                          title: Text('Merge'),
-                                        ),
-                                      ),
-                                      PopupMenuItem<String>(
                                         value: 'change',
                                         child: ListTile(
                                           dense: true,
                                           leading: Icon(Icons.sync_alt_rounded, size: 18),
                                           title: Text('Change'),
-                                        ),
-                                      ),
-                                      PopupMenuItem<String>(
-                                        value: 'separate',
-                                        child: ListTile(
-                                          dense: true,
-                                          leading: Icon(Icons.layers_clear_outlined, size: 18),
-                                          title: Text('Keep Separate'),
                                         ),
                                       ),
                                       PopupMenuItem<String>(

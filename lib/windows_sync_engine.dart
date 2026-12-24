@@ -1610,13 +1610,13 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     if (_resetPaused) return;
 
     _driveDeliveryTimer?.cancel();
-    _driveDeliveryTimer=Timer.periodic(const Duration(seconds:15), (_) => unawaited(_refreshDriveDeliveries()));
+    _driveDeliveryTimer=Timer.periodic(const Duration(seconds:60), (_) => unawaited(_refreshDriveDeliveries()));
     unawaited(_refreshDriveDeliveries());
     _historyExpiryTimer?.cancel();
     _historyExpiryTimer=Timer.periodic(const Duration(minutes:1),(_)=>_pruneRepairHistory());
     _schedule.start(reconciliationInterval);
     _changeTimer?.cancel();
-    _changeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    _changeTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       unawaited(_discoverManagedChanges());
       unawaited(_scheduleStalledDownloadRepair());
       unawaited(_recoverPendingDispatch());
