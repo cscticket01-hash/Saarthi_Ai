@@ -432,23 +432,94 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
           child: AlertDialog(
             backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            titlePadding: const EdgeInsets.fromLTRB(22, 16, 22, 8),
+            contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 10),
+            actionsPadding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
             title: Row(
               children: [
-                Icon(Icons.person_add_alt_1, color: WindowsAppearance.primary, size: 22),
-                const SizedBox(width: 10),
-                Text(
-                  existing == null ? 'Add New Staff' : 'Edit Staff',
-                  style: TextStyle(
-                    fontFamily: 'Segoe UI',
-                    color: WindowsAppearance.foreground(Colors.white),
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: WindowsAppearance.background(const Color(0xFF10191F)),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: photo.isNotEmpty
+                          ? const Color(0xFF00A884)
+                          : WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
+                    ),
                   ),
+                  clipBehavior: Clip.antiAlias,
+                  child: photo.isNotEmpty
+                      ? schoolNetworkImage(photo, width: 52, height: 52, fit: BoxFit.cover)
+                      : Icon(Icons.person_outline_rounded, color: WindowsAppearance.foreground(Colors.white54), size: 26),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.person_add_alt_1, color: WindowsAppearance.primary, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            existing == null ? 'Add New Staff' : 'Edit Staff',
+                            style: TextStyle(
+                              fontFamily: 'Segoe UI',
+                              color: WindowsAppearance.foreground(Colors.white),
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        photo.isNotEmpty ? 'Staff portrait ready' : 'Staff photo (optional)',
+                        style: TextStyle(
+                          fontFamily: 'Segoe UI',
+                          color: WindowsAppearance.foreground(Colors.white54),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          try {
+                            final file = await ImagePicker().pickImage(
+                              source: ImageSource.gallery,
+                              maxWidth: 600,
+                              imageQuality: 80,
+                            );
+                            if (file == null) return;
+                            final bytes = await file.readAsBytes();
+                            OtherStaffDirectory.requireSchool(profile);
+                            if (bytes.length > 5 * 1024 * 1024)
+                              throw StateError(
+                                'Select a photo smaller than 5 MB.',
+                              );
+                            if (ctx.mounted)
+                              setD(
+                                () => photo =
+                                    WindowsSchoolImageCache.dataUrl(bytes),
+                              );
+                          } catch (e) {
+                            if (ctx.mounted) setD(() => problem = '$e');
+                          }
+                        },
+                  icon: Icon(photo.isNotEmpty ? Icons.check_circle : Icons.photo_camera_outlined, size: 17),
+                  label: Text(photo.isEmpty ? 'Upload Photo' : 'Photo Selected'),
                 ),
               ],
             ),
             content: SizedBox(
-              width: 520,
+              width: 1020,
               child: Theme(
                 data: Theme.of(ctx).copyWith(
                   inputDecorationTheme: InputDecorationTheme(
@@ -465,206 +536,282 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     ),
                   ),
                 ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        controller: name,
-                        inputFormatters: const [UpperCaseTextFormatter()],
-                        decoration: const InputDecoration(labelText: 'Staff Full Name *'),
-                      ),
-                      const SizedBox(height: 10),
-                      if (existing != null &&
-                          (_confirmedUids[existing['mobileStableId']]?.isNotEmpty ?? false)) ...[
-                        TextField(
-                          controller: employee,
-                          decoration: const InputDecoration(
-                            labelText: 'Employee ID',
-                          ),
+                child: IndiaAddressFields(
+                  country: country,
+                  state: state,
+                  district: district,
+                  enabled: !saving,
+                  builder: (countryField, stateField, districtField, helperText) => SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  TextField(
+                                    controller: name,
+                                    inputFormatters: const [UpperCaseTextFormatter()],
+                                    decoration: const InputDecoration(labelText: 'Staff Full Name *'),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Builder(
+                                    builder: (context) {
+                                      const baseDesignations = <String>[
+                                        'Office Staff',
+                                        'Other Staff',
+                                        'Driver',
+                                        'Peon',
+                                        'Guard',
+                                        'Support Staff',
+                                        'Other',
+                                      ];
+                                      final currentDesig = department.text.trim();
+                                      final matched = baseDesignations.firstWhere(
+                                        (d) => d.toLowerCase() == currentDesig.toLowerCase(),
+                                        orElse: () => '',
+                                      );
+                                      final options = <String>[
+                                        ...baseDesignations,
+                                        if (currentDesig.isNotEmpty && matched.isEmpty) currentDesig,
+                                      ];
+                                      final selectedVal = matched.isNotEmpty
+                                          ? matched
+                                          : (currentDesig.isNotEmpty ? currentDesig : null);
+                                      return DropdownButtonFormField<String>(
+                                        isExpanded: true,
+                                        value: selectedVal,
+                                        decoration: const InputDecoration(labelText: 'Designation *'),
+                                        hint: const Text('Select designation'),
+                                        items: [
+                                          for (final d in options)
+                                            DropdownMenuItem(value: d, child: Text(d)),
+                                        ],
+                                        onChanged: saving
+                                            ? null
+                                            : (v) {
+                                                if (v == null) return;
+                                                setD(() {
+                                                  department.text = v.toUpperCase();
+                                                  role = v == 'Office Staff'
+                                                      ? 'Office staff'
+                                                      : 'Other staff';
+                                                });
+                                              },
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: address,
+                                    inputFormatters: const [TitleCaseAddressFormatter()],
+                                    decoration: const InputDecoration(labelText: 'Address'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  TextField(
+                                    controller: mobile,
+                                    keyboardType: TextInputType.phone,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(10),
+                                    ],
+                                    decoration: const InputDecoration(labelText: 'Mobile (10 digits)'),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: email,
+                                    keyboardType: TextInputType.emailAddress,
+                                    decoration: const InputDecoration(labelText: 'Email Address (for OTP)'),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  WindowsGenderDropdownField(
+                                    value: gender,
+                                    enabled: !saving,
+                                    onChanged: (v) => setD(() => gender = v),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  WindowsDateOfBirthField(controller: birth, enabled: !saving),
+                                  const SizedBox(height: 10),
+                                  WindowsDateOfBirthField(
+                                    controller: joining,
+                                    isBirthDate: false,
+                                    enabled: !saving,
+                                    decoration: const InputDecoration(labelText: 'Joining date (DD/MM/YYYY) *'),
+                                  ),
+                                  if (existing != null &&
+                                      (_confirmedUids[existing['mobileStableId']]?.isNotEmpty ?? false)) ...[
+                                    const SizedBox(height: 10),
+                                    TextField(
+                                      controller: employee,
+                                      decoration: const InputDecoration(labelText: 'Employee ID'),
+                                    ),
+                                  ],
+                                  if (helperText != null) ...[
+                                    const SizedBox(height: 10),
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(helperText, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, color: WindowsAppearance.foreground(Colors.white54))),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 10),
-                      ],
-                    Builder(
-                      builder: (context) {
-                        const baseDesignations = <String>[
-                          'Office Staff',
-                          'Other Staff',
-                          'Driver',
-                          'Peon',
-                          'Guard',
-                          'Support Staff',
-                          'Other',
-                        ];
-                        final currentDesig = department.text.trim();
-                        final matched = baseDesignations.firstWhere(
-                          (d) => d.toLowerCase() == currentDesig.toLowerCase(),
-                          orElse: () => '',
-                        );
-                        final options = <String>[
-                          ...baseDesignations,
-                          if (currentDesig.isNotEmpty && matched.isEmpty) currentDesig,
-                        ];
-                        final selectedVal = matched.isNotEmpty
-                            ? matched
-                            : (currentDesig.isNotEmpty ? currentDesig : null);
-                        return DropdownButtonFormField<String>(
-                          value: selectedVal,
-                          decoration: const InputDecoration(
-                            labelText: 'Designation *',
-                          ),
-                          hint: const Text('Select designation'),
-                          items: [
-                            for (final d in options)
-                              DropdownMenuItem(value: d, child: Text(d)),
+                        Row(
+                          children: [
+                            Expanded(child: countryField),
+                            const SizedBox(width: 12),
+                            Expanded(child: stateField),
+                            const SizedBox(width: 12),
+                            Expanded(child: districtField),
                           ],
-                          onChanged: saving
-                              ? null
-                              : (v) {
-                                  if (v == null) return;
-                                  setD(() {
-                                    department.text = v.toUpperCase();
-                                    role = v == 'Office Staff'
-                                        ? 'Office staff'
-                                        : 'Other staff';
-                                  });
-                                },
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: mobile,
-                      keyboardType: TextInputType.phone,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(10),
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: WindowsAppearance.background(const Color(0xFF10191F)),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.14)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Text('Employment & Salary Details *', style: TextStyle(fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      value: employmentType.isEmpty ? null : employmentType,
+                                      decoration: const InputDecoration(labelText: 'Employment Type *'),
+                                      hint: const Text('Select employment type'),
+                                      items: const [
+                                        DropdownMenuItem(value: 'Permanent', child: Text('Permanent')),
+                                        DropdownMenuItem(value: 'Contractual', child: Text('Contractual')),
+                                        DropdownMenuItem(value: 'Guest', child: Text('Guest')),
+                                      ],
+                                      onChanged: saving ? null : (v) => setD(() => employmentType = v ?? employmentType),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: basic,
+                                      enabled: !saving,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(labelText: 'Fixed Monthly Salary (₹) *'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      value: incrementType.isEmpty ? null : incrementType,
+                                      decoration: const InputDecoration(labelText: 'Yearly Increment Policy *'),
+                                      hint: const Text('Select increment policy'),
+                                      items: const [
+                                        DropdownMenuItem(value: 'Percentage', child: Text('Percentage')),
+                                        DropdownMenuItem(value: 'Fixed Amount', child: Text('Fixed Amount')),
+                                        DropdownMenuItem(value: 'No Increment', child: Text('No Increment')),
+                                      ],
+                                      onChanged: saving ? null : (v) => setD(() {
+                                        incrementType = v ?? incrementType;
+                                        incrementValue.text = incrementType == 'Percentage' ? '10' : '';
+                                      }),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if ((employmentType.isNotEmpty && employmentType != 'Permanent') ||
+                                  (incrementType.isNotEmpty && incrementType != 'No Increment')) ...[
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    if (employmentType.isNotEmpty && employmentType != 'Permanent') ...[
+                                      Expanded(
+                                        child: WindowsDateOfBirthField(
+                                          controller: contractEnd,
+                                          isBirthDate: false,
+                                          enabled: !saving,
+                                          decoration: const InputDecoration(labelText: 'Contract End Date *'),
+                                        ),
+                                      ),
+                                      if (incrementType.isNotEmpty && incrementType != 'No Increment')
+                                        const SizedBox(width: 12),
+                                    ],
+                                    if (incrementType.isNotEmpty && incrementType != 'No Increment') ...[
+                                      Expanded(
+                                        child: TextField(
+                                          controller: incrementValue,
+                                          enabled: !saving,
+                                          keyboardType: incrementType == 'Percentage'
+                                              ? TextInputType.number
+                                              : const TextInputType.numberWithOptions(decimal: true),
+                                          inputFormatters: incrementType == 'Percentage'
+                                              ? [
+                                                  FilteringTextInputFormatter.digitsOnly,
+                                                  LengthLimitingTextInputFormatter(3),
+                                                ]
+                                              : null,
+                                          decoration: InputDecoration(
+                                            labelText: incrementType == 'Percentage' ? 'Yearly Increment (%) *' : 'Yearly Increment Amount (₹) *',
+                                            suffixText: incrementType == 'Percentage' ? '%' : null,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: WindowsDateOfBirthField(
+                                          controller: firstIncrement,
+                                          isBirthDate: false,
+                                          enabled: !saving,
+                                          decoration: const InputDecoration(labelText: 'First Increment Date *'),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (problem != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            problem!,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.orangeAccent)),
+                          ),
+                        ],
                       ],
-                      decoration: const InputDecoration(labelText: 'Mobile (10 digits)'),
                     ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: email,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(labelText: 'Email Address (for OTP)'),
-                    ),
-                    const SizedBox(height: 10),
-                    WindowsDateOfBirthField(controller: birth, enabled: !saving),
-                    const SizedBox(height: 10),
-                    WindowsGenderDropdownField(
-                      value: gender,
-                      enabled: !saving,
-                      onChanged: (v) => setD(() => gender = v),
-                    ),
-                    const SizedBox(height: 10),
-                    WindowsDateOfBirthField(
-                      controller: joining, isBirthDate: false, enabled: !saving,
-                      decoration: const InputDecoration(labelText: 'Joining date (DD/MM/YYYY) *'),
-                    ),
-                    const SizedBox(height: 10),
-                    const Align(alignment:Alignment.centerLeft,child:Text('Employment & Salary Details *',style:TextStyle(fontWeight:FontWeight.bold))),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(value:employmentType.isEmpty?null:employmentType,
-                      decoration:const InputDecoration(labelText:'Employment Type *'),hint:const Text('Select employment type'),
-                      items:const [DropdownMenuItem(value:'Permanent',child:Text('Permanent')),
-                        DropdownMenuItem(value:'Contractual',child:Text('Contractual')),
-                        DropdownMenuItem(value:'Guest',child:Text('Guest'))],
-                      onChanged:saving?null:(v)=>setD(()=>employmentType=v??employmentType)),
-                    if(employmentType.isNotEmpty&&employmentType!='Permanent')...[
-                      const SizedBox(height: 10),
-                      WindowsDateOfBirthField(
-                        controller:contractEnd,isBirthDate:false,enabled:!saving,
-                        decoration:const InputDecoration(labelText:'Contract End Date *')),
-                    ],
-                    const SizedBox(height: 10),
-                    TextField(controller:basic,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
-                      decoration:const InputDecoration(labelText:'Fixed Monthly Salary (₹) *')),
-                    const SizedBox(height: 10),
-                    Row(children:[
-                      Expanded(child:TextField(controller:allowance,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
-                        decoration:const InputDecoration(labelText:'Monthly Allowance (₹)'))),
-                      const SizedBox(width:8),
-                      Expanded(child:TextField(controller:recurringDeduction,enabled:!saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),
-                        decoration:const InputDecoration(labelText:'Monthly Deduction (₹)'))),
-                    ]),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(value:incrementType.isEmpty?null:incrementType,
-                      decoration:const InputDecoration(labelText:'Yearly Increment Policy *'),hint:const Text('Select increment policy'),
-                      items:const [DropdownMenuItem(value:'Percentage',child:Text('Percentage')),
-                        DropdownMenuItem(value:'Fixed Amount',child:Text('Fixed Amount')),
-                        DropdownMenuItem(value:'No Increment',child:Text('No Increment'))],
-                      onChanged:saving?null:(v)=>setD((){incrementType=v??incrementType;incrementValue.text=incrementType=='Percentage'?'10':'';})),
-                    if(incrementType.isNotEmpty&&incrementType!='No Increment')...[
-                      const SizedBox(height: 10),
-                      Row(children:[
-                        Expanded(child:TextField(controller:incrementValue,enabled:!saving,
-                          keyboardType:const TextInputType.numberWithOptions(decimal:true),
-                          decoration:InputDecoration(labelText:incrementType=='Percentage'?'Yearly Increment (%) *':'Yearly Increment Amount (₹) *'))),
-                        const SizedBox(width:8),
-                        Expanded(child:WindowsDateOfBirthField(controller:firstIncrement,isBirthDate:false,enabled:!saving,
-                          decoration:const InputDecoration(labelText:'First Increment Date *'))),
-                      ]),
-                    ],
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: address,
-                      inputFormatters: const [TitleCaseAddressFormatter()],
-                      decoration: const InputDecoration(labelText: 'Address'),
-                    ),
-                    const SizedBox(height: 10),
-                    IndiaAddressFields(country: country, state: state, district: district, enabled: !saving),
-                    SwitchListTile(
-                      value: active,
-                      onChanged: saving ? null : (v) => setD(() => active = v),
-                      title: const Text('Active'),
-                    ),
-                    if (photo.isNotEmpty)
-                      schoolNetworkImage(
-                        photo,
-                        width: 70,
-                        height: 70,
-                        fit: BoxFit.cover,
-                      ),
-                    if (problem != null)
-                      Text(
-                        problem!,
-                        style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.orangeAccent)),
-                      ),
-                  ],
+                  ),
                 ),
-              ),
               ),
             ),
             actions: [
-              OutlinedButton.icon(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        try {
-                          final file = await ImagePicker().pickImage(
-                            source: ImageSource.gallery,
-                            maxWidth: 600,
-                            imageQuality: 80,
-                          );
-                          if (file == null) return;
-                          final bytes = await file.readAsBytes();
-                          OtherStaffDirectory.requireSchool(profile);
-                          if (bytes.length > 5 * 1024 * 1024)
-                            throw StateError(
-                              'Select a photo smaller than 5 MB.',
-                            );
-                          if (ctx.mounted)
-                            setD(
-                              () => photo =
-                                  WindowsSchoolImageCache.dataUrl(bytes),
-                            );
-                        } catch (e) {
-                          if (ctx.mounted) setD(() => problem = '$e');
-                        }
-                      },
-                icon: const Icon(Icons.photo_camera_outlined, size: 17),
-                label: Text(photo.isEmpty ? 'Upload Photo' : 'Photo Selected'),
-              ),
               TextButton(
                 onPressed: saving ? null : () => Navigator.pop(ctx, false),
                 child: const Text('Cancel'),

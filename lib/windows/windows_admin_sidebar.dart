@@ -65,9 +65,10 @@ Widget windowsAdminDrawerMenuButton(VoidCallback onPressed) => Material(
 Widget? windowsAdminLeadingButton(BuildContext context) {
   final openDrawer = WindowsAdminDrawerScope.maybeOf(context);
   if (openDrawer == null) return null;
-  return Center(
+  return Align(
+    alignment: Alignment.centerLeft,
     child: Padding(
-      padding: const EdgeInsets.only(left: 12),
+      padding: const EdgeInsets.only(left: 16),
       child: windowsAdminDrawerMenuButton(openDrawer),
     ),
   );

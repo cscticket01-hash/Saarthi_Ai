@@ -6050,12 +6050,12 @@ Future<void> _printIdCard() async {
       backgroundColor: WindowsAppearance.background(const Color(0xFF0B141A)),
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        toolbarHeight: 72,
+        toolbarHeight: 64,
         elevation: 0,
         scrolledUnderElevation: 0,
         backgroundColor: WindowsAppearance.background(const Color(0xFF111B21)),
         surfaceTintColor: Colors.transparent,
-        titleSpacing: 18,
+        titleSpacing: 16,
         title: Row(
           children: [
             _windowsAdminMenuButton(_openAdminDrawer),
@@ -8612,6 +8612,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
         backgroundColor: WindowsAppearance.background(const Color(0xFF071A21)),
         elevation: 0,
         automaticallyImplyLeading: false,
+        titleSpacing: 16,
         title: Row(
           children: [
             _windowsAdminMenuButton(_openAnalyticsDrawer),
@@ -16535,500 +16536,335 @@ class _AddTeacherScreenState
     return AlertDialog(
       backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      titlePadding: const EdgeInsets.fromLTRB(22, 16, 22, 8),
+      contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 10),
+      actionsPadding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
       title: Row(
         children: [
-          Icon(Icons.person_add_alt_1, color: WindowsAppearance.primary, size: 22),
-          const SizedBox(width: 10),
-          Text(
-            'Add New Teacher',
-            style: TextStyle(
-              fontFamily: 'Segoe UI',
-              color: WindowsAppearance.foreground(Colors.white),
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: WindowsAppearance.background(const Color(0xFF10191F)),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: _photoBytes != null
+                    ? const Color(0xFF00A884)
+                    : WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
+              ),
             ),
+            clipBehavior: Clip.antiAlias,
+            child: _photoBytes != null
+                ? Image.memory(Uint8List.fromList(_photoBytes!), fit: BoxFit.cover)
+                : Icon(Icons.person_outline_rounded, color: WindowsAppearance.foreground(Colors.white54), size: 26),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.person_add_alt_1, color: WindowsAppearance.primary, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Add New Teacher',
+                      style: TextStyle(
+                        fontFamily: 'Segoe UI',
+                        color: WindowsAppearance.foreground(Colors.white),
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _photoBytes != null ? 'Teacher portrait ready' : 'Teacher photo (optional)',
+                  style: TextStyle(
+                    fontFamily: 'Segoe UI',
+                    color: WindowsAppearance.foreground(Colors.white54),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          OutlinedButton.icon(
+            onPressed: _saving ? null : _pickPhoto,
+            icon: Icon(_photoBytes != null ? Icons.check_circle : Icons.photo_camera_outlined, size: 17),
+            label: Text(_photoBytes == null ? 'Upload Photo' : 'Photo Selected'),
           ),
         ],
       ),
       content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: _nameCtrl,
-                    style:
-                         TextStyle(fontFamily: 'Segoe UI', 
-                      color:
-                          WindowsAppearance.foreground(Colors.white),
+        width: 1020,
+        child: IndiaAddressFields(
+          country: _countryCtrl,
+          state: _stateCtrl,
+          district: _districtCtrl,
+          enabled: !_saving,
+          decorationBuilder: (label, suffix) => _field(label, Icons.location_city_outlined).copyWith(suffixIcon: suffix),
+          builder: (countryField, stateField, districtField, helperText) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextField(
+                            controller: _nameCtrl,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Teacher Full Name *', Icons.person_outline_rounded),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _fatherCtrl,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Father Name', Icons.person_outline_rounded),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _designationCtrl,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Designation', Icons.work_outline_rounded),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _addressCtrl,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Address', Icons.location_on_outlined),
+                          ),
+                        ],
+                      ),
                     ),
-                    decoration:
-                        _field(
-                      'Teacher Full Name *',
-                      Icons
-                          .person_outline_rounded,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextField(
+                            controller: _subjectCtrl,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Subject / Department *', Icons.menu_book_rounded),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _qualificationCtrl,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Qualification', Icons.school_outlined),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _phoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(10),
+                            ],
+                            maxLength: 10,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Mobile Number *', Icons.phone_outlined).copyWith(counterText: ''),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _emailCtrl,
+                            keyboardType: TextInputType.emailAddress,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Email Address', Icons.email_outlined),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-
-                  const SizedBox(
-                    height: 11,
-                  ),
-
-                  TextField(controller: _fatherCtrl, decoration: _field('Father Name', Icons.person_outline_rounded)),
-                  const SizedBox(height: 11),
-
-                  // Internal record identity is generated automatically.
-                  TextField(
-                    controller:
-                        _designationCtrl,
-                    style:
-                         TextStyle(fontFamily: 'Segoe UI', 
-                      color:
-                          WindowsAppearance.foreground(Colors.white),
-                    ),
-                    decoration:
-                        _field(
-                      'Designation',
-                      Icons
-                          .work_outline_rounded,
-                    ),
-                  ),
-
-                  const SizedBox(
-                    height: 11,
-                  ),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child:
-                            TextField(
-                          controller:
-                              _subjectCtrl,
-                          style:
-                               TextStyle(fontFamily: 'Segoe UI', 
-                            color:
-                                WindowsAppearance.foreground(Colors.white),
-                          ),
-                          decoration:
-                              _field(
-                            'Subject / Department *',
-                            Icons
-                                .menu_book_rounded,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(
-                        width: 11,
-                      ),
-                      Expanded(
-                        child:
-                            TextField(
-                          controller:
-                              _qualificationCtrl,
-                          style:
-                               TextStyle(fontFamily: 'Segoe UI', 
-                            color:
-                                WindowsAppearance.foreground(Colors.white),
-                          ),
-                          decoration:
-                              _field(
-                            'Qualification',
-                            Icons
-                                .school_outlined,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(
-                    height: 11,
-                  ),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child:
-                            TextField(
-                          controller:
-                              _phoneCtrl,
-                          keyboardType:
-                              TextInputType
-                                  .phone,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                            LengthLimitingTextInputFormatter(10),
-                          ],
-                          maxLength: 10,
-                          style:
-                               TextStyle(fontFamily: 'Segoe UI', 
-                            color:
-                                WindowsAppearance.foreground(Colors.white),
-                          ),
-                          decoration:
-                              _field(
-                            'Mobile Number *',
-                            Icons
-                                .phone_outlined,
-                          ).copyWith(
-                            counterText: '',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(
-                        width: 11,
-                      ),
-                      Expanded(
-                        child:
-                            TextField(
-                          controller:
-                              _emailCtrl,
-                          keyboardType:
-                              TextInputType
-                                  .emailAddress,
-                          style:
-                               TextStyle(fontFamily: 'Segoe UI', 
-                            color:
-                                WindowsAppearance.foreground(Colors.white),
-                          ),
-                          decoration:
-                              _field(
-                            'Email Address',
-                            Icons
-                                .email_outlined,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(
-                    height: 11,
-                  ),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child:
-                            WindowsDateOfBirthField(controller: _dobCtrl,
-                          style:
-                               TextStyle(fontFamily: 'Segoe UI', 
-                            color:
-                                WindowsAppearance.foreground(Colors.white),
-                          ),
-                          decoration:
-                              _field(
-                            'Date of Birth',
-                            Icons
-                                .cake_outlined,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(
-                        width: 11,
-                      ),
-                      Expanded(
-                        child:
-                            WindowsDateOfBirthField(
-                          isBirthDate: false,
-                          controller:
-                              _joiningCtrl,
-                          style:
-                               TextStyle(fontFamily: 'Segoe UI', 
-                            color:
-                                WindowsAppearance.foreground(Colors.white),
-                          ),
-                          decoration:
-                              _field(
-                            'Joining Date',
-                            Icons
-                                .calendar_today_outlined,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(
-                    height: 11,
-                  ),
-                  WindowsGenderDropdownField(
-                    value: _gender,
-                    enabled: !_saving,
-                    decoration: _field('Gender', Icons.wc_rounded),
-                    onChanged: (v) => setState(() => _gender = v),
-                  ),
-                  const SizedBox(
-                    height: 11,
-                  ),
-
-                  TextField(
-                    controller:
-                        _classesCtrl,
-                    style:
-                         TextStyle(fontFamily: 'Segoe UI', 
-                      color:
-                          WindowsAppearance.foreground(Colors.white),
-                    ),
-                    decoration:
-                        _field(
-                      'Assigned Classes (Example: Class 5, Class 6)',
-                      Icons
-                          .class_outlined,
-                    ),
-                  ),
-
-                  const SizedBox(
-                    height: 11,
-                  ),
-
-                  TextField(
-                    controller:
-                        _addressCtrl,
-                    minLines: 2,
-                    maxLines: 3,
-                    style:
-                         TextStyle(fontFamily: 'Segoe UI', 
-                      color:
-                          WindowsAppearance.foreground(Colors.white),
-                    ),
-                    decoration:
-                        _field(
-                      'Address',
-                      Icons
-                          .location_on_outlined,
-                    ),
-                  ),
-                  const SizedBox(height: 11),
-                  IndiaAddressFields(country: _countryCtrl, state: _stateCtrl, district: _districtCtrl, enabled: !_saving),
-
-                  const SizedBox(
-                    height: 11,
-                  ),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child:
-                            DropdownButtonFormField<
-                                String>(
-                          value:
-                              _employmentType.isEmpty ? null : _employmentType,
-                          hint: const Text('Select employment type'),
-                          dropdownColor:
-                              WindowsAppearance.resolve(const Color(0xFF172229)),
-                          style:
-                               TextStyle(fontFamily: 'Segoe UI', 
-                            color:
-                                WindowsAppearance.foreground(Colors.white),
-                          ),
-                          decoration:
-                              _field(
-                            'Employment Type *',
-                            Icons
-                                .business_center_outlined,
-                          ),
-                          items:
-                              const [
-                            DropdownMenuItem(
-                              value:
-                                  'Permanent',
-                              child: Text(
-                                'Permanent',
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: WindowsDateOfBirthField(
+                                  controller: _dobCtrl,
+                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                  decoration: _field('Date of Birth', Icons.cake_outlined),
+                                ),
                               ),
-                            ),
-                            DropdownMenuItem(
-                              value:
-                                  'Contract',
-                              child: Text(
-                                'Contractual',
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: WindowsDateOfBirthField(
+                                  isBirthDate: false,
+                                  controller: _joiningCtrl,
+                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                  decoration: _field('Joining Date', Icons.calendar_today_outlined),
+                                ),
                               ),
-                            ),
-                            DropdownMenuItem(
-                              value:
-                                  'Guest',
-                              child: Text(
-                                'Guest',
-                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          WindowsGenderDropdownField(
+                            value: _gender,
+                            enabled: !_saving,
+                            decoration: _field('Gender', Icons.wc_rounded),
+                            onChanged: (v) => setState(() => _gender = v),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _classesCtrl,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Assigned Classes (Example: Class 5, Class 6)', Icons.class_outlined),
+                          ),
+                          if (helperText != null) ...[
+                            const SizedBox(height: 10),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(helperText, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, color: WindowsAppearance.foreground(Colors.white54))),
                             ),
                           ],
-                          onChanged:
-                              (value) {
-                            if (value !=
-                                null) {
-                              setState(
-                                () {
-                                  _employmentType =
-                                      value;
-                                },
-                              );
-                            }
-                          },
-                        ),
+                        ],
                       ),
-                      const SizedBox(
-                        width: 11,
-                      ),
-                      Expanded(
-                        child:
-                            DropdownButtonFormField<
-                                String>(
-                          value:
-                              _status,
-                          dropdownColor:
-                              WindowsAppearance.resolve(const Color(0xFF172229)),
-                          style:
-                               TextStyle(fontFamily: 'Segoe UI', 
-                            color:
-                                WindowsAppearance.foreground(Colors.white),
-                          ),
-                          decoration:
-                              _field(
-                            'Status',
-                            Icons
-                                .verified_user_outlined,
-                          ),
-                          items:
-                              const [
-                            DropdownMenuItem(
-                              value:
-                                  'Active',
-                              child: Text(
-                                'Active',
-                              ),
-                            ),
-                            DropdownMenuItem(
-                              value:
-                                  'On Leave',
-                              child: Text(
-                                'On Leave',
-                              ),
-                            ),
-                            DropdownMenuItem(
-                              value:
-                                  'Inactive',
-                              child: Text(
-                                'Inactive',
-                              ),
-                            ),
-                          ],
-                          onChanged:
-                              (value) {
-                            if (value !=
-                                null) {
-                              setState(
-                                () {
-                                  _status =
-                                      value;
-                                },
-                              );
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 14),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: WindowsAppearance.background(const Color(0xFF10191F)),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: WindowsAppearance.outline(Colors.white).withOpacity(.08)),
                     ),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: countryField),
+                    const SizedBox(width: 12),
+                    Expanded(child: stateField),
+                    const SizedBox(width: 12),
+                    Expanded(child: districtField),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: WindowsAppearance.background(const Color(0xFF10191F)),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: WindowsAppearance.outline(Colors.white).withOpacity(.14)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       const Text('Employment & Salary Details *', style: TextStyle(fontWeight: FontWeight.w800)),
                       const SizedBox(height: 10),
-                      if (_employmentType.isNotEmpty && _employmentType != 'Permanent')
-                        WindowsDateOfBirthField(
-                          isBirthDate: false, controller: _contractEndCtrl, enabled: !_saving,
-                          decoration: _field('Contract End Date *', Icons.event_busy_outlined),
-                        ),
-                      if (_employmentType.isNotEmpty && _employmentType != 'Permanent') const SizedBox(height: 10),
-                      TextField(
-                        controller: _salaryBasicCtrl, enabled: !_saving,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: _field('Fixed Monthly Salary (₹) *', Icons.currency_rupee),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(children: [
-                        Expanded(child: TextField(controller: _salaryAllowanceCtrl, enabled: !_saving,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: _field('Monthly Allowance (₹)', Icons.add_card_outlined))),
-                        const SizedBox(width: 10),
-                        Expanded(child: TextField(controller: _salaryDeductionCtrl, enabled: !_saving,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: _field('Monthly Deduction (₹)', Icons.remove_circle_outline))),
-                      ]),
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
-                        value: _incrementType.isEmpty ? null : _incrementType, dropdownColor: WindowsAppearance.resolve(const Color(0xFF172229)),
-                        hint: const Text('Select increment policy'),
-                        decoration: _field('Yearly Increment Policy *', Icons.trending_up),
-                        items: const [
-                          DropdownMenuItem(value: 'Percentage', child: Text('Percentage')),
-                          DropdownMenuItem(value: 'Fixed Amount', child: Text('Fixed Amount')),
-                          DropdownMenuItem(value: 'No Increment', child: Text('No Increment')),
-                        ],
-                        onChanged: _saving ? null : (v) => setState(() {
-                          _incrementType = v ?? _incrementType;
-                          _incrementValueCtrl.text = _incrementType == 'Percentage' ? '10' : _incrementType == 'Fixed Amount' ? '' : '';
-                        }),
-                      ),
-                      if (_incrementType.isNotEmpty && _incrementType != 'No Increment') ...[
-                        const SizedBox(height: 10),
-                        Row(children: [
-                          Expanded(child: TextField(controller: _incrementValueCtrl, enabled: !_saving,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: _field(_incrementType == 'Percentage' ? 'Yearly Increment (%) *' : 'Yearly Increment Amount (₹) *', Icons.trending_up))),
-                          const SizedBox(width: 10),
-                          Expanded(child: WindowsDateOfBirthField(
-                            isBirthDate: false, controller: _firstIncrementCtrl, enabled: !_saving,
-                            decoration: _field('First Increment Date *', Icons.calendar_month_outlined),
-                          )),
-                        ]),
-                      ],
-                      const SizedBox(height: 6),
-                      const Text('Joining Date is used as the employment start date. Salary and increment details are saved with the new teacher in one local transaction.',
-                        style: TextStyle(fontSize: 11, color: Colors.white60)),
-                    ]),
-                  ),
-                  const SizedBox(height: 14),
-                  Material(
-                    type: MaterialType.transparency,
-                    child: ExpansionTile(
-                      title: const Text('Weekly Schedule'),
-                      children: [
-                        for (final entry in _scheduleControllers.entries)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 11),
-                            child: TextField(
-                              controller: entry.value,
-                              enabled: !_saving,
-                              decoration: _field(
-                                entry.key,
-                                Icons.schedule_outlined,
-                              ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              value: _employmentType.isEmpty ? null : _employmentType,
+                              hint: const Text('Select employment type'),
+                              dropdownColor: WindowsAppearance.resolve(const Color(0xFF172229)),
+                              style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                              decoration: _field('Employment Type *', Icons.business_center_outlined),
+                              items: const [
+                                DropdownMenuItem(value: 'Permanent', child: Text('Permanent')),
+                                DropdownMenuItem(value: 'Contract', child: Text('Contractual')),
+                                DropdownMenuItem(value: 'Guest', child: Text('Guest')),
+                              ],
+                              onChanged: _saving ? null : (value) {
+                                if (value != null) setState(() => _employmentType = value);
+                              },
                             ),
                           ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: _salaryBasicCtrl,
+                              enabled: !_saving,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: _field('Fixed Monthly Salary (₹) *', Icons.currency_rupee),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              value: _incrementType.isEmpty ? null : _incrementType,
+                              dropdownColor: WindowsAppearance.resolve(const Color(0xFF172229)),
+                              hint: const Text('Select increment policy'),
+                              decoration: _field('Yearly Increment Policy *', Icons.trending_up),
+                              items: const [
+                                DropdownMenuItem(value: 'Percentage', child: Text('Percentage')),
+                                DropdownMenuItem(value: 'Fixed Amount', child: Text('Fixed Amount')),
+                                DropdownMenuItem(value: 'No Increment', child: Text('No Increment')),
+                              ],
+                              onChanged: _saving ? null : (v) => setState(() {
+                                _incrementType = v ?? _incrementType;
+                                _incrementValueCtrl.text = _incrementType == 'Percentage' ? '10' : '';
+                              }),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if ((_employmentType.isNotEmpty && _employmentType != 'Permanent') ||
+                          (_incrementType.isNotEmpty && _incrementType != 'No Increment')) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            if (_employmentType.isNotEmpty && _employmentType != 'Permanent') ...[
+                              Expanded(
+                                child: WindowsDateOfBirthField(
+                                  isBirthDate: false,
+                                  controller: _contractEndCtrl,
+                                  enabled: !_saving,
+                                  decoration: _field('Contract End Date *', Icons.event_busy_outlined),
+                                ),
+                              ),
+                              if (_incrementType.isNotEmpty && _incrementType != 'No Increment')
+                                const SizedBox(width: 12),
+                            ],
+                            if (_incrementType.isNotEmpty && _incrementType != 'No Increment') ...[
+                              Expanded(
+                                child: TextField(
+                                  controller: _incrementValueCtrl,
+                                  enabled: !_saving,
+                                  keyboardType: _incrementType == 'Percentage'
+                                      ? TextInputType.number
+                                      : const TextInputType.numberWithOptions(decimal: true),
+                                  inputFormatters: _incrementType == 'Percentage'
+                                      ? [
+                                          FilteringTextInputFormatter.digitsOnly,
+                                          LengthLimitingTextInputFormatter(3),
+                                        ]
+                                      : null,
+                                  decoration: _field(
+                                    _incrementType == 'Percentage' ? 'Yearly Increment (%) *' : 'Yearly Increment Amount (₹) *',
+                                    Icons.trending_up,
+                                  ).copyWith(suffixText: _incrementType == 'Percentage' ? '%' : null),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: WindowsDateOfBirthField(
+                                  isBirthDate: false,
+                                  controller: _firstIncrementCtrl,
+                                  enabled: !_saving,
+                                  decoration: _field('First Increment Date *', Icons.calendar_month_outlined),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-      actions: [
-        OutlinedButton.icon(
-          onPressed: _saving ? null : _pickPhoto,
-          icon: const Icon(Icons.photo_camera_outlined, size: 17),
-          label: Text(_photoBytes == null ? 'Upload Photo' : 'Photo Selected'),
         ),
+      ),
+      actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
@@ -17103,11 +16939,40 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     final districtCtrl = TextEditingController();
     final admissionDateCtrl = TextEditingController(text: '${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}');
     final dobCtrl = TextEditingController();
+    final hostelRemarksCtrl = TextEditingController();
     String selectedClass = _selectedClassFilter == 'All Classes' ? 'Class 1' : _selectedClassFilter;
     String hostelFacility = 'No';
     String selectedGender = '';
     List<int>? selectedPhotoBytes;
     bool isSaving = false;
+
+    Future<void> pickStudentPhoto(BuildContext dialogContext, void Function(void Function()) setDlgState) async {
+      final picker = ImagePicker();
+      final image = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
+      if (image == null) return;
+      try {
+        // WIN-003: reuse the existing offline portrait engine.
+        final bytes = await image.readAsBytes();
+        final portrait = await compute(
+          DocumentProcessingEngine.portraitUpload,
+          <String, dynamic>{'bytes': Uint8List.fromList(bytes)},
+        );
+        if (!dialogContext.mounted) return;
+        setDlgState(() => selectedPhotoBytes = portrait['optimized'] as Uint8List);
+      } on FormatException catch (e) {
+        if (!dialogContext.mounted) return;
+        ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(
+          backgroundColor: WindowsAppearance.background(Colors.redAccent),
+          content: Text(e.message),
+        ));
+      } catch (_) {
+        if (!dialogContext.mounted) return;
+        ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(
+          backgroundColor: WindowsAppearance.background(Colors.redAccent),
+          content: const Text('Photo process nahi ho paaya. Doosra image select karein.'),
+        ));
+      }
+    }
 
     showDialog(
       context: context,
@@ -17118,141 +16983,226 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
             return AlertDialog(
               backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              title:  Row(
+              titlePadding: const EdgeInsets.fromLTRB(22, 16, 22, 8),
+              contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 10),
+              actionsPadding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
+              title: Row(
                 children: [
-                  Icon(Icons.person_add_alt_1, color: WindowsAppearance.foreground(Color(0xFF00A884)), size: 22),
-                  SizedBox(width: 10),
-                  Text('Add New Student', style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 17, fontWeight: FontWeight.bold)),
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: WindowsAppearance.background(const Color(0xFF10191F)),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: selectedPhotoBytes != null
+                            ? const Color(0xFF00A884)
+                            : WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: selectedPhotoBytes != null
+                        ? Image.memory(Uint8List.fromList(selectedPhotoBytes!), fit: BoxFit.cover)
+                        : Icon(Icons.person_outline_rounded, color: WindowsAppearance.foreground(Colors.white54), size: 26),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.person_add_alt_1, color: WindowsAppearance.foreground(Color(0xFF00A884)), size: 20),
+                            const SizedBox(width: 8),
+                            Text('Add New Student', style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 17, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          selectedPhotoBytes != null ? 'Student portrait ready' : 'Student photo (optional)',
+                          style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54), fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(side: BorderSide(color: selectedPhotoBytes != null ? const Color(0xFF00A884) : WindowsAppearance.outline(Colors.grey))),
+                    onPressed: isSaving ? null : () => pickStudentPhoto(dialogContext, setDlgState),
+                    icon: Icon(selectedPhotoBytes != null ? Icons.check_circle : Icons.add_a_photo_outlined, size: 17, color: selectedPhotoBytes != null ? const Color(0xFF00A884) : WindowsAppearance.foreground(Colors.white70)),
+                    label: Text(selectedPhotoBytes != null ? 'Photo Ready' : 'Upload Photo', style: TextStyle(fontFamily: 'Segoe UI', color: selectedPhotoBytes != null ? const Color(0xFF00A884) : WindowsAppearance.foreground(Colors.white70))),
+                  ),
                 ],
               ),
               content: SizedBox(
-                width: 520,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              value: selectedClass,
-                              dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
-                              style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                              decoration: _inputDecoration('Class'),
-                              items: _classes.where((value) => value != 'All Classes').map((value) => DropdownMenuItem<String>(value: value, child: Text(value))).toList(),
-                              onChanged: (value) {
-                                if (value != null) setDlgState(() => selectedClass = value);
-                              },
-                            ),
+                width: 1020,
+                child: IndiaAddressFields(
+                  country: countryCtrl,
+                  state: stateCtrl,
+                  district: districtCtrl,
+                  enabled: !isSaving,
+                  decorationBuilder: (label, suffix) => _inputDecoration(label).copyWith(suffixIcon: suffix),
+                  builder: (countryField, stateField, districtField, helperText) => SingleChildScrollView(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      value: selectedClass,
+                                      dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
+                                      style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                      decoration: _inputDecoration('Class'),
+                                      items: _classes.where((value) => value != 'All Classes').map((value) => DropdownMenuItem<String>(value: value, child: Text(value))).toList(),
+                                      onChanged: (value) {
+                                        if (value != null) setDlgState(() => selectedClass = value);
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: rollCtrl,
+                                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                      keyboardType: TextInputType.number,
+                                      style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                      decoration: _inputDecoration('Roll No *'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(controller: nameCtrl, inputFormatters: const [UpperCaseTextFormatter()], style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Student Full Name *')),
+                              const SizedBox(height: 10),
+                              TextField(controller: parentCtrl, inputFormatters: const [UpperCaseTextFormatter()], style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration("Parent's / Guardian Name *")),
+                              const SizedBox(height: 10),
+                              TextField(controller: addressCtrl, inputFormatters: const [TitleCaseAddressFormatter()], style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Address')),
+                              const SizedBox(height: 10),
+                              countryField,
+                            ],
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: rollCtrl,
-                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    keyboardType: TextInputType.number,
-                              style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                              decoration: _inputDecoration('Roll No *'),
-                            ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextField(controller: motherCtrl, inputFormatters: const [UpperCaseTextFormatter()], style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Mother Name')),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: contactCtrl,
+                                keyboardType: TextInputType.phone,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(10),
+                                ],
+                                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                decoration: _inputDecoration('Contact No *'),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: emailCtrl,
+                                keyboardType: TextInputType.emailAddress,
+                                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                decoration: _inputDecoration('Parent / Student Email (for OTP)'),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: WindowsGenderDropdownField(
+                                      value: selectedGender,
+                                      enabled: !isSaving,
+                                      decoration: _inputDecoration('Gender'),
+                                      onChanged: (v) => setDlgState(() => selectedGender = v),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: WindowsDateOfBirthField(
+                                      controller: dobCtrl,
+                                      style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                      decoration: _inputDecoration('Date of Birth (DD/MM/YYYY)'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(child: stateField),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: WindowsDateOfBirthField(
+                                      controller: admissionDateCtrl,
+                                      isBirthDate: false,
+                                      style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                      decoration: _inputDecoration('Admission Date'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(controller: nameCtrl, inputFormatters: const [UpperCaseTextFormatter()], style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Student Full Name *')),
-                      const SizedBox(height: 10),
-                      TextField(controller: parentCtrl, inputFormatters: const [UpperCaseTextFormatter()], style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration("Parent's / Guardian Name *")),
-                      const SizedBox(height: 10),
-                      TextField(controller: motherCtrl, inputFormatters: const [UpperCaseTextFormatter()], style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Mother Name')),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: contactCtrl,
-                        keyboardType: TextInputType.phone,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(10),
-                        ],
-                        style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                        decoration: _inputDecoration('Contact No *'),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: emailCtrl,
-                        keyboardType: TextInputType.emailAddress,
-                        style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                        decoration: _inputDecoration('Parent / Student Email (for OTP)'),
-                      ),
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
-                        value: hostelFacility,
-                        dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
-                        style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                        decoration: _inputDecoration('Hostel Facility'),
-                        items: const [
-                          DropdownMenuItem(value: 'No', child: Text('Hostel Facility: No')),
-                          DropdownMenuItem(value: 'Yes', child: Text('Hostel Facility: Yes')),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) setDlgState(() => hostelFacility = value);
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(controller: addressCtrl, inputFormatters: const [TitleCaseAddressFormatter()], style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Address')),
-                      const SizedBox(height: 10),
-                      IndiaAddressFields(country: countryCtrl, state: stateCtrl, district: districtCtrl, enabled: !isSaving),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(child: TextField(controller: pinCtrl, keyboardType: TextInputType.number, inputFormatters: postalPinInputFormatters, style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('PIN Code'))),
-                          const SizedBox(width: 10),
-                          Expanded(child: WindowsDateOfBirthField(controller: admissionDateCtrl, isBirthDate: false, style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Admission Date'))),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      WindowsGenderDropdownField(
-                        value: selectedGender,
-                        enabled: !isSaving,
-                        decoration: _inputDecoration('Gender'),
-                        onChanged: (v) => setDlgState(() => selectedGender = v),
-                      ),
-                      const SizedBox(height: 10),
-                      WindowsDateOfBirthField(controller: dobCtrl, style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Date of Birth (DD/MM/YYYY)')),
-                    ],
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              DropdownButtonFormField<String>(
+                                isExpanded: true,
+                                value: hostelFacility,
+                                dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
+                                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                decoration: _inputDecoration('Hostel Facility'),
+                                items: const [
+                                  DropdownMenuItem(value: 'No', child: Text('Hostel Facility: No')),
+                                  DropdownMenuItem(value: 'Yes', child: Text('Hostel Facility: Yes')),
+                                ],
+                                onChanged: (value) {
+                                  if (value != null) setDlgState(() => hostelFacility = value);
+                                },
+                              ),
+                              if (hostelFacility == 'Yes') ...[
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: hostelRemarksCtrl,
+                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                  decoration: _inputDecoration('Hostel Remarks (Optional)'),
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: pinCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: postalPinInputFormatters,
+                                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                decoration: _inputDecoration('PIN Code'),
+                              ),
+                              const SizedBox(height: 10),
+                              districtField,
+                              if (helperText != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(helperText, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, color: WindowsAppearance.foreground(Colors.white54))),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
               actions: [
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(side: BorderSide(color: selectedPhotoBytes != null ? const Color(0xFF00A884) : WindowsAppearance.outline(Colors.grey))),
-                  onPressed: isSaving ? null : () async {
-                    final picker = ImagePicker();
-                    final image = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
-                    if (image == null) return;
-                    try {
-                      // WIN-003: reuse the existing offline portrait engine.
-                      final bytes = await image.readAsBytes();
-                      final portrait = await compute(
-                        DocumentProcessingEngine.portraitUpload,
-                        <String, dynamic>{'bytes': Uint8List.fromList(bytes)},
-                      );
-                      if (!dialogContext.mounted) return;
-                      setDlgState(() => selectedPhotoBytes = portrait['optimized'] as Uint8List);
-                    } on FormatException catch (e) {
-                      if (!dialogContext.mounted) return;
-                      ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(
-                        backgroundColor: WindowsAppearance.background(Colors.redAccent),
-                        content: Text(e.message),
-                      ));
-                    } catch (_) {
-                      if (!dialogContext.mounted) return;
-                      ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(
-                        backgroundColor: WindowsAppearance.background(Colors.redAccent),
-                        content: const Text('Photo process nahi ho paaya. Doosra image select karein.'),
-                      ));
-                    }
-                  },
-                  icon: Icon(selectedPhotoBytes != null ? Icons.check_circle : Icons.add_a_photo_outlined, color: selectedPhotoBytes != null ? const Color(0xFF00A884) : WindowsAppearance.foreground(Colors.white70)),
-                  label: Text(selectedPhotoBytes != null ? 'Photo Ready' : 'Upload Photo', style: TextStyle(fontFamily: 'Segoe UI', color: selectedPhotoBytes != null ? const Color(0xFF00A884) : WindowsAppearance.foreground(Colors.white70))),
-                ),
                 TextButton(
                   onPressed: isSaving ? null : () => Navigator.pop(dialogContext),
                   child:  Text('Cancel', style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.grey))),
@@ -17418,6 +17368,8 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                                       ? 'image/jpeg'
                                       : (selectedPhotoBytes!.first == 137 ? 'image/png' : 'image/jpeg'),
                                   'hostelFacility': hostelFacility,
+                                  if (hostelFacility == 'Yes' && hostelRemarksCtrl.text.trim().isNotEmpty)
+                                    'hostelRemarks': hostelRemarksCtrl.text.trim(),
                                   'address': addressCtrl.text.trim(),
                                   'country': countryCtrl.text.trim(),
                                   'district': districtCtrl.text.trim(),
@@ -17497,6 +17449,8 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                               },
                               'photoUrl': finalPhotoUrl,
                               'hostelFacility': hostelFacility,
+                              if (hostelFacility == 'Yes' && hostelRemarksCtrl.text.trim().isNotEmpty)
+                                'hostelRemarks': hostelRemarksCtrl.text.trim(),
                               'address': addressCtrl.text.trim(),
                               'pinCode': pinCtrl.text.trim(),
                               'country': countryCtrl.text.trim(),
