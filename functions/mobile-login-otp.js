@@ -4,6 +4,9 @@ const {createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt, tim
 
 const TTL = 5 * 60_000;
 const RESEND_WAIT = 60_000;
+const SCHOOL_OTP_COOLDOWN_MS = 10 * 60_000;
+const SCHOOL_OTP_WINDOW_MS = 24 * 60 * 60_000;
+const SCHOOL_OTP_MAX_PER_24H = 3;
 const ROLES = new Set(['student', 'teacher', 'office_staff', 'other_staff']);
 const CHANNELS = new Set(['email', 'school']);
 const ALLOWED_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -66,13 +69,34 @@ function createMobileLoginOtp({db, secret, sendEmail, now = Date.now}) {
     const quota = db.doc('mobile_login_otp_quota/brevo-' + day);
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const requestId = randomBytes(16).toString('hex');
+    let resendWaitMs = RESEND_WAIT;
     await db.runTransaction(async tx => {
       const old = (await tx.get(ref)).data() || {};
       const counter = old.day === day ? old[channel] || 0 : 0;
-      if (at < (old.lastRequestAt ?? -RESEND_WAIT) + RESEND_WAIT) {
-        refuse(429, 'OTP_RESEND_WAIT', 'Wait 60 seconds before requesting another code.');
+      let schoolWindowStartAt = old.schoolWindowStartAt ?? null;
+      let schoolWindowCount = old.schoolWindowCount || 0;
+      let lastSchoolRequestAt = old.lastSchoolRequestAt ?? null;
+      if (channel === 'school') {
+        resendWaitMs = SCHOOL_OTP_COOLDOWN_MS;
+        if (schoolWindowStartAt == null || at >= schoolWindowStartAt + SCHOOL_OTP_WINDOW_MS) {
+          schoolWindowStartAt = at;
+          schoolWindowCount = 0;
+        }
+        if (schoolWindowCount >= SCHOOL_OTP_MAX_PER_24H) {
+          refuse(429, 'OTP_SCHOOL_24H_LIMIT', 'School OTP limit (3) reached. Try again 24 hours after your first OTP.');
+        }
+        if (lastSchoolRequestAt != null && at < lastSchoolRequestAt + SCHOOL_OTP_COOLDOWN_MS) {
+          const mins = Math.ceil((lastSchoolRequestAt + SCHOOL_OTP_COOLDOWN_MS - at) / 60_000);
+          refuse(429, 'OTP_SCHOOL_COOLDOWN', `Wait ${mins} minute(s) before requesting another School OTP.`);
+        }
+        schoolWindowCount += 1;
+        lastSchoolRequestAt = at;
+      } else {
+        if (at < (old.lastRequestAt ?? -RESEND_WAIT) + RESEND_WAIT) {
+          refuse(429, 'OTP_RESEND_WAIT', 'Wait 60 seconds before requesting another code.');
+        }
+        if (counter >= 4) refuse(429, 'OTP_PERSON_DAILY_LIMIT', 'Daily limit for this code type reached.');
       }
-      if (counter >= 4) refuse(429, 'OTP_PERSON_DAILY_LIMIT', 'Daily limit for this code type reached.');
       if (channel === 'email') {
         const usage = (await tx.get(quota)).data()?.count || 0;
         if (usage >= 300) refuse(429, 'OTP_EMAIL_QUOTA', 'Daily email limit reached. School code is available on campus.');
@@ -83,6 +107,7 @@ function createMobileLoginOtp({db, secret, sendEmail, now = Date.now}) {
         displayName: String(principal.name || '').slice(0, 160),
         day, email: (old.day === day ? old.email || 0 : 0) + (channel === 'email' ? 1 : 0),
         school: (old.day === day ? old.school || 0 : 0) + (channel === 'school' ? 1 : 0),
+        schoolWindowStartAt, schoolWindowCount, lastSchoolRequestAt,
         lastRequestAt: at, channel, requestId, expiresAt: at + TTL,
         installationHash: hash('installation', installationId),
         codeHash: hash('otp', requestId, code), attempts: 0,
@@ -90,7 +115,7 @@ function createMobileLoginOtp({db, secret, sendEmail, now = Date.now}) {
       });
     });
     if (channel === 'email') await sendEmail({email, code});
-    return {requestId, expiresAt: at + TTL, resendAfter: at + RESEND_WAIT};
+    return {requestId, expiresAt: at + TTL, resendAfter: at + resendWaitMs};
   }
 
   async function revealSchoolCode({schoolId, principal, requestId}) {
