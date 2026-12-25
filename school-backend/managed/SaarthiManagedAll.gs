@@ -9558,9 +9558,20 @@ function VS_mobileAction(b){
    if(!enteredDob||!savedDob||enteredDob!==savedDob)throw new Error('Date of birth is incorrect');
   }
   VS_requireLicense();
-  const token=VS_secret();const expires=Date.now()+30*86400000;const stable=p.mobileStableId||p.id;
-  VS_set('mobile_sessions',VS_hash(token),{personId:stable,documentId:p.id,role:verified.role,ownerRole:verified.role,linkToken:p.mobileLinkToken,expiresAt:expires,createdAt:Date.now()});
-  VS_set('mobile_users',VS_hash(verified.role+'/'+stable),{role:verified.role,ownerRole:verified.role,personId:stable});
+  const stable=p.mobileStableId||p.id;
+  const userKey=VS_hash(verified.role+'/'+stable);
+  const existingUser=VS_get('mobile_users',userKey);
+  const reqDevice=String(b.deviceId||'');
+  if(existingUser&&existingUser.activeSessionHash&&existingUser.activeDeviceId&&reqDevice&&existingUser.activeDeviceId!==reqDevice){
+   const oldSess=VS_get('mobile_sessions',existingUser.activeSessionHash);
+   if(oldSess&&oldSess.expiresAt>Date.now()&&b.forceLogoutPrevious!==true){
+    return {success:true,deviceConflict:true,activeDeviceName:String(existingUser.deviceName||'Another Mobile Device'),message:'Already logged in on another mobile device.'};
+   }
+   try{VS_firestore('DELETE','mobile_sessions/'+existingUser.activeSessionHash);}catch(_){}
+  }
+  const token=VS_secret();const expires=Date.now()+30*86400000;const sessionHash=VS_hash(token);
+  VS_set('mobile_sessions',sessionHash,{personId:stable,documentId:p.id,role:verified.role,ownerRole:verified.role,linkToken:p.mobileLinkToken,deviceId:reqDevice,expiresAt:expires,createdAt:Date.now()});
+  VS_set('mobile_users',userKey,{role:verified.role,ownerRole:verified.role,personId:stable,activeSessionHash:sessionHash,activeDeviceId:reqDevice,deviceName:String(b.deviceName||'Mobile Device')});
   return {sessionToken:token,personId:stable,role:verified.role,expiresAt:expires,person:VS_safePerson(p),messaging:VS_messagingOptions(),schoolName:VS_mobileSchoolProfile().schoolName||'School'};
  }
  if(b.projectId && b.projectId!==VS_project())throw new Error('School identity mismatch');

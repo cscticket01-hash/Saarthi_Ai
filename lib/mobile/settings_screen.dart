@@ -55,12 +55,13 @@ class MobileAppUpdateScreen extends StatefulWidget {
   State<MobileAppUpdateScreen> createState() => _MobileAppUpdateScreenState();
 }
 class _MobileAppUpdateScreenState extends State<MobileAppUpdateScreen> {
-  bool busy = false, installing = false;
+  bool busy = false, installing = false, paused = false;
   String? error;
   Map<String, dynamic>? latest;
+  AndroidDownloadController? _controller;
   Future<void> check() async {
     if (busy) return;
-    setState(() { busy = true; installing = false; error = null; });
+    setState(() { busy = true; installing = false; paused = false; error = null; });
     try {
       final result = await widget.checkUpdate();
       if (result['update'] is! Map) throw StateError('No update is published yet.');
@@ -76,15 +77,42 @@ class _MobileAppUpdateScreenState extends State<MobileAppUpdateScreen> {
 
   Future<void> install() async {
     if (busy || latest == null) return;
-    androidUpdateTransfer.value = null;
-    setState(() { busy = true; installing = true; error = null; });
+    if (!paused) androidUpdateTransfer.value = null;
+    final ctrl = AndroidDownloadController();
+    _controller = ctrl;
+    setState(() { busy = true; installing = true; paused = false; error = null; });
     try {
-      await widget.installUpdate(latest!);
+      await widget.installUpdate({...latest!, '_controller': ctrl});
+    } on AndroidUpdatePausedException {
+      if (mounted) setState(() { busy = false; installing = false; paused = true; });
+    } on AndroidUpdateCancelledException {
+      androidUpdateTransfer.value = null;
+      if (mounted) setState(() { busy = false; installing = false; paused = false; });
     } catch (_) {
       if (mounted) setState(() => error = 'Update could not be installed. Try again.');
     } finally {
-      if (mounted) setState(() { busy = false; installing = false; });
+      if (identical(_controller, ctrl)) _controller = null;
+      if (mounted && !paused) setState(() { busy = false; installing = false; });
     }
+  }
+
+  void togglePause() {
+    if (paused) {
+      install();
+    } else {
+      _controller?.pause();
+    }
+  }
+
+  void cancelDownload() {
+    _controller?.cancel();
+    androidUpdateTransfer.value = null;
+    setState(() {
+      busy = false;
+      installing = false;
+      paused = false;
+      error = null;
+    });
   }
 
   Widget _panel(Widget child) => Card(
@@ -116,52 +144,99 @@ class _MobileAppUpdateScreenState extends State<MobileAppUpdateScreen> {
           Text(latest == null ? 'No update check yet' :
             available ? 'A newer signed APK can be downloaded.' : 'You’re up to date.',
             style: const TextStyle(color: Colors.white70)),
+          if (busy && !installing) ...[
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: const LinearProgressIndicator(minHeight: 4),
+            ),
+            const SizedBox(height: 10),
+            const Center(child: Text('Checking for updates…')),
+          ],
+          if (installing || paused) ...[
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 14),
+            ValueListenableBuilder<AndroidUpdateTransfer?>(
+              valueListenable: androidUpdateTransfer,
+              builder: (context, progress, _) {
+                final fraction = progress?.fraction;
+                final pct = fraction == null ? 0 : (fraction * 100).floor();
+                final label = paused
+                    ? 'Paused'
+                    : progress == null
+                        ? 'Preparing secure download…'
+                        : progress.verified
+                            ? 'Download verified. Opening installer…'
+                            : 'Downloading update…';
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700))),
+                      Text(
+                        '$pct%',
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: togglePause,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                          minimumSize: const Size(0, 26),
+                        ),
+                        child: Text(paused ? 'Resume' : 'Pause', style: const TextStyle(fontSize: 11.5)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: paused
+                          ? fraction
+                          : (progress?.verified == true ? 1 : fraction),
+                      minHeight: 4,
+                      color: Colors.redAccent,
+                      backgroundColor: Colors.white12,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('Installation is completed by Android after file verification.',
+                    style: TextStyle(fontSize: 12, color: Colors.white60)),
+                ]);
+              },
+            ),
+          ],
+          if (error != null) ...[
+            const SizedBox(height: 14),
+            Text(error!, style: const TextStyle(color: Colors.orangeAccent)),
+          ],
         ])),
-        if (busy && !installing) _panel(const Column(
-          children: [LinearProgressIndicator(), SizedBox(height: 12),
-            Text('Checking for updates…')],
-        )),
-        if (installing) _panel(ValueListenableBuilder<AndroidUpdateTransfer?>(
-          valueListenable: androidUpdateTransfer,
-          builder: (context, progress, _) {
-            final fraction = progress?.fraction;
-            final downloading = progress != null && !progress.verified;
-            final label = progress == null ? 'Preparing secure download…' :
-              progress.verified ? 'Download verified. Open installer to update.' :
-              fraction == null ? 'Downloading APK…' :
-              'Downloading ${(fraction * 100).floor()}%';
-            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 12),
-              LinearProgressIndicator(
-                value: downloading ? fraction : (progress?.verified == true ? 1 : null)),
-              const SizedBox(height: 8),
-              if (progress != null) Text(
-                fraction == null ?
-                  '${(progress.received / 1048576).toStringAsFixed(1)} MB received' :
-                  '${(progress.received / 1048576).toStringAsFixed(1)} / ${(progress.total! / 1048576).toStringAsFixed(1)} MB',
-                style: const TextStyle(color: Colors.white70)),
-              const SizedBox(height: 8),
-              const Text('Installation is completed by Android after file verification.',
-                style: TextStyle(fontSize: 12, color: Colors.white60)),
-            ]);
-          },
-        )),
-        if (error != null) _panel(Text(error!,
-          style: const TextStyle(color: Colors.orangeAccent))),
-        FilledButton.icon(
-          onPressed: busy ? null : check,
-          icon: const Icon(Icons.refresh),
-          label: const Text('Check for Updates'),
-        ),
-        if (available) Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: FilledButton.icon(
+        if (!available && !installing && !paused)
+          FilledButton.icon(
+            onPressed: busy ? null : check,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Check for Updates'),
+          ),
+        if (available && !installing && !paused)
+          FilledButton.icon(
             onPressed: busy ? null : install,
             icon: const Icon(Icons.download_rounded),
             label: const Text('Download update'),
           ),
-        ),
+        if (installing || paused)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: cancelDownload,
+            icon: const Icon(Icons.close_rounded),
+            label: const Text('Cancel'),
+          ),
         const SizedBox(height: 18),
         const Text('How updating works',
           style: TextStyle(fontWeight: FontWeight.bold,fontSize: 17)),

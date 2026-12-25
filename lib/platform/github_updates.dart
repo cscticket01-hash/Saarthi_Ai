@@ -17,6 +17,34 @@ class AndroidUpdateTransfer {
   double? get fraction => total == null || total! <= 0
     ? null : (received / total!).clamp(0.0, 1.0);
 }
+
+class AndroidUpdatePausedException implements Exception {
+  const AndroidUpdatePausedException();
+  @override
+  String toString() => 'Download paused.';
+}
+
+class AndroidUpdateCancelledException implements Exception {
+  const AndroidUpdateCancelledException();
+  @override
+  String toString() => 'Download cancelled.';
+}
+
+class AndroidDownloadController {
+  bool paused = false;
+  bool cancelled = false;
+  void Function()? _abort;
+
+  void pause() {
+    paused = true;
+    _abort?.call();
+  }
+
+  void cancel() {
+    cancelled = true;
+    _abort?.call();
+  }
+}
 final androidUpdateTransfer = ValueNotifier<AndroidUpdateTransfer?>(null);
 
 Future<Map<String, dynamic>?> _fetchFirestoreAndroidUpdate(
@@ -144,23 +172,52 @@ Future<File> downloadAndroidUpdate(Map<String, dynamic> update, File destination
   Duration idleTimeout = const Duration(seconds: 30),
   Duration overallTimeout = const Duration(minutes: 15),
   void Function(int bytesReceived, int? bytesTotal)? onProgress,
+  AndroidDownloadController? controller,
 }) async {
   validateAndroidUpdate(update);
   final transport = client ?? http.Client();
   final partial = File('${destination.path}.part');
   IOSink? sink;
   StreamIterator<List<int>>? chunks;
+  var keepPartial = false;
+  controller?._abort = () => transport.close();
   try {
-    final response = await transport.send(http.Request('GET', Uri.parse(update['apkUrl'] as String)))
-        .timeout(headerTimeout);
-    if (response.statusCode != 200) throw StateError('Update download failed.');
-    sink = partial.openWrite();
-    final totalBytes = response.contentLength;
-    var receivedBytes = 0;
-    onProgress?.call(0, totalBytes);
+    if (controller?.cancelled == true) throw const AndroidUpdateCancelledException();
+    if (controller?.paused == true) {
+      keepPartial = true;
+      throw const AndroidUpdatePausedException();
+    }
+    var resumeOffset = 0;
+    if (await partial.exists()) {
+      final len = await partial.length();
+      if (len > 0) resumeOffset = len;
+    }
+    final req = http.Request('GET', Uri.parse(update['apkUrl'] as String));
+    if (resumeOffset > 0) {
+      req.headers[HttpHeaders.rangeHeader] = 'bytes=$resumeOffset-';
+    }
+    final response = await transport.send(req).timeout(headerTimeout);
+    final isPartial = resumeOffset > 0 && response.statusCode == 206;
+    if (!isPartial && response.statusCode != 200) {
+      throw StateError('Update download failed.');
+    }
+    if (!isPartial) resumeOffset = 0;
+    sink = partial.openWrite(
+      mode: isPartial ? FileMode.append : FileMode.write,
+    );
+    final totalBytes = response.contentLength == null
+        ? null
+        : resumeOffset + response.contentLength!;
+    var receivedBytes = resumeOffset;
+    onProgress?.call(receivedBytes, totalBytes);
     chunks = StreamIterator<List<int>>(response.stream);
     final elapsed = Stopwatch()..start();
     while (true) {
+      if (controller?.cancelled == true) throw const AndroidUpdateCancelledException();
+      if (controller?.paused == true) {
+        keepPartial = true;
+        throw const AndroidUpdatePausedException();
+      }
       final remaining = overallTimeout - elapsed.elapsed;
       if (remaining <= Duration.zero) throw TimeoutException('Update download deadline exceeded');
       final budget = remaining < idleTimeout ? remaining : idleTimeout;
@@ -170,6 +227,11 @@ Future<File> downloadAndroidUpdate(Map<String, dynamic> update, File destination
       onProgress?.call(receivedBytes, totalBytes);
       await sink.flush().timeout(budget);
     }
+    if (controller?.cancelled == true) throw const AndroidUpdateCancelledException();
+    if (controller?.paused == true) {
+      keepPartial = true;
+      throw const AndroidUpdatePausedException();
+    }
     await sink.close();
     sink = null;
     final expected = update['sha256']?.toString().replaceFirst('sha256:', '');
@@ -178,11 +240,15 @@ Future<File> downloadAndroidUpdate(Map<String, dynamic> update, File destination
     }
     onProgress?.call(receivedBytes, totalBytes);
     return await partial.rename(destination.path);
+  } catch (_) {
+    if (controller?.paused == true) keepPartial = true;
+    rethrow;
   } finally {
+    if (controller != null) controller._abort = null;
     // Close the download transport to cancel stalled network activity.
     transport.close();
     if (chunks != null) await chunks.cancel();
     if (sink != null) { try { await sink.close(); } catch (_) {} }
-    if (await partial.exists()) await partial.delete();
+    if (!keepPartial && await partial.exists()) await partial.delete();
   }
 }

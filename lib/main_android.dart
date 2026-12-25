@@ -432,6 +432,7 @@ Future<void> _installMobileAndroidUpdate(
       file = await downloadAndroidUpdate(
         Map<String, dynamic>.from(u),
         cachedFile,
+        controller: u['_controller'] as AndroidDownloadController?,
         onProgress: (bytes, total) {
           androidUpdateTransfer.value = AndroidUpdateTransfer(bytes, total);
         },
@@ -665,10 +666,134 @@ class _SchoolLoginState extends State<_SchoolLogin> {
           }
         }
       }
-      await session.login(
-        _link!, dob: dob, studentClass: studentClass, roll: roll,
-        otpRequestId: _otpRequestId, otpCode: _otp.text.trim(),
-      );
+      try {
+        await session.login(
+          _link!, dob: dob, studentClass: studentClass, roll: roll,
+          otpRequestId: _otpRequestId, otpCode: _otp.text.trim(),
+        );
+      } on MobileDeviceConflictException catch (conflict) {
+        if (!mounted) return;
+        final otpCtrl = TextEditingController();
+        String? conflictOtpRequestId;
+        String? conflictError;
+        var sendingOtp = false;
+        final result = await showDialog<Map<String, String>?>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setDlg) => AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.devices_other_rounded, color: Colors.amberAccent),
+                  SizedBox(width: 10),
+                  Expanded(child: Text('Already Logged In')),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Yeh account pehle se "${conflict.activeDeviceName}" par chal raha hai.\n\n'
+                      'Purane device ko logout karke is device me login karne ke liye School OTP daalein.',
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: sendingOtp
+                          ? null
+                          : () async {
+                              setDlg(() {
+                                sendingOtp = true;
+                                conflictError = null;
+                              });
+                              try {
+                                final otpRes = await session.emailLoginChallenge(
+                                  _link!,
+                                  dob: dob,
+                                  send: true,
+                                  schoolCode: true,
+                                  studentClass: studentClass,
+                                  roll: roll,
+                                );
+                                conflictOtpRequestId = otpRes['requestId']?.toString();
+                                if (ctx.mounted) {
+                                  setDlg(() => sendingOtp = false);
+                                }
+                              } catch (err) {
+                                if (ctx.mounted) {
+                                  setDlg(() {
+                                    sendingOtp = false;
+                                    conflictError = err.toString().replaceFirst('Bad state: ', '');
+                                  });
+                                }
+                              }
+                            },
+                      icon: sendingOtp
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.password_rounded, size: 17),
+                      label: Text(
+                        conflictOtpRequestId != null
+                            ? 'School OTP Sent (Check Windows)'
+                            : 'Get School OTP',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: otpCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Enter School OTP',
+                        hintText: '6-digit School OTP',
+                      ),
+                    ),
+                    if (conflictError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        conflictError!,
+                        style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, null),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                  onPressed: () {
+                    final code = otpCtrl.text.trim();
+                    if (code.isEmpty) {
+                      setDlg(() => conflictError = 'School OTP daalna zaroori hai.');
+                      return;
+                    }
+                    Navigator.pop(ctx, {
+                      'otpCode': code,
+                      if (conflictOtpRequestId != null) 'otpRequestId': conflictOtpRequestId!,
+                    });
+                  },
+                  child: const Text('Logout Old Device & Login Here'),
+                ),
+              ],
+            ),
+          ),
+        );
+        otpCtrl.dispose();
+        if (result == null) return;
+        await session.login(
+          _link!, dob: dob, studentClass: studentClass, roll: roll,
+          otpRequestId: result['otpRequestId'] ?? _otpRequestId,
+          otpCode: result['otpCode'] ?? _otp.text.trim(),
+          forceLogoutPrevious: true,
+        );
+      }
       if (!mounted) return;
       Navigator.pushReplacement(
         context,
@@ -717,41 +842,16 @@ class _SchoolLoginState extends State<_SchoolLogin> {
     saarthiMobile: true,
     child: Scaffold(
     body: SafeArea(
-      child: Column(
+      child: Stack(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (_availableUpdate != null)
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('mobile-prelogin-update-banner'),
-                    onPressed: _busy ? null : _openPreLoginUpdateScreen,
-                    icon: const Icon(Icons.system_update_alt, size: 17),
-                    label: Text(
-                      'Update ${_availableUpdate!['versionName']}',
-                    ),
-                  )
-                else
-                  TextButton.icon(
-                    key: const ValueKey('mobile-prelogin-update'),
-                    onPressed: _busy ? null : _openPreLoginUpdateScreen,
-                    icon: const Icon(Icons.system_update, size: 17),
-                    label: const Text('App Update'),
-                  ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(25),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 430),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+          Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(25),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 430),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                 const Icon(
                   Icons.school_rounded,
                   color: Color(0xFF00D9A5),
@@ -921,6 +1021,74 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                     ],
                   ),
                 ),
+              ),
+            ),
+          Positioned(
+            top: 12,
+            right: 16,
+            child: PopupMenuButton<String>(
+              key: const ValueKey('mobile-prelogin-update'),
+              enabled: !_busy,
+              tooltip: 'App Info & Update',
+              onSelected: (value) {
+                if (value == 'update') _openPreLoginUpdateScreen();
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem<String>(
+                  value: 'update',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.system_update, size: 18, color: Color(0xFF00D9A5)),
+                      const SizedBox(width: 10),
+                      Text(
+                        _availableUpdate != null
+                            ? 'Update ${_availableUpdate!['versionName']}'
+                            : 'App Update',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFF00D9A5).withValues(alpha: 0.12),
+                      border: Border.all(
+                        color: const Color(0xFF00D9A5).withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: const Center(
+                      child: Text(
+                        'i',
+                        style: TextStyle(
+                          fontFamily: 'Georgia',
+                          fontStyle: FontStyle.italic,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                          color: Color(0xFF00E5A8),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_availableUpdate != null)
+                    Positioned(
+                      right: -1,
+                      top: -1,
+                      child: Container(
+                        width: 10,
+                        height: 10,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF00E5A8),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),

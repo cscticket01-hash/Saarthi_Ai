@@ -122,6 +122,13 @@ class SchoolLoginTimeout extends TimeoutException {
       );
 }
 
+class MobileDeviceConflictException implements Exception {
+  const MobileDeviceConflictException(this.activeDeviceName);
+  final String activeDeviceName;
+  @override
+  String toString() => 'Already logged in on $activeDeviceName.';
+}
+
 enum SchoolConnectionState {
   connected,
   syncing,
@@ -1559,6 +1566,7 @@ class SchoolSession {
     String fcmToken = '',
     String? otpRequestId,
     String? otpCode,
+    bool forceLogoutPrevious = false,
   }) async {
     await clear();
     link = newLink;
@@ -1568,11 +1576,20 @@ class SchoolSession {
     try {
       login = await QrAuthenticationEngine.authenticate(
         newLink,
-        (body) => schoolCall('mobile_login', {
-          ...body,
-          if (otpRequestId != null) 'otpRequestId': otpRequestId,
-          if (otpCode != null) 'otpCode': otpCode,
-        }),
+        (body) async {
+          final res = await schoolCall('mobile_login', {
+            ...body,
+            if (otpRequestId != null) 'otpRequestId': otpRequestId,
+            if (otpCode != null) 'otpCode': otpCode,
+            if (forceLogoutPrevious) 'forceLogoutPrevious': true,
+          });
+          if (res['deviceConflict'] == true) {
+            throw MobileDeviceConflictException(
+              res['activeDeviceName']?.toString() ?? 'Another Mobile Device',
+            );
+          }
+          return res;
+        },
         studentClass: studentClass,
         roll: roll,
         dob: dob,
