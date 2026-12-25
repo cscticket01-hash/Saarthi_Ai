@@ -12,6 +12,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../shared/india_address_fields.dart';
 import 'windows_appearance.dart';
+import 'windows_gender_ratio.dart';
 import 'windows_delete_password.dart';
 import 'windows_calculation_engine.dart';
 import '../windows_connect/school_drive_images.dart';
@@ -582,6 +583,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final pinCtrl = TextEditingController(text: (_person['pinCode'] ?? _person['pin'] ?? _person['pincode'] ?? '').toString());
     final rawHostel = (_person['hostelFacility']?.toString().trim() ?? '').toLowerCase();
     var hostelFacility = rawHostel == 'yes' ? 'Yes' : 'No';
+    var gender = windowsNormalizeGender(_person['gender']);
 
     const studentClasses = <String>[
       'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6',
@@ -679,6 +681,11 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                     controller: nameCtrl,
                     inputFormatters: const [UpperCaseTextFormatter()],
                     decoration: const InputDecoration(labelText: 'Full Name'),
+                  ),
+                  const SizedBox(height: 10),
+                  WindowsGenderDropdownField(
+                    value: gender,
+                    onChanged: (v) => setDlg(() => gender = v),
                   ),
                   const SizedBox(height: 10),
                   if (widget.kind == WindowsPersonProfileKind.student) ...[
@@ -922,6 +929,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final cleanAddr = toTitleCaseAddress(addressCtrl.text);
     final updates = <String, dynamic>{
       'name': toUpperPersonField(nameCtrl.text),
+      if (gender.isNotEmpty) 'gender': gender,
       if (widget.kind == WindowsPersonProfileKind.student) ...{
         'class': selectedClass,
         'rollNo': toUpperPersonField(rollCtrl.text),
@@ -1286,7 +1294,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                 color: cardBg,
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
-                  color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.08),
+                  color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
                 ),
               ),
               padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
@@ -1474,7 +1482,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                               decoration: BoxDecoration(
                                 color: cardBg,
                                 borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.07)),
+                                border: Border.all(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22)),
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1579,7 +1587,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.07)),
+        border: Border.all(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1697,7 +1705,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         color: WindowsAppearance.background(const Color(0xFF0D171C)),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.07),
+          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.20),
         ),
       ),
       child: Row(
@@ -1765,6 +1773,9 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
           decoration: BoxDecoration(
             color: cardBg,
             borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1850,6 +1861,9 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
           decoration: BoxDecoration(
             color: cardBg,
             borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

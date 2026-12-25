@@ -889,7 +889,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                             records: staff,
                             title: 'Gender Ratio',
                             subtitle: 'Staff Gender',
-                            compact: !wide,
+                            compact: true,
                           );
                           final listView = ListView(
                             padding: const EdgeInsets.all(12),
@@ -920,7 +920,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                     color: WindowsAppearance.background(const Color(0xFF111B21)),
                                     borderRadius: BorderRadius.circular(14),
                                     border: Border.all(
-                                      color: WindowsAppearance.outline(Colors.white).withOpacity(0.055),
+                                      color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
                                     ),
                                   ),
                                   child: Row(

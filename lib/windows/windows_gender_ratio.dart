@@ -137,7 +137,7 @@ class WindowsGenderRatioCard extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.08),
+          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
         ),
       ),
       child: Row(
@@ -196,19 +196,18 @@ class WindowsGenderRatioCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'Segoe UI',
-                          color: WindowsAppearance.foreground(Colors.white),
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                        ),
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontFamily: 'Segoe UI',
+                        color: WindowsAppearance.foreground(Colors.white),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                     Container(

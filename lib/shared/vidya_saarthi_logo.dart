@@ -60,6 +60,12 @@ public static class WinTitle {
 }
 "@
 \$p = Get-Process -Id $currentPid -ErrorAction SilentlyContinue
+for (\$i = 0; \$i -lt 15; \$i++) {
+  if (\$p) { \$p.Refresh() }
+  if (\$p -and \$p.MainWindowHandle -ne [IntPtr]::Zero) { break }
+  Start-Sleep -Milliseconds 120
+  \$p = Get-Process -Id $currentPid -ErrorAction SilentlyContinue
+}
 if (\$p -and \$p.MainWindowHandle -ne [IntPtr]::Zero) {
   \$h = \$p.MainWindowHandle
   [WinTitle]::SetWindowTextW(\$h, " ") | Out-Null

@@ -15777,7 +15777,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                       records: docs.map((d) => Map<String, dynamic>.from(d.data() as Map)).toList(),
                       title: 'Gender Ratio',
                       subtitle: 'Teachers',
-                      compact: !wide,
+                      compact: true,
                     );
                     final listView = ListView.builder(
                   padding: EdgeInsets.all(wide ? 0 : 14),
@@ -15831,7 +15831,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                             color: WindowsAppearance.background(const Color(0xFF111B21)),
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: WindowsAppearance.outline(Colors.white).withOpacity(0.055),
+                              color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
                             ),
                           ),
                           child: Row(
@@ -18660,7 +18660,7 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                         color: WindowsAppearance.background(const Color(0xFF172229)),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.08),
+                          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
                         ),
                       ),
                       child: Column(
@@ -18843,7 +18843,7 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                             color: WindowsAppearance.background(const Color(0xFF111B21)),
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: WindowsAppearance.outline(Colors.white).withOpacity(0.08),
+                              color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
                             ),
                           ),
                           child: Row(
