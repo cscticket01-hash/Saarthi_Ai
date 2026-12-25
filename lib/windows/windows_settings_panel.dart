@@ -853,156 +853,271 @@ class WindowsAppUpdateCard extends StatelessWidget {
     }
   }
 
+  Future<void> _showWhatsNewPopover(BuildContext btnContext, WindowsUpdateInfo? update) async {
+    final box = btnContext.findRenderObject() as RenderBox?;
+    final overlay = Overlay.of(btnContext).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final pos = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final rect = RelativeRect.fromRect(
+      Rect.fromLTWH(pos.dx - 280, pos.dy + box.size.height + 6, 320, 220),
+      Offset.zero & overlay.size,
+    );
+    final notes = (update?.releaseNotes.trim().isNotEmpty ?? false)
+        ? update!.releaseNotes.trim()
+        : '• Latest Vidya Saarthi performance & stability improvements.';
+    await showMenu<void>(
+      context: btnContext,
+      position: rect,
+      color: WindowsAppearance.background(const Color(0xFF1B2331)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: WindowsAppearance.outline(Colors.white24)),
+      ),
+      items: [
+        PopupMenuItem<void>(
+          enabled: false,
+          padding: const EdgeInsets.all(14),
+          child: SizedBox(
+            width: 300,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.auto_awesome, size: 15, color: Color(0xFFE87A5D)),
+                    const SizedBox(width: 6),
+                    Text(
+                      "What's New",
+                      style: TextStyle(
+                        fontFamily: 'Segoe UI',
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: WindowsAppearance.foreground(Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 180),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      notes,
+                      style: TextStyle(
+                        fontFamily: 'Segoe UI',
+                        fontSize: 12,
+                        height: 1.45,
+                        color: WindowsAppearance.foreground(Colors.white70),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {WindowsAppearance.watch(context);
     return ValueListenableBuilder<WindowsUpdateRuntimeState>(
       valueListenable: WindowsUpdateService.state,
       builder: (context, state, _) {WindowsAppearance.watch(context);
         final update = state.update;
-        final progressPercent = state.launching ? '100%'
-            : state.progress == null ? null
-            : '${(state.progress! * 100).clamp(0, 100).toStringAsFixed(0)}%';
+        final pctInt = state.launching
+            ? 100
+            : ((state.progress ?? 0) * 100).clamp(0, 100).round();
+        final showBar = state.checking || state.downloading || state.paused || state.launching;
+        final sizeBytes = update == null ? 0 : (update.hasPatch ? update.patchSizeBytes : update.sizeBytes);
 
         return WindowsSettingsCard(
           icon: Icons.file_download_outlined,
           sync: false,
           success: state.phase == WindowsUpdatePhase.upToDate,
           title: 'App Update',
-          subtitle: update?.updateAvailable == true
-              ? 'Current v$windowsAppVersion • New update v${update!.latestVersion}'
-              : 'Current v$windowsAppVersion',
+          subtitle: 'Current installed build • v$windowsAppVersion',
+          trailing: Builder(
+            builder: (btnCtx) => IconButton(
+              tooltip: "What's New",
+              onPressed: () => _showWhatsNewPopover(btnCtx, update),
+              icon: Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: WindowsAppearance.foreground(Colors.white).withValues(alpha: 0.08),
+                  border: Border.all(
+                    color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
+                  ),
+                ),
+                child: Center(
+                  child: Text(
+                    'i',
+                    style: TextStyle(
+                      fontFamily: 'Georgia',
+                      fontStyle: FontStyle.italic,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      color: WindowsAppearance.foreground(Colors.white70),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (state.message.isNotEmpty ||
-                  ((state.downloading || state.launching) && progressPercent != null)) ...[
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (state.message.isNotEmpty) ...[
-                  Icon(state.phase == WindowsUpdatePhase.upToDate ? Icons.check_circle_rounded : state.phase == WindowsUpdatePhase.error ? Icons.error_outline : Icons.info_outline,
-                    color: state.phase == WindowsUpdatePhase.upToDate ? const Color(0xFF43DBAA) : WindowsAppearance.resolve(const Color(0xFF9DB9E8)), size: 18),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(
-                  state.message,
-                  style: TextStyle(fontFamily: 'Segoe UI', 
-                    color: state.phase == WindowsUpdatePhase.error
-                        ? Colors.redAccent
-                        : WindowsAppearance.foreground(Colors.white70),
-                    fontSize: 15, height: 1.4,
+              Row(
+                children: [
+                  Icon(
+                    state.phase == WindowsUpdatePhase.upToDate
+                        ? Icons.check_circle_rounded
+                        : state.phase == WindowsUpdatePhase.error
+                            ? Icons.error_outline
+                            : state.updateAvailable
+                                ? Icons.new_releases_rounded
+                                : Icons.info_outline,
+                    color: state.phase == WindowsUpdatePhase.upToDate
+                        ? const Color(0xFF43DBAA)
+                        : state.phase == WindowsUpdatePhase.error
+                            ? Colors.redAccent
+                            : state.updateAvailable
+                                ? Colors.orangeAccent
+                                : WindowsAppearance.resolve(const Color(0xFF9DB9E8)),
+                    size: 18,
                   ),
-                )),
-                  ] else
-                    const Spacer(),
-                  if ((state.downloading || state.launching) && progressPercent != null) ...[
-                    const SizedBox(width: 12),
-                    Text(progressPercent,
-                      key: const ValueKey('app-update-progress-percent'),
-                      style: TextStyle(fontFamily: 'Segoe UI',
-                        color: WindowsAppearance.foreground(const Color(0xFF9DB9E8)),
-                        fontSize: 16, fontWeight: FontWeight.w700),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      state.checking
+                          ? 'Checking server for latest version...'
+                          : state.message.isNotEmpty
+                              ? state.message
+                              : 'App is up to date.',
+                      style: TextStyle(
+                        fontFamily: 'Segoe UI',
+                        color: state.phase == WindowsUpdatePhase.error
+                            ? Colors.redAccent
+                            : WindowsAppearance.foreground(Colors.white70),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ],
-                ]),
-                const SizedBox(height: 10),
-              ],
-              if (state.downloading || state.launching) ...[
-                LinearProgressIndicator(
-                  value: state.launching ? 1 : state.progress,
-                  minHeight: 7,
+                  ),
+                ],
+              ),
+              if (update?.updateAvailable == true && sizeBytes > 0) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Update size: ~${(sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+                  style: const TextStyle(
+                    fontFamily: 'Segoe UI',
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF43DBAA),
+                  ),
                 ),
-                const SizedBox(height: 10),
               ],
-              if (update != null &&
-                  update.releaseNotes.trim().isNotEmpty &&
-                  (update.updateAvailable ||
-                      state.phase == WindowsUpdatePhase.upToDate)) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: WindowsAppearance.foreground(Colors.white)
-                        .withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: WindowsAppearance.foreground(Colors.white12),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+            ],
+          ),
+          fullWidthBar: !showBar
+              ? null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (state.downloading || state.paused || state.launching) ...[
                       Row(
                         children: [
-                          Icon(
-                            Icons.new_releases_outlined,
-                            size: 16,
-                            color: WindowsAppearance.resolve(
-                              const Color(0xFF9DB9E8),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            "What's New (v${update.latestVersion})",
-                            style: TextStyle(
-                              fontFamily: 'Segoe UI',
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: WindowsAppearance.foreground(Colors.white),
-                            ),
-                          ),
-                          if (update.hasPatch) ...[
-                            const Spacer(),
-                            Text(
-                              'Delta Patch ~${(update.patchSizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+                          Expanded(
+                            child: Text(
+                              state.paused
+                                  ? 'Paused (temp file saved)'
+                                  : state.launching
+                                      ? 'Installing update & restarting...'
+                                      : 'Downloading update...',
                               style: TextStyle(
                                 fontFamily: 'Segoe UI',
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: const Color(0xFF43DBAA),
+                                color: WindowsAppearance.foreground(Colors.white70),
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '$pctInt%',
+                            key: const ValueKey('app-update-progress-percent'),
+                            style: const TextStyle(
+                              fontFamily: 'Segoe UI',
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF10B981),
+                            ),
+                          ),
+                          if (state.downloading || state.paused) ...[
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: state.paused
+                                  ? WindowsUpdateService.resumeDownload
+                                  : WindowsUpdateService.pauseDownload,
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                minimumSize: const Size(0, 26),
+                                side: BorderSide(color: WindowsAppearance.outline(Colors.white24)),
+                              ),
+                              child: Text(
+                                state.paused ? 'Resume' : 'Pause',
+                                style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 11.5, fontWeight: FontWeight.w700),
                               ),
                             ),
                           ],
                         ],
                       ),
                       const SizedBox(height: 6),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 150),
-                        child: SingleChildScrollView(
-                          child: SelectableText(
-                            update.releaseNotes.trim(),
-                            style: TextStyle(
-                              fontFamily: 'Segoe UI',
-                              fontSize: 12.5,
-                              height: 1.4,
-                              color: WindowsAppearance.foreground(
-                                Colors.white70,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
                     ],
-                  ),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: state.checking
+                            ? null
+                            : state.launching
+                                ? 1.0
+                                : (state.progress ?? 0.0),
+                        minHeight: 4,
+                        color: const Color(0xFF10B981),
+                        backgroundColor: Colors.white.withValues(alpha: 0.10),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-              ],
+          actions: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (state.downloading || state.paused)
+                WindowsSettingsButton(
+                  onPressed: WindowsUpdateService.cancelDownload,
+                  icon: const Icon(Icons.close_rounded, size: 19),
+                  label: 'Cancel',
+                )
+              else if (update?.updateAvailable == true && !state.launching)
+                WindowsSettingsButton(
+                  onPressed: state.busy ? null : _install,
+                  icon: const Icon(Icons.download_rounded, size: 20),
+                  label: 'Download & Install Update',
+                )
+              else
+                WindowsSettingsButton(
+                  onPressed: state.busy ? null : _check,
+                  icon: state.checking
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.refresh_rounded, size: 20),
+                  label: state.checking ? 'Checking...' : 'Check for Update',
+                ),
             ],
           ),
-          actions: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            WindowsSettingsButton(
-              onPressed: state.busy ? null : _check,
-              icon: state.checking
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.refresh_rounded, size: 20),
-              label: state.checking ? 'Checking...' : 'Check for Update',
-            ),
-            if (update?.updateAvailable == true && !state.downloading && !state.launching) ...[
-              const SizedBox(height: 12),
-              WindowsSettingsButton(
-                onPressed: state.busy ? null : _install,
-                icon: const Icon(Icons.download_rounded, size: 20),
-                label: 'Download & Install',
-              ),
-            ],
-          ]),
         );
       },
     );

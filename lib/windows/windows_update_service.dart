@@ -59,6 +59,7 @@ enum WindowsUpdatePhase {
   upToDate,
   available,
   downloading,
+  paused,
   launchingInstaller,
   error,
 }
@@ -78,8 +79,9 @@ class WindowsUpdateRuntimeState {
 
   bool get checking => phase == WindowsUpdatePhase.checking;
   bool get downloading => phase == WindowsUpdatePhase.downloading;
+  bool get paused => phase == WindowsUpdatePhase.paused;
   bool get launching => phase == WindowsUpdatePhase.launchingInstaller;
-  bool get busy => checking || downloading || launching;
+  bool get busy => checking || downloading || paused || launching;
   bool get updateAvailable => update?.updateAvailable == true;
 
   WindowsUpdateRuntimeState copyWith({
@@ -114,6 +116,57 @@ class WindowsUpdateService {
       );
 
   static Future<void>? _activeInstallJob;
+  static WindowsDownloadController? _downloadController;
+
+  static void pauseDownload() {
+    final current = state.value;
+    if (current.phase != WindowsUpdatePhase.downloading) return;
+    _downloadController?.pause();
+    state.value = WindowsUpdateRuntimeState(
+      phase: WindowsUpdatePhase.paused,
+      update: current.update,
+      progress: current.progress,
+      message: 'Download paused',
+    );
+  }
+
+  static Future<void> resumeDownload() {
+    final current = state.value;
+    if (current.phase != WindowsUpdatePhase.paused || current.update == null) {
+      return Future<void>.value();
+    }
+    return startDownloadAndInstall(current.update);
+  }
+
+  static Future<void> cancelDownload() async {
+    final current = state.value;
+    _downloadController?.cancel();
+    _downloadController = null;
+    _activeInstallJob = null;
+    final update = current.update;
+    if (update != null) {
+      final tempPath = Directory.systemTemp.path;
+      for (final p in <String>[
+        '$tempPath${Platform.pathSeparator}Vidya_Saarthi_Update_${update.latestVersion}.exe.part',
+        if (update.patchFileName.isNotEmpty)
+          '$tempPath${Platform.pathSeparator}${update.patchFileName}.part',
+      ]) {
+        try {
+          final f = File(p);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+    }
+    state.value = WindowsUpdateRuntimeState(
+      phase: update?.updateAvailable == true
+          ? WindowsUpdatePhase.available
+          : WindowsUpdatePhase.upToDate,
+      update: update,
+      message: update?.updateAvailable == true
+          ? 'Download cancelled.'
+          : 'App is up to date.',
+    );
+  }
 
   static Future<WindowsUpdateInfo> check() async {
     final uri = Uri.parse(
@@ -212,7 +265,7 @@ class WindowsUpdateService {
         state.value = WindowsUpdateRuntimeState(
           phase: WindowsUpdatePhase.upToDate,
           update: update,
-          message: 'App already latest version par hai.',
+          message: 'App is up to date.',
         );
       }
       return update;
@@ -231,6 +284,7 @@ class WindowsUpdateService {
   static Future<File> download(
     WindowsUpdateInfo update, {
     void Function(double progress)? onProgress,
+    WindowsDownloadController? controller,
   }) async {
     return downloadVerifiedWindowsInstaller(
       url: update.downloadUrl,
@@ -240,6 +294,7 @@ class WindowsUpdateService {
         '${Directory.systemTemp.path}${Platform.pathSeparator}Vidya_Saarthi_Update_${update.latestVersion}.exe',
       ),
       onProgress: onProgress,
+      controller: controller,
     );
   }
 
@@ -344,7 +399,10 @@ class WindowsUpdateService {
     }
   }
 
-  static Future<bool> _tryApplyDeltaPatch(WindowsUpdateInfo update) async {
+  static Future<bool> _tryApplyDeltaPatch(
+    WindowsUpdateInfo update, {
+    WindowsDownloadController? controller,
+  }) async {
     if (!update.hasPatch) return false;
     final exeFile = File(Platform.resolvedExecutable);
     final appDir = exeFile.parent;
@@ -370,12 +428,13 @@ class WindowsUpdateService {
         digest: update.patchSha256Digest,
         sizeBytes: update.patchSizeBytes,
         destination: zipFile,
+        controller: controller,
         onProgress: (value) {
           state.value = WindowsUpdateRuntimeState(
             phase: WindowsUpdatePhase.downloading,
             update: update,
             progress: value.clamp(0.0, 1.0).toDouble(),
-            message: 'Chhota delta patch download ho raha hai...',
+            message: 'Downloading update...',
           );
         },
       );
@@ -450,20 +509,23 @@ Remove-Item -LiteralPath \$MyInvocation.MyCommand.Path -Force -ErrorAction Silen
   }
 
   static Future<void> _runInstall(WindowsUpdateInfo update) async {
+    final controller = WindowsDownloadController();
+    _downloadController = controller;
+    final currentProgress = state.value.paused ? (state.value.progress ?? 0.0) : 0.0;
     state.value = WindowsUpdateRuntimeState(
       phase: WindowsUpdatePhase.downloading,
       update: update,
-      progress: 0,
-      message: 'Update download chal raha hai...',
+      progress: currentProgress,
+      message: 'Downloading update...',
     );
 
     try {
-      if (await _tryApplyDeltaPatch(update)) {
+      if (await _tryApplyDeltaPatch(update, controller: controller)) {
         state.value = WindowsUpdateRuntimeState(
           phase: WindowsUpdatePhase.upToDate,
           update: update,
           progress: 1,
-          message: 'Delta patch ready. App restart ho raha hai...',
+          message: 'Installing update & restarting...',
         );
         await Future<void>.delayed(const Duration(milliseconds: 250));
         exit(0);
@@ -471,12 +533,13 @@ Remove-Item -LiteralPath \$MyInvocation.MyCommand.Path -Force -ErrorAction Silen
 
       final installer = await download(
         update,
+        controller: controller,
         onProgress: (value) {
           state.value = WindowsUpdateRuntimeState(
             phase: WindowsUpdatePhase.downloading,
             update: update,
             progress: value.clamp(0.0, 1.0).toDouble(),
-            message: 'Update download chal raha hai...',
+            message: 'Downloading update...',
           );
         },
       );
@@ -485,7 +548,7 @@ Remove-Item -LiteralPath \$MyInvocation.MyCommand.Path -Force -ErrorAction Silen
         phase: WindowsUpdatePhase.launchingInstaller,
         update: update,
         progress: 1,
-        message: 'Download complete. Installer open ho raha hai...',
+        message: 'Installing update & restarting...',
       );
 
       await launchInstaller(installer);
@@ -493,10 +556,14 @@ Remove-Item -LiteralPath \$MyInvocation.MyCommand.Path -Force -ErrorAction Silen
         phase: WindowsUpdatePhase.upToDate,
         update: update,
         progress: 1,
-        message: 'Installer started. App close ho raha hai...',
+        message: 'Installing update & restarting...',
       );
       await Future<void>.delayed(const Duration(milliseconds: 250));
       exit(0);
+    } on WindowsUpdatePausedException {
+      return;
+    } on WindowsUpdateCancelledException {
+      return;
     } catch (e) {
       state.value = WindowsUpdateRuntimeState(
         phase: WindowsUpdatePhase.error,

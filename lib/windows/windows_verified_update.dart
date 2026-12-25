@@ -6,6 +6,34 @@ import 'package:http/http.dart' as http;
 
 final _activeInstallerTargets = <String>{};
 
+class WindowsUpdatePausedException implements Exception {
+  const WindowsUpdatePausedException();
+  @override
+  String toString() => 'Download paused.';
+}
+
+class WindowsUpdateCancelledException implements Exception {
+  const WindowsUpdateCancelledException();
+  @override
+  String toString() => 'Download cancelled.';
+}
+
+class WindowsDownloadController {
+  bool paused = false;
+  bool cancelled = false;
+  void Function()? _abort;
+
+  void pause() {
+    paused = true;
+    _abort?.call();
+  }
+
+  void cancel() {
+    cancelled = true;
+    _abort?.call();
+  }
+}
+
 /// Both Windows update entry points use the same bounded, verified download.
 /// The installer is never exposed at its final path before digest verification.
 Future<File> downloadVerifiedWindowsInstaller({
@@ -19,6 +47,7 @@ Future<File> downloadVerifiedWindowsInstaller({
   Duration idleTimeout = const Duration(seconds: 30),
   Duration overallTimeout = const Duration(minutes: 15),
   void Function(double progress)? onProgress,
+  WindowsDownloadController? controller,
 }) {
   return _downloadVerifiedWindowsAsset(
     url: url,
@@ -32,6 +61,7 @@ Future<File> downloadVerifiedWindowsInstaller({
     idleTimeout: idleTimeout,
     overallTimeout: overallTimeout,
     onProgress: onProgress,
+    controller: controller,
   );
 }
 
@@ -47,6 +77,7 @@ Future<File> downloadVerifiedWindowsPatchZip({
   Duration idleTimeout = const Duration(seconds: 30),
   Duration overallTimeout = const Duration(minutes: 10),
   void Function(double progress)? onProgress,
+  WindowsDownloadController? controller,
 }) {
   return _downloadVerifiedWindowsAsset(
     url: url,
@@ -61,6 +92,7 @@ Future<File> downloadVerifiedWindowsPatchZip({
     idleTimeout: idleTimeout,
     overallTimeout: overallTimeout,
     onProgress: onProgress,
+    controller: controller,
   );
 }
 
@@ -76,6 +108,7 @@ Future<File> _downloadVerifiedWindowsAsset({
   Duration idleTimeout = const Duration(seconds: 30),
   Duration overallTimeout = const Duration(minutes: 15),
   void Function(double progress)? onProgress,
+  WindowsDownloadController? controller,
 }) async {
   final uri = Uri.tryParse(url);
   final hash = digest.replaceFirst('sha256:', '');
@@ -117,8 +150,12 @@ Future<File> _downloadVerifiedWindowsAsset({
       try {
         return await _downloadAttempt(
           uri, hash, sizeBytes, destination, client ?? createClient?.call() ?? http.Client(),
-          budget, headerTimeout, idleTimeout, onProgress,
+          budget, headerTimeout, idleTimeout, onProgress, controller,
         );
+      } on WindowsUpdatePausedException {
+        rethrow;
+      } on WindowsUpdateCancelledException {
+        rethrow;
       } on Exception catch (error) {
         final transient = error is TimeoutException ||
             error is SocketException ||
@@ -145,31 +182,74 @@ Future<File> _downloadAttempt(
   Duration headerTimeout,
   Duration idleTimeout,
   void Function(double)? onProgress,
+  WindowsDownloadController? controller,
 ) async {
-  final partial = File(
-    '${destination.path}.${DateTime.now().microsecondsSinceEpoch}.part',
-  );
+  final partial = File('${destination.path}.part');
   IOSink? sink;
   StreamIterator<List<int>>? chunks;
+  var keepPartialOnExit = false;
+  controller?._abort = () => transport.close();
   try {
-    final response = await transport
-        .send(http.Request('GET', uri))
-        .timeout(budget(headerTimeout));
-    if (response.statusCode != 200 ||
-        response.contentLength != null && response.contentLength != sizeBytes) {
-      throw StateError('Windows installer size or response did not verify.');
+    if (controller?.cancelled == true) throw const WindowsUpdateCancelledException();
+    if (controller?.paused == true) {
+      keepPartialOnExit = true;
+      throw const WindowsUpdatePausedException();
+    }
+    var resumeOffset = 0;
+    if (await partial.exists()) {
+      final len = await partial.length();
+      if (len > 0 && len < sizeBytes) {
+        resumeOffset = len;
+      } else {
+        await partial.delete();
+      }
+    }
+    final req = http.Request('GET', uri);
+    if (resumeOffset > 0) {
+      req.headers[HttpHeaders.rangeHeader] = 'bytes=$resumeOffset-';
+    }
+    final response = await transport.send(req).timeout(budget(headerTimeout));
+    final isPartial = resumeOffset > 0 && response.statusCode == 206;
+    if (isPartial) {
+      if (response.contentLength != null &&
+          resumeOffset + response.contentLength! != sizeBytes) {
+        throw StateError('Windows installer size or response did not verify.');
+      }
+    } else {
+      resumeOffset = 0;
+      if (response.statusCode != 200 ||
+          response.contentLength != null && response.contentLength != sizeBytes) {
+        throw StateError('Windows installer size or response did not verify.');
+      }
     }
     await destination.parent.create(recursive: true);
-    sink = partial.openWrite();
+    sink = partial.openWrite(
+      mode: isPartial ? FileMode.append : FileMode.write,
+    );
     chunks = StreamIterator(response.stream);
-    var received = 0;
+    var received = resumeOffset;
+    if (received > 0) onProgress?.call(received / sizeBytes);
     while (await chunks.moveNext().timeout(budget(idleTimeout))) {
+      if (controller?.cancelled == true) {
+        throw const WindowsUpdateCancelledException();
+      }
+      if (controller?.paused == true) {
+        keepPartialOnExit = true;
+        throw const WindowsUpdatePausedException();
+      }
       received += chunks.current.length;
       if (received > sizeBytes)
         throw StateError('Windows installer exceeds verified size.');
       sink.add(chunks.current);
       await sink.flush().timeout(budget(idleTimeout));
       onProgress?.call(received / sizeBytes);
+    }
+    if (controller?.cancelled == true) {
+      throw const WindowsUpdateCancelledException();
+    }
+    if (controller?.paused == true) {
+      keepPartialOnExit = true;
+      throw const WindowsUpdatePausedException();
     }
     await sink.close().timeout(budget(idleTimeout));
     sink = null;
@@ -186,7 +266,11 @@ Future<File> _downloadAttempt(
     }
     if (await destination.exists()) await destination.delete();
     return await partial.rename(destination.path);
+  } catch (e) {
+    if (controller?.paused == true) keepPartialOnExit = true;
+    rethrow;
   } finally {
+    if (controller != null) controller._abort = null;
     transport.close();
     if (chunks != null) await chunks.cancel();
     if (sink != null) {
@@ -194,6 +278,8 @@ Future<File> _downloadAttempt(
         await sink.close();
       } catch (_) {}
     }
-    if (await partial.exists()) await partial.delete();
+    if (!keepPartialOnExit && await partial.exists()) {
+      await partial.delete();
+    }
   }
 }

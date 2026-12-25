@@ -29,14 +29,12 @@ class WindowsSettingsBody extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           WindowsAppearance.watch(context);
-          final inset = constraints.maxWidth < 700
-              ? 16.0
-              : constraints.maxWidth * .067;
+          final inset = constraints.maxWidth < 700 ? 16.0 : 24.0;
           return SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(inset, 20, inset, 28),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 980),
+                constraints: const BoxConstraints(maxWidth: 1450),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: children,
@@ -60,11 +58,15 @@ class WindowsSettingsCard extends StatelessWidget {
     required this.success,
     required this.content,
     required this.actions,
+    this.trailing,
+    this.fullWidthBar,
   });
   final String title, subtitle;
   final IconData icon;
   final bool sync, success;
   final Widget content, actions;
+  final Widget? trailing;
+  final Widget? fullWidthBar;
 
   @override
   Widget build(BuildContext context) {
@@ -101,11 +103,20 @@ class WindowsSettingsCard extends StatelessWidget {
           final accent = scheme.primary;
           final heading = Text(
             title,
-            style: TextStyle(fontFamily: 'Segoe UI', 
+            style: TextStyle(fontFamily: 'Segoe UI',
               color: WindowsAppearance.foreground(Colors.white),
               fontSize: compact ? 18 : 20,
               fontWeight: FontWeight.w700,
             ),
+          );
+          final headingRow = Row(
+            children: [
+              Expanded(child: heading),
+              if (trailing != null) ...[
+                const SizedBox(width: 8),
+                trailing!,
+              ],
+            ],
           );
           final description = Text(
             subtitle,
@@ -144,11 +155,11 @@ class WindowsSettingsCard extends StatelessWidget {
                   SizedBox(width: compact ? 12 : 20),
                   Expanded(
                     child: compact
-                        ? heading
+                        ? headingRow
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              heading,
+                              headingRow,
                               const SizedBox(height: 8),
                               description,
                               const SizedBox(height: 12),
@@ -163,6 +174,10 @@ class WindowsSettingsCard extends StatelessWidget {
                 description,
                 const SizedBox(height: 12),
                 content,
+              ],
+              if (fullWidthBar != null) ...[
+                const SizedBox(height: 12),
+                fullWidthBar!,
               ],
               const SizedBox(height: 12),
               actions,
