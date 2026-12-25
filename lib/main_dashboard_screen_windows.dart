@@ -1,4 +1,7 @@
 import 'windows/windows_person_fields.dart';
+import 'windows/windows_gender_ratio.dart';
+import 'windows/windows_mobile_login_codes.dart';
+import 'windows/windows_google_profile.dart';
 import 'windows/windows_calculation_engine.dart';
 import 'windows/windows_management_access.dart';
 import 'windows/windows_school_audit.dart';
@@ -1860,6 +1863,7 @@ Widget _windowsAdminModule(WindowsAdminPage page) => switch (page) {
   WindowsAdminPage.expenses => const WindowsSchoolExpensesScreen(),
   WindowsAdminPage.attendance => const SchoolAttendanceOverview(),
   WindowsAdminPage.templates => const SchoolDocumentTemplatesScreen(),
+  WindowsAdminPage.mobileLoginCodes => const WindowsMobileLoginCodes(),
   WindowsAdminPage.dashboard => const AdminDashboardScreen(),
 };
 String? _windowsAdminModuleLock(WindowsAdminPage page) => switch (page) {
@@ -1871,7 +1875,53 @@ String? _windowsAdminModuleLock(WindowsAdminPage page) => switch (page) {
   WindowsAdminPage.exams => _windowsExamCenterLock,
   _ => null,
 };
-String _windowsAdminModuleTitle(WindowsAdminPage page) => WindowsAdminSidebar.entries.firstWhere((e) => e.$1 == page).$2;
+String _windowsAdminModuleTitle(WindowsAdminPage page) => page == WindowsAdminPage.mobileLoginCodes
+    ? 'Mobile Login Codes'
+    : WindowsAdminSidebar.entries.firstWhere((e) => e.$1 == page).$2;
+
+Widget _wrapWindowsAdminModule(Widget page, {VoidCallback? onAnalytics}) {
+  return Builder(
+    builder: (moduleContext) => WindowsAdminDrawerScope(
+      openDrawer: () async {
+        final selection = await _showWindowsAdminDrawer(moduleContext, allowAnalytics: onAnalytics != null);
+        if (!moduleContext.mounted) return;
+        if (selection == _WindowsAdminDrawerAction.logout) {
+          await _windowsConfirmLogout(moduleContext);
+          return;
+        }
+        if (selection == _WindowsAdminDrawerAction.analytics) {
+          Navigator.of(moduleContext).popUntil((route) => route.isFirst);
+          onAnalytics?.call();
+          return;
+        }
+        if (selection is! WindowsAdminPage) return;
+        if (selection == WindowsAdminPage.dashboard) {
+          Navigator.of(moduleContext).popUntil((route) => route.isFirst);
+          return;
+        }
+        final lock = _windowsAdminModuleLock(selection);
+        if (lock != null) {
+          final unlocked = await _requireWindowsSectionPassword(
+            moduleContext,
+            lock,
+            _windowsAdminModuleTitle(selection),
+          );
+          if (!unlocked || !moduleContext.mounted) return;
+        }
+        final next = _windowsAdminModule(selection);
+        await Navigator.of(moduleContext).pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (appearanceContext) {
+              WindowsAppearance.watch(appearanceContext);
+              return _wrapWindowsAdminModule(next, onAnalytics: onAnalytics);
+            },
+          ),
+        );
+      },
+      child: page,
+    ),
+  );
+}
 Widget _windowsSharedAdminSidebar(BuildContext context, {required ValueChanged<WindowsAdminPage> onSelected,
   required VoidCallback onLogout, VoidCallback? onAnalytics}) => WindowsAdminSidebar(
     onSelected: onSelected, onLogout: onLogout,
@@ -1904,7 +1954,7 @@ Future<Object?> _showWindowsAdminDrawer(BuildContext context, {
     barrierDismissible: true,
     barrierLabel: 'Admin navigation',
     barrierColor: Colors.black.withOpacity(0.62),
-    transitionDuration: const Duration(milliseconds: 280),
+    transitionDuration: Duration.zero,
     pageBuilder: (dialogContext, animation, secondaryAnimation) => SafeArea(
       child: Align(
         alignment: Alignment.centerLeft,
@@ -5318,6 +5368,33 @@ void _handleLoginBack(bool didPop) {
     }
     setState(() => _isSavingNotice = true);
     try {
+      final cloud = await CentralSchoolCloud.saved();
+      final driveLinked = (cloud['email']?.toString().trim().isNotEmpty ?? false) &&
+          (cloud['scriptUrl']?.toString().trim().isNotEmpty ?? false);
+      if (!driveLinked) {
+        if (!mounted) return;
+        setState(() => _isSavingNotice = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          backgroundColor: WindowsAppearance.background(Colors.redAccent),
+          content: const Text('Google Drive link nahi hai. Notice send karne ke liye pehle Settings me Google Drive link karein.'),
+        ));
+        return;
+      }
+
+      final studentSnap = await FirebaseFirestore.instance.collection('students').get();
+      final hasStudents = studentSnap.docs.any((d) {
+        final data = d.data();
+        return data['deleted'] != true && data['isDeleted'] != true && data['archived'] != true;
+      });
+      if (!hasStudents) {
+        if (!mounted) return;
+        setState(() => _isSavingNotice = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          backgroundColor: WindowsAppearance.background(Colors.redAccent),
+          content: const Text('School me koi student nahi hai. Notice send karne ke liye pehle student add karein.'),
+        ));
+        return;
+      }
 
       final id = _editingNoticeId ?? 'NOTICE-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 30)}';
       final scheduledAt = _noticeScheduledAt;
@@ -5928,7 +6005,7 @@ Future<void> _printIdCard() async {
           await Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (appearanceContext) {
               WindowsAppearance.watch(appearanceContext);
-              return module;
+              return _wrapWindowsAdminModule(module, onAnalytics: _openAdminAnalyticsGate);
             }));
         }
       }
@@ -5953,7 +6030,7 @@ Future<void> _printIdCard() async {
       if (!unlocked || !mounted) return;
 
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  page; }),
+        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return _wrapWindowsAdminModule(page, onAnalytics: _openAdminAnalyticsGate); }),
       );
     } finally {
       _navBusy = false;
@@ -6004,7 +6081,7 @@ Future<void> _printIdCard() async {
                   ),
                   SizedBox(height: 2),
                   Text(
-                    'Vidya Saarthi AI • School Management',
+                    'Vidya Saarthi • School Management',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontFamily: 'Segoe UI', 
@@ -8468,7 +8545,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
         await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
           builder: (appearanceContext) {
             WindowsAppearance.watch(appearanceContext);
-            return module;
+            return _wrapWindowsAdminModule(module);
           }));
       }
     } finally {
@@ -8480,8 +8557,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
     if (_analyticsNavBusy) return;
     _analyticsNavBusy = true;
     try {
-      WindowsAdminSecurity.clearPanelSession();
-      await Navigator.of(context).pushReplacement(
+      await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  const AdminSettingsScreen(); },
         ),
@@ -8508,7 +8584,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
 
       WindowsAdminSecurity.clearPanelSession();
       await Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  page; }),
+        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return _wrapWindowsAdminModule(page); }),
       );
     } finally {
       _analyticsNavBusy = false;
@@ -12818,6 +12894,9 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
       backgroundColor: WindowsAppearance.background(const Color(0xFF0B141A)),
       appBar: AppBar(
         backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
+        automaticallyImplyLeading: windowsAdminLeadingButton(context) == null,
+        leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
+        leading: windowsAdminLeadingButton(context),
         title: const Text('Fees Collection'),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -14062,6 +14141,7 @@ errorBuilder: (
     );
 
     final fatherCtrl = TextEditingController(text: data['fatherName']?.toString() ?? data['parentName']?.toString() ?? '');
+    String gender = windowsNormalizeGender(data['gender']);
 
     final designationCtrl = TextEditingController(
       text: data['designation']?.toString() ??
@@ -14396,6 +14476,13 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 10),
+                      WindowsGenderDropdownField(
+                        value: gender,
+                        enabled: !saving,
+                        decoration: input('Gender', Icons.wc_rounded),
+                        onChanged: (v) => setDialogState(() => gender = v),
                       ),
                       const SizedBox(height: 10),
                       Row(
@@ -14749,6 +14836,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                               'oldPhone':
                                   oldPhone,
                               'name': name,
+                              if (gender.isNotEmpty) 'gender': gender,
                               'fatherName': fatherCtrl.text.trim(),
                               'designation':
                                   designationCtrl
@@ -14761,6 +14849,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                       .text
                                       .trim(),
                               'phone': phone,
+                              if (gender.isNotEmpty) 'gender': gender,
                               'email':
                                   emailCtrl.text
                                       .trim(),
@@ -14806,6 +14895,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                 'action':
                                     'add_teacher',
                                 'name': name,
+                                if (gender.isNotEmpty) 'gender': gender,
                               'fatherName': fatherCtrl.text.trim(),
                                 'designation':
                                     designationCtrl
@@ -14877,6 +14967,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                       .text
                                       .trim(),
                               'phone': phone,
+                              if (gender.isNotEmpty) 'gender': gender,
                               'email':
                                   emailCtrl.text
                                       .trim(),
@@ -15726,7 +15817,19 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                   );
                 }
 
-                return ListView.builder(
+                return Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                      child: WindowsGenderRatioCard(
+                        records: docs.map((d) => Map<String, dynamic>.from(d.data() as Map)).toList(),
+                        title: 'Teachers Gender Ratio',
+                        subtitle: 'Teachers',
+                        compact: true,
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView.builder(
                   padding:
                       const EdgeInsets.all(
                     14,
@@ -15849,7 +15952,10 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                       ),
                     );
                   },
-                );
+                ),
+              ),
+            ],
+          );
               },
             ),
           ),
@@ -15898,6 +16004,7 @@ class _AddTeacherScreenState
 
   final _dobCtrl =
       TextEditingController();
+  String _gender = '';
 
   final _joiningCtrl =
       TextEditingController();
@@ -16252,6 +16359,7 @@ class _AddTeacherScreenState
         'action': 'add_teacher',
         if (requestedTeacherId != null) 'teacherId': requestedTeacherId,
         'name': name,
+        if (_gender.isNotEmpty) 'gender': _gender,
         'fatherName': _fatherCtrl.text.trim(),
         'designation':
             _designationCtrl
@@ -16336,6 +16444,7 @@ class _AddTeacherScreenState
         'teacherId':
             createdTeacherId,
         'name': name,
+        if (_gender.isNotEmpty) 'gender': _gender,
         'fatherName': _fatherCtrl.text.trim(),
         'designation':
             _designationCtrl
@@ -16666,6 +16775,15 @@ class _AddTeacherScreenState
                     ],
                   ),
 
+                  const SizedBox(
+                    height: 11,
+                  ),
+                  WindowsGenderDropdownField(
+                    value: _gender,
+                    enabled: !_saving,
+                    decoration: _field('Gender', Icons.wc_rounded),
+                    onChanged: (v) => setState(() => _gender = v),
+                  ),
                   const SizedBox(
                     height: 11,
                   ),
@@ -17011,6 +17129,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     final dobCtrl = TextEditingController();
     String selectedClass = _selectedClassFilter == 'All Classes' ? 'Class 1' : _selectedClassFilter;
     String hostelFacility = 'No';
+    String selectedGender = '';
     List<int>? selectedPhotoBytes;
     bool isSaving = false;
 
@@ -17111,6 +17230,13 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                           const SizedBox(width: 10),
                           Expanded(child: WindowsDateOfBirthField(controller: admissionDateCtrl, isBirthDate: false, style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Admission Date'))),
                         ],
+                      ),
+                      const SizedBox(height: 10),
+                      WindowsGenderDropdownField(
+                        value: selectedGender,
+                        enabled: !isSaving,
+                        decoration: _inputDecoration('Gender'),
+                        onChanged: (v) => setDlgState(() => selectedGender = v),
                       ),
                       const SizedBox(height: 10),
                       WindowsDateOfBirthField(controller: dobCtrl, style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)), decoration: _inputDecoration('Date of Birth (DD/MM/YYYY)')),
@@ -17303,6 +17429,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                                 body: jsonEncode({
                                   'action': 'add_student',
                                   'name': name,
+                                  if (selectedGender.isNotEmpty) 'gender': selectedGender,
                                   'parentName': parent,
                                   'motherName': motherCtrl.text.trim(),
                                   'studentClass': selectedClass,
@@ -17382,6 +17509,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                               },
                               'mobileStableId': SchoolPersonIdentity.newGeneration(),
                               'name': name,
+                              if (selectedGender.isNotEmpty) 'gender': selectedGender,
                               'parentName': parent,
                               'motherName': motherCtrl.text.trim(),
                               'class': selectedClass,
@@ -17936,6 +18064,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     String selectedPhotoMimeType = 'image/jpeg';
     final rawHostel = (data['hostelFacility']?.toString().trim() ?? '').toLowerCase();
     String hostelFacility = rawHostel == 'yes' ? 'Yes' : 'No';
+    String selectedGender = windowsNormalizeGender(data['gender']);
     bool saving = false;
 
     showDialog(
@@ -18168,6 +18297,13 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                         decoration: _dialogInput('Admission Date'),
                       ),
                       const SizedBox(height: 8),
+                      WindowsGenderDropdownField(
+                        value: selectedGender,
+                        enabled: !saving,
+                        decoration: _dialogInput('Gender'),
+                        onChanged: (v) => setDialogState(() => selectedGender = v),
+                      ),
+                      const SizedBox(height: 8),
                       WindowsDateOfBirthField(controller: dobCtrl,
                         style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                         decoration: _dialogInput('Date of Birth'),
@@ -18250,6 +18386,7 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                   body: jsonEncode({
                                     'action': 'edit_student',
                                     'name': nameCtrl.text.trim(),
+                                    if (selectedGender.isNotEmpty) 'gender': selectedGender,
                                     'parentName': parentCtrl.text.trim(),
                                     'studentClass': studentClass,
                                     'roll': rollNo,
@@ -18295,6 +18432,7 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                 final updateData = <String, dynamic>{
                                   'name': nameCtrl.text.trim(),
                                   'parentName': parentCtrl.text.trim(),
+                                  if (selectedGender.isNotEmpty) 'gender': selectedGender,
                                   'parentContact': contactCtrl.text.trim(),
                                   'guardianEmail': emailCtrl.text.trim(),
                                   'parentEmail': emailCtrl.text.trim(),
@@ -18377,6 +18515,9 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
       backgroundColor: WindowsAppearance.background(const Color(0xFF121B22)),
       appBar: AppBar(
         backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
+        automaticallyImplyLeading: windowsAdminLeadingButton(context) == null,
+        leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
+        leading: windowsAdminLeadingButton(context),
         title: const Text('Student Directory Records'),
         actions: [TextButton.icon(
             onPressed: _openAddStudentDialog,
@@ -18539,7 +18680,21 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                   return aRoll.compareTo(bRoll);
                 });
 
-                return ListView.builder(
+                return Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+                      child: WindowsGenderRatioCard(
+                        records: docs.map((d) => Map<String, dynamic>.from(d.data() as Map)).toList(),
+                        title: _selectedClassFilter == 'All Classes'
+                            ? 'All Students Gender Ratio'
+                            : '$_selectedClassFilter Gender Ratio',
+                        subtitle: 'Students',
+                        compact: true,
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView.builder(
                   padding: const EdgeInsets.all(12),
                   itemCount: docs.length,
                   itemBuilder: (context, index) {
@@ -18647,7 +18802,10 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                       ),
                     );
                   },
-                );
+                ),
+              ),
+            ],
+          );
               },
             ),
           ),
@@ -18684,10 +18842,10 @@ class PasswordManagementScreen extends StatelessWidget {
         title: const Text('Password Management'),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
+            constraints: const BoxConstraints(maxWidth: 1450),
             child: const _WindowsSectionPasswordLocksPanel(),
           ),
         ),
@@ -19311,14 +19469,9 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
       body: _loading
           ? Center(
               child: CircularProgressIndicator(color: WindowsAppearance.foreground(Color(0xFF00A884))))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(18),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 900),
-                  child: Column(
-                    children: [
-                      Container(
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final driveCard = Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
@@ -19494,24 +19647,71 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                             ],
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 14),
-                      const WindowsLicenseSettingsPanel(),
-                      if(!widget.connectionsOnly)const PromotionPolicySwitch(),
-                      const SizedBox(height: 14),
-                      if(!widget.connectionsOnly)const WindowsLocalStorageCard(),
-                      const SizedBox(height: 14),
-                      if(!widget.connectionsOnly)const _AdvancedStudentUidSettingsPanel(),
-                      if (!widget.connectionsOnly) ...[
-                        const SizedBox(height: 20),
-                        OutlinedButton.icon(icon: const Icon(Icons.restore_rounded),
-                          label: const Text('Reset app settings'),
-                          onPressed: () => WindowsPreferencesReset.confirmAndReset(context)),
-                      ],
-                    ],
+                      );
+                final resetButton = OutlinedButton.icon(
+                  icon: const Icon(Icons.restore_rounded),
+                  label: const Text('Reset app settings'),
+                  onPressed: () => WindowsPreferencesReset.confirmAndReset(context),
+                );
+                final twoCol = !widget.connectionsOnly && constraints.maxWidth >= 960;
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1450),
+                      child: twoCol
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    children: [
+                                      driveCard,
+                                      const SizedBox(height: 16),
+                                      const WindowsLocalStorageCard(),
+                                      const SizedBox(height: 16),
+                                      const WindowsLicenseSettingsPanel(),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 18),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      const _AdvancedStudentUidSettingsPanel(),
+                                      const SizedBox(height: 16),
+                                      const PromotionPolicySwitch(),
+                                      const SizedBox(height: 18),
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: resetButton,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              children: [
+                                driveCard,
+                                const SizedBox(height: 14),
+                                const WindowsLicenseSettingsPanel(),
+                                if (!widget.connectionsOnly) const PromotionPolicySwitch(),
+                                const SizedBox(height: 14),
+                                if (!widget.connectionsOnly) const WindowsLocalStorageCard(),
+                                const SizedBox(height: 14),
+                                if (!widget.connectionsOnly) const _AdvancedStudentUidSettingsPanel(),
+                                if (!widget.connectionsOnly) ...[
+                                  const SizedBox(height: 20),
+                                  resetButton,
+                                ],
+                              ],
+                            ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
     );
   }
@@ -19652,9 +19852,20 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
                 'storageMode': 'oauth_drive',
                 'scriptUrl': '',
                 if (connectedEmail.isNotEmpty) 'googleEmail': connectedEmail,
+                if (verifiedGoogleProfileImageUrl(oauthAccount.photoUrl))
+                  'googlePhotoUrl': oauthAccount.photoUrl,
               },
               expectedUid: managed['uid'],
             );
+            try {
+              await WindowsGoogleProfileStore().save(
+                oauthAccount,
+                uid: managed['uid']?.toString() ?? '',
+                school: managed['schoolId']?.toString() ?? '',
+                email: managed['email']?.toString() ?? '',
+                isCurrent: () async => mounted,
+              );
+            } catch (_) {}
             try {
               await ManagedSchoolSession.call('managed/session');
             } catch (_) {}
@@ -19683,6 +19894,22 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
 
       final account = await auth.authorize(script: false, appsScriptOnly: true);
       if (!mounted) return;
+      if (verifiedGoogleProfileImageUrl(account.photoUrl)) {
+        try {
+          await CentralSchoolCloud.updateSession(
+            managed['schoolId'],
+            {'googlePhotoUrl': account.photoUrl},
+            expectedUid: managed['uid'],
+          );
+          await WindowsGoogleProfileStore().save(
+            account,
+            uid: managed['uid']?.toString() ?? '',
+            school: managed['schoolId']?.toString() ?? '',
+            email: managed['email']?.toString() ?? '',
+            isCurrent: () async => mounted,
+          );
+        } catch (_) {}
+      }
 
       setState(() {
         _step = 2;
@@ -20559,20 +20786,58 @@ class _WindowsSectionPasswordLocksPanelState
               height: 1.45,
             ),
           ),
-          const WindowsSettingsPanel(lockRowOnly:true),
-          const SizedBox(height: 8),
-          const WindowsAdminPasswordCard(),
-          const SizedBox(height: 8),
-          if (_loading)
-            Padding(
-              padding: EdgeInsets.only(top: 18),
-              child: Center(
-                child: CircularProgressIndicator(color: WindowsAppearance.foreground(Color(0xFF00D9A5))),
-              ),
-            )
-          else
-            for (final definition in _windowsSectionLockDefinitions)
-              _row(definition),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoCol = constraints.maxWidth >= 860;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (twoCol)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: const [
+                        Expanded(child: WindowsSettingsPanel(lockRowOnly: true)),
+                        SizedBox(width: 14),
+                        Expanded(child: WindowsAdminPasswordCard()),
+                      ],
+                    )
+                  else ...const [
+                    WindowsSettingsPanel(lockRowOnly: true),
+                    SizedBox(height: 8),
+                    WindowsAdminPasswordCard(),
+                  ],
+                  const SizedBox(height: 12),
+                  if (_loading)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 18),
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          color: WindowsAppearance.foreground(const Color(0xFF00D9A5)),
+                        ),
+                      ),
+                    )
+                  else if (twoCol)
+                    for (var i = 0; i < _windowsSectionLockDefinitions.length; i += 2)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _row(_windowsSectionLockDefinitions[i])),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: i + 1 < _windowsSectionLockDefinitions.length
+                                ? _row(_windowsSectionLockDefinitions[i + 1])
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      )
+                  else
+                    for (final definition in _windowsSectionLockDefinitions)
+                      _row(definition),
+                ],
+              );
+            },
+          ),
         ],
       ),
     );
@@ -21257,11 +21522,19 @@ class _AdvancedStudentUidSettingsPanelState
               style: TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.w800,
                 color: WindowsAppearance.foreground(Colors.white)),
             ),
-            Text(
-              _universalSchoolName.isEmpty
-                ? 'Save your school name in School Profile first.'
-                : 'School: $_universalSchoolName',
-              style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white60)),
+            StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: _schoolProfileCacheRef().snapshots(),
+              builder: (context, snapshot) {
+                final profile = _mergeSchoolProfile(snapshot.data?.data());
+                final liveName = _schoolName(profile).trim();
+                final displayName = liveName.isNotEmpty ? liveName : _universalSchoolName;
+                return Text(
+                  displayName.isEmpty
+                      ? 'Save your school name in School Profile first.'
+                      : 'School: $displayName',
+                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white60)),
+                );
+              },
             ),
             const SizedBox(height: 6),
             Text(
@@ -21282,8 +21555,16 @@ class _AdvancedStudentUidSettingsPanelState
             if (_universalStatus?['counters'] is Map)
               Text('Cloudflare next serials: STU ${(_universalStatus!['counters'] as Map)['STU']} · TCH ${(_universalStatus!['counters'] as Map)['TCH']} · STF ${(_universalStatus!['counters'] as Map)['STF']}',
                 style: TextStyle(color: WindowsAppearance.foreground(Colors.white70),fontSize:11)),
-            TextButton.icon(onPressed: _universalStatusLoading ? null : _fetchUniversalUidStatus,
-              icon: const Icon(Icons.refresh),label: const Text('Refresh Cloudflare UID status')),
+            TextButton.icon(
+              onPressed: _universalStatusLoading
+                  ? null
+                  : () {
+                      _fetchUidTestSettings();
+                      _fetchUniversalUidStatus();
+                    },
+              icon: const Icon(Icons.refresh),
+              label: const Text('Refresh'),
+            ),
             const SizedBox(height: 14),
             TextField(
               controller: _uidStartController,
@@ -24184,22 +24465,26 @@ class _ExamCenterScreenState extends State<ExamCenterScreen> {
       backgroundColor: WindowsAppearance.background(const Color(0xFF1C3449)),
       appBar: AppBar(
         backgroundColor: WindowsAppearance.background(const Color(0xFF203B50)),
+        automaticallyImplyLeading: windowsAdminLeadingButton(context) == null,
+        leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
+        leading: windowsAdminLeadingButton(context),
         title: const Text('Exam Center',
             style: TextStyle(fontFamily:'Segoe UI',fontWeight:FontWeight.w800)),
         elevation: 0,
         actions: [
-          DropdownButton<String>(
-            value: sessions.contains(_sessionFilter) ? _sessionFilter : '',
-            underline: const SizedBox.shrink(),
-            items: [
-              const DropdownMenuItem(value:'',child:Text('All Sessions')),
-              for (final session in sessions)
-                DropdownMenuItem(value:session,child:Text(session)),
-            ],
-            onChanged:(value)=>setState(() {
-              _sessionFilter=value??''; _classFilter=''; _selectedPromotionExamId='';
-            }),
-          ),
+          if (sessions.length > 1)
+            DropdownButton<String>(
+              value: sessions.contains(_sessionFilter) ? _sessionFilter : '',
+              underline: const SizedBox.shrink(),
+              items: [
+                const DropdownMenuItem(value:'',child:Text('All Sessions')),
+                for (final session in sessions)
+                  DropdownMenuItem(value:session,child:Text(session)),
+              ],
+              onChanged:(value)=>setState(() {
+                _sessionFilter=value??''; _classFilter=''; _selectedPromotionExamId='';
+              }),
+            ),
           const SizedBox(width:10),
           TextButton.icon(
             onPressed: _showInsights,
@@ -25142,6 +25427,9 @@ class _WindowsSchoolExpensesScreenState extends State<WindowsSchoolExpensesScree
     return Scaffold(
       backgroundColor: WindowsAppearance.background(const Color(0xFF0B141A)),
       appBar: AppBar(
+        automaticallyImplyLeading: widget.history || windowsAdminLeadingButton(context) == null,
+        leadingWidth: !widget.history && windowsAdminLeadingButton(context) != null ? 64 : null,
+        leading: widget.history ? null : windowsAdminLeadingButton(context),
         title: Text(widget.history ? 'School Expense History' : windowsTr('expenses')),
         actions:[
           if (!widget.history) TextButton.icon(onPressed: _openHistory,

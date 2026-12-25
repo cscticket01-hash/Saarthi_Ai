@@ -1,3 +1,4 @@
+import 'windows_admin_sidebar.dart';
 import 'windows_support_history.dart';
 import '../sync/cloud_transfer_status.dart';
 import '../windows_sync_engine.dart';
@@ -1573,8 +1574,10 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
       currentPage: 'Attendance',
       child: Scaffold(
     appBar: AppBar(
+      automaticallyImplyLeading: !_liveDashboard || windowsAdminLeadingButton(context) == null,
+      leadingWidth: _liveDashboard && windowsAdminLeadingButton(context) != null ? 64 : null,
+      leading: _liveDashboard ? windowsAdminLeadingButton(context) : BackButton(onPressed:()=>_switchAttendanceView(true)),
       title: Text(_liveDashboard ? 'Attendance' : 'Attendance Reports'),
-      leading: _liveDashboard ? null : BackButton(onPressed:()=>_switchAttendanceView(true)),
       actions: [
         IconButton(tooltip: 'Refresh local attendance', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh))],
     ),
@@ -2072,7 +2075,11 @@ class _WindowsSupportScreenState extends State<WindowsSupportScreen> {
 
   @override
   Widget build(BuildContext context) { WindowsAppearance.watch(context); return  Scaffold(
-    appBar: AppBar(title: const Text('App Support'), actions: [TextButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => WindowsComplaintHistory(onResolved: _inbox.acceptResolvedTicket))), icon: const Icon(Icons.history), label: const Text('Complaint history'))]),
+    appBar: AppBar(
+      automaticallyImplyLeading: windowsAdminLeadingButton(context) == null,
+      leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
+      leading: windowsAdminLeadingButton(context),
+      title: const Text('App Support'), actions: [TextButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => WindowsComplaintHistory(onResolved: _inbox.acceptResolvedTicket))), icon: const Icon(Icons.history), label: const Text('Complaint history'))]),
     body: Stack(children: [SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(28, 28, 92, 28),
       child: Align(

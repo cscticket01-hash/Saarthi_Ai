@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'windows_gender_ratio.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -122,6 +123,7 @@ class _WindowsManagementAccessScreenState
         TextEditingController(text: existing?['mobile']?.toString() ?? '');
     var role = existing?['designation']?.toString() ?? 'Principal';
     if (!_roles.contains(role)) role = 'Committee Member';
+    var gender = windowsNormalizeGender(existing?['gender']);
     var photoUrl = existing?['photoUrl']?.toString() ?? '';
     var saving = false;
     String? err;
@@ -198,6 +200,12 @@ class _WindowsManagementAccessScreenState
                           : (v) {
                               if (v != null) setDlg(() => role = v);
                             },
+                    ),
+                    const SizedBox(height: 10),
+                    WindowsGenderDropdownField(
+                      value: gender,
+                      enabled: !saving,
+                      onChanged: (v) => setDlg(() => gender = v),
                     ),
                     const SizedBox(height: 10),
                     TextField(
@@ -313,6 +321,7 @@ class _WindowsManagementAccessScreenState
         'name': cleanName,
         'role': isPrincipal ? 'Principal' : 'Committee',
         'designation': role.toUpperCase(),
+        if (gender.isNotEmpty) 'gender': gender,
         'mobile': cleanMobile,
         'photoUrl': photoUrl,
         'accessToken': _newToken(),
@@ -328,6 +337,7 @@ class _WindowsManagementAccessScreenState
           'name': cleanName,
           'role': isPrincipal ? 'Principal' : 'Committee',
           'designation': role.toUpperCase(),
+          if (gender.isNotEmpty) 'gender': gender,
           'mobile': cleanMobile,
           'photoUrl': photoUrl,
           'allowGeofenceAttendance': isPrincipal,

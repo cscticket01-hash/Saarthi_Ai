@@ -200,7 +200,7 @@ class _VidyaSaarthiStartupSplashState extends State<VidyaSaarthiStartupSplash>
               ),
               const SizedBox(height: 18),
               Text(
-                'VIDYA SAARTHI AI',
+                'VIDYA SAARTHI',
                 style: TextStyle(
                   fontFamily: 'Segoe UI',
                   color: titleColor,

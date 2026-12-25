@@ -297,7 +297,7 @@ function VS_legacyDoGet(e) {
 
   return jsonResponse({
     success: true,
-    message: "Saarthi AI School API is running",
+    message: "Vidya Saarthi School API is running",
     version: SAARTHI_BACKEND_VERSION,
     healthCheck: "?action=health_check",
     actions: [
@@ -9304,7 +9304,7 @@ function VS_staffCategory(role){
 function VS_staffRecord(stable,token,recordId,role){
  const directory=VS_get('school_settings','staff_payroll_directory')||{},rows=Array.isArray(directory.staff)?directory.staff:[];
  const matches=rows.filter(p=>p&&p.mobileStableId===stable&&(!recordId||p.id===recordId)&&
-  p.mobileLinkToken===token&&p.active!==false&&p.deleted!==true&&p._syncDeleted!==true&&VS_staffCategory(p.role)===role);
+  p.mobileLinkToken===token&&p.active!==false&&p.inactive!==true&&p.deleted!==true&&p.isDeleted!==true&&p.archived!==true&&p._syncDeleted!==true&&VS_staffCategory(p.role)===role);
  if(matches.length!==1)throw new Error('This staff QR is not active or its school record changed');
  return Object.assign({},matches[0],{id:matches[0].id,schoolId:school});
 }
@@ -9317,7 +9317,7 @@ function VS_person(b){
  let p=VS_get(col,personId);if(!p||p.mobileLinkToken!==token){
   const found=VS_query(col,'mobileLinkToken',token);p=found.length===1?found[0]:null;
  }
- if(!p||p.active===false||p.inactive===true||p.deleted===true||p._syncDeleted===true||p.mobileLinkToken!==token)throw new Error('This QR does not belong to the active school');
+ if(!p||p.active===false||p.inactive===true||p.deleted===true||p.isDeleted===true||p.archived===true||p._syncDeleted===true||p.mobileLinkToken!==token)throw new Error('This QR does not belong to the active school');
  // Legacy document IDs still require the exact active row and token.
  if(personId!==p.id&&personId!==p.mobileStableId)throw new Error('School person identity changed; scan the new ID');
  return {person:p,role:type};
@@ -9335,7 +9335,7 @@ function VS_session(b){
   if(!person||person.mobileLinkToken!==doc.linkToken){
    const found=VS_query(col,'mobileLinkToken',doc.linkToken);person=found.length===1?found[0]:null;
   }
-  if(!person||person.active===false||person.inactive===true||person.deleted===true||person._syncDeleted===true||person.mobileLinkToken!==doc.linkToken||
+  if(!person||person.active===false||person.inactive===true||person.deleted===true||person.isDeleted===true||person.archived===true||person._syncDeleted===true||person.mobileLinkToken!==doc.linkToken||
     person.mobileStableId&&person.mobileStableId!==doc.personId)throw new Error('School record or ID card was changed; scan again');
  }
  return {doc:doc,person:person,role:doc.role,personId:person.mobileStableId||doc.personId};

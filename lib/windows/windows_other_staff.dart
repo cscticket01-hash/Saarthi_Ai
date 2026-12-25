@@ -1,4 +1,6 @@
 /// Teachers & Other Office Staff directory UI and persistence helpers.
+import 'windows_admin_sidebar.dart';
+import 'windows_gender_ratio.dart';
 import 'windows_person_fields.dart';
 import 'windows_person_profile_screen.dart';
 import 'windows_employment_salary_profile.dart';
@@ -354,7 +356,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
           const SizedBox(height:12),
           Text(person['name']?.toString() ?? '',style:const TextStyle(fontWeight:FontWeight.bold)),
           Text('Employee ID: ${person['employeeId'] ?? person['id']}'),
-          const Text('Scan this QR in the Saarthi AI mobile app. Keep it private; it authorizes this staff account.'),
+          const Text('Scan this QR in the Vidya Saarthi mobile app. Keep it private; it authorizes this staff account.'),
         ])),
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))],
       ));
@@ -419,6 +421,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
       role = 'Other staff';
     }
     var photo = existing?['photoUrl']?.toString() ?? '', saving = false;
+    var gender = windowsNormalizeGender(existing?['gender']);
     String? problem;
     final changed = await showDialog<bool>(
       context: context,
@@ -547,6 +550,12 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     ),
                     const SizedBox(height: 10),
                     WindowsDateOfBirthField(controller: birth, enabled: !saving),
+                    const SizedBox(height: 10),
+                    WindowsGenderDropdownField(
+                      value: gender,
+                      enabled: !saving,
+                      onChanged: (v) => setD(() => gender = v),
+                    ),
                     const SizedBox(height: 10),
                     WindowsDateOfBirthField(
                       controller: joining, isBirthDate: false, enabled: !saving,
@@ -711,6 +720,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                             ...?existing,
                             'salaryProfile':salaryProfile,
                             'name': name.text,
+                            if (gender.isNotEmpty) 'gender': gender,
                             'employeeId': internalEmployeeId,
                             'role': role,
                             'designation': department.text,
@@ -762,7 +772,12 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
       return name.contains(query) || desig.contains(query) || cat.contains(query);
     }).toList();
     return Scaffold(
-    appBar: AppBar(title: const Text('Teachers & Other Staff')),
+    appBar: AppBar(
+      automaticallyImplyLeading: windowsAdminLeadingButton(context) == null,
+      leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
+      leading: windowsAdminLeadingButton(context),
+      title: const Text('Teachers & Other Staff'),
+    ),
     body: Column(
       children: [
         SingleChildScrollView(
@@ -793,6 +808,13 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          WindowsGenderRatioCard(
+                            records: staff,
+                            title: 'Other Office Staff Ratio',
+                            subtitle: 'Staff Gender',
+                            compact: true,
+                          ),
+                          const SizedBox(height: 12),
                           Row(
                             children: [
                               Expanded(

@@ -197,7 +197,7 @@ class _DeveloperLoginShellState extends State<DeveloperLoginShell>
                                 runSpacing: 6,
                                 children: [
                                   Text(
-                                    'Saarthi AI School App',
+                                    'Vidya Saarthi School App',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
@@ -250,22 +250,13 @@ class _DeveloperLoginShellState extends State<DeveloperLoginShell>
   Widget _brand({bool prominent = false}) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: prominent ? 66 : 48,
-            height: prominent ? 66 : 48,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF13C4EF), _blue],
-              ),
-              borderRadius: BorderRadius.circular(17),
-              boxShadow: const [
-                BoxShadow(color: Color(0x3351A7F8), blurRadius: 22),
-              ],
-            ),
-            child: Icon(
-              Icons.school_rounded,
-              size: prominent ? 36 : 27,
-              color: Colors.white,
+          ClipRRect(
+            borderRadius: BorderRadius.circular(17),
+            child: Image.asset(
+              'assets/vidya_saarthi_app_icon.png',
+              width: prominent ? 66 : 48,
+              height: prominent ? 66 : 48,
+              fit: BoxFit.cover,
             ),
           ),
           const SizedBox(width: 12),
@@ -273,7 +264,7 @@ class _DeveloperLoginShellState extends State<DeveloperLoginShell>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Saarthi AI',
+                'Vidya Saarthi',
                 style: TextStyle(
                   color: _ink,
                   fontWeight: FontWeight.w900,
@@ -387,10 +378,14 @@ class _DeveloperLoginShellState extends State<DeveloperLoginShell>
                     ),
                   ],
                 ),
-                child: const Icon(
-                  Icons.school_rounded,
-                  color: _blue,
-                  size: 48,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Image.asset(
+                    'assets/vidya_saarthi_app_icon.png',
+                    width: 64,
+                    height: 64,
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
             ),
@@ -459,7 +454,7 @@ class _DownloadSection extends StatelessWidget {
               SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Get Saarthi AI Apps',
+                  'Get Vidya Saarthi Apps',
                   style: TextStyle(
                     color: Color(0xFF162A55),
                     fontSize: 29,

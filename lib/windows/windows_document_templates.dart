@@ -1,3 +1,4 @@
+import 'windows_admin_sidebar.dart';
 import 'windows_sync_dependencies.dart';
 import '../windows_sync_engine.dart';
 import 'windows_id_card_inputs.dart';
@@ -2099,6 +2100,9 @@ class _SchoolDocumentTemplatesScreenState
   @override
   Widget build(BuildContext context) { WindowsAppearance.watch(context); return  Scaffold(
     appBar: AppBar(
+      automaticallyImplyLeading: windowsAdminLeadingButton(context) == null,
+      leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
+      leading: windowsAdminLeadingButton(context),
       title: const Text('School document templates'),
       actions: [
         IconButton(

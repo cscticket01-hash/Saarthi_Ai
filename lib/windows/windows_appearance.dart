@@ -8,6 +8,19 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 /// Device-only presentation preference; never enters a school database/outbox.
+class _InstantPageTransitionsBuilder extends PageTransitionsBuilder {
+  const _InstantPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => child;
+}
+
 class WindowsAppearance {
   static final brand = ValueNotifier<Color>(const Color(0xFFE87A5D));
   static String brandRevision = 'default';
@@ -255,6 +268,13 @@ class WindowsAppearance {
     final result = ThemeData(
       brightness: brightness,
       useMaterial3: true,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.windows: _InstantPageTransitionsBuilder(),
+          TargetPlatform.linux: _InstantPageTransitionsBuilder(),
+          TargetPlatform.macOS: _InstantPageTransitionsBuilder(),
+        },
+      ),
       fontFamily: font,
       fontFamilyFallback: const ['Nirmala UI', 'Segoe UI', 'Arial'],
       colorScheme: scheme,

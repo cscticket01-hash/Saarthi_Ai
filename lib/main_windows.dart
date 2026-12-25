@@ -151,7 +151,7 @@ class VidyaSaarthiWindowsApp extends StatelessWidget {
             Locale('as'),
           ],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          title: 'Vidya Saarthi AI',
+          title: 'Vidya Saarthi',
           debugShowCheckedModeBanner: false,
 
           themeMode: WindowsAppearance.mode.value,

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'windows_admin_sidebar.dart';
 import '../windows_connect/managed_school_session.dart';
 
 class WindowsMobileLoginCodes extends StatefulWidget {
@@ -124,6 +125,9 @@ class _WindowsMobileLoginCodesState extends State<WindowsMobileLoginCodes> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      automaticallyImplyLeading: windowsAdminLeadingButton(context) == null,
+      leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
+      leading: windowsAdminLeadingButton(context),
       title: const Text('Mobile Login Codes'),
       actions: [
         IconButton(

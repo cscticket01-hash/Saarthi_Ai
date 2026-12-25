@@ -52,6 +52,8 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
       _generation++;
       bytes = null;
       _load().catchError((Object _) {});
+    } else if (bytes == null) {
+      _load().catchError((Object _) {});
     }
   }
 

@@ -1,3 +1,4 @@
+import 'windows_admin_sidebar.dart';
 import 'windows_payment_confirmation.dart';
 import 'windows_employment_salary_profile.dart';
 import '../main_dashboard_screen_windows.dart' show WindowsSectionLocks;
@@ -1795,7 +1796,11 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     final paidCount=rows.where((r)=>StaffPayroll.paid(r)>=StaffPayroll.total(r)).length;
     final people=_staff.where((s)=>(_role=='All staff'||StaffPayroll.displayCategory(s)==_role)&&'${s['name']} ${s['employeeId']} ${s['id']} ${s['designation']}'.toLowerCase().contains(_search.toLowerCase())).toList();
     final dark=Theme.of(context);
-    return Theme(data:dark,child:Scaffold(appBar:AppBar(backgroundColor:WindowsAppearance.resolve(const Color(0xff0c233e)),
+    return Theme(data:dark,child:Scaffold(appBar:AppBar(
+      backgroundColor:WindowsAppearance.resolve(const Color(0xff0c233e)),
+      automaticallyImplyLeading: windowsAdminLeadingButton(context) == null,
+      leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
+      leading: windowsAdminLeadingButton(context),
       title: Row(children:[Icon(Icons.account_balance_wallet,color: WindowsAppearance.foreground(Colors.lightBlueAccent)),SizedBox(width:16),
         Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Staff Salary',style:TextStyle(fontFamily: 'Segoe UI', fontSize:25,fontWeight:FontWeight.bold)),
           Text('Manage monthly salaries for teachers, office staff and school workers.',style:TextStyle(fontFamily: 'Segoe UI', fontSize:12,color:WindowsAppearance.foreground(Colors.white70)))])]),

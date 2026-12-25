@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import 'windows_admin_sidebar.dart';
 import 'windows_appearance.dart';
 import 'windows_delete_password.dart';
 import 'windows_browser_print.dart';
@@ -686,6 +687,9 @@ class _WindowsStoreExtraFeesScreenState
       backgroundColor: bg,
       appBar: AppBar(
         backgroundColor: cardBg,
+        automaticallyImplyLeading: windowsAdminLeadingButton(context) == null,
+        leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
+        leading: windowsAdminLeadingButton(context),
         title: const Text('Store & Extra Fees'),
         bottom: TabBar(
           controller: _tabController,

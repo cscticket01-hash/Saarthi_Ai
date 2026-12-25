@@ -1143,6 +1143,7 @@ function createManagedSchools({mobileLoginOtpConfig=null,globalIdCardBucket=null
   if(!SCHOOL.test(b.schoolId||''))fail(400,'Invalid school ID');
   const state=await mobileState(b.schoolId),school=state.school,entitlement=state.entitlement;
   if(!school||school.managed!==true||school.deletedAt||!entitlement||!entitlement.active||entitlement.blocked)fail(403,'Unable to connect: school is unavailable');
+  if(school.storageReady===false)fail(403,'Google Drive is not linked on the school Windows app.');
   const e={...entitlement};
   if(e.status!=='trial'){const licence=state.licence;if(!licence||licence.revoked!==false||licence.schoolId!==b.schoolId)fail(403,'Unable to connect: school licence is inactive');const end=licence.expiresAt;e.expiresAt=typeof end?.toMillis==='function'?end.toMillis():Number(end||0);}
   const m={schoolId:b.schoolId,entitlement:e};

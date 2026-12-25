@@ -224,7 +224,7 @@ class _DeveloperLoginState extends State<_DeveloperLogin> {
             ),
             const SizedBox(height: 3),
             const Text(
-              'Saarthi AI School App',
+              'Vidya Saarthi School App',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Color(0xFF1268F3),
@@ -1424,12 +1424,20 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const SizedBox(height: 18),
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.school_rounded, color: _mint),
-                      SizedBox(width: 10),
-                      Text(
-                        'Saarthi AI',
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.asset(
+                          'assets/vidya_saarthi_app_icon.png',
+                          width: 28,
+                          height: 28,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Text(
+                        'Vidya Saarthi',
                         style: TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 18,
@@ -1508,7 +1516,7 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                               height: 42,
                               child: Row(
                                 children: [
-                                  const Expanded(child: Text('Saarthi AI')),
+                                  const Expanded(child: Text('Vidya Saarthi')),
                                   PopupMenuButton<int>(
                                     tooltip: 'Navigation',
                                     initialValue: _page,

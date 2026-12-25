@@ -296,7 +296,7 @@ function doGet(e) {
 
   return jsonResponse({
     success: true,
-    message: "Saarthi AI School API is running",
+    message: "Vidya Saarthi School API is running",
     version: SAARTHI_BACKEND_VERSION,
     healthCheck: "?action=health_check",
     actions: [

@@ -6,7 +6,71 @@ import 'windows_ui_localization.dart' as ui;
 
 enum WindowsAdminPage {
   dashboard, students, fees, storeExtra, exams, teachers, salary, support,
-  expenses, attendance, templates,
+  expenses, attendance, templates, mobileLoginCodes,
+}
+
+class WindowsAdminDrawerScope extends InheritedWidget {
+  const WindowsAdminDrawerScope({
+    super.key,
+    required this.openDrawer,
+    required super.child,
+  });
+
+  final VoidCallback openDrawer;
+
+  static VoidCallback? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<WindowsAdminDrawerScope>()?.openDrawer;
+
+  @override
+  bool updateShouldNotify(WindowsAdminDrawerScope oldWidget) =>
+      openDrawer != oldWidget.openDrawer;
+}
+
+Widget windowsAdminDrawerMenuButton(VoidCallback onPressed) => Material(
+      color: WindowsAppearance.background(Colors.transparent),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(13),
+        onTap: onPressed,
+        child: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: WindowsAppearance.gradientColors(
+                const [Color(0xFF00A884), Color(0xFF00C896)],
+              ),
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(13),
+            boxShadow: [
+              BoxShadow(
+                color: WindowsAppearance.shadow(
+                  const Color(0xFF00A884).withValues(alpha: 0.22),
+                ),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Icon(
+            Icons.menu_rounded,
+            color: WindowsAppearance.foreground(Colors.white),
+            size: 25,
+          ),
+        ),
+      ),
+    );
+
+Widget? windowsAdminLeadingButton(BuildContext context) {
+  final openDrawer = WindowsAdminDrawerScope.maybeOf(context);
+  if (openDrawer == null) return null;
+  return Center(
+    child: Padding(
+      padding: const EdgeInsets.only(left: 12),
+      child: windowsAdminDrawerMenuButton(openDrawer),
+    ),
+  );
 }
 
 /// Both the dashboard drawer and analytics rail use this exact navigation.
@@ -45,9 +109,9 @@ class WindowsAdminSidebar extends StatelessWidget {
               padding: const EdgeInsets.only(top: 4, bottom: 8),
               physics: const ClampingScrollPhysics(),
               children: [
-                for (final entry in const <(WindowsAdminPage?, String, String, IconData, Color)>[
+                for (final entry in const <(WindowsAdminPage, String, String, IconData, Color)>[
                   ...entries,
-                  (null, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
+                  (WindowsAdminPage.mobileLoginCodes, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
                 ]) Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   child: Material(
@@ -57,23 +121,12 @@ class WindowsAdminSidebar extends StatelessWidget {
                       side: BorderSide(color: WindowsAppearance.primary.withValues(alpha: .18)),
                     ),
                     child: ListTile(
-                      key: ValueKey('admin-nav-${entry.$1?.name ?? 'mobileLoginCodes'}'),
+                      key: ValueKey('admin-nav-${entry.$1.name}'),
                       leading: Icon(entry.$4, color: WindowsAppearance.primary),
                       title: ui.Text(entry.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 12.5, fontWeight: FontWeight.w800)),
                       subtitle: ui.Text(entry.$3, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 10, color: WindowsAppearance.foreground(Colors.white54))),
                       trailing: Icon(Icons.chevron_right_rounded, color: WindowsAppearance.primary),
-                      onTap: () {
-                        if (entry.$1 == null) {
-                          if (Scaffold.maybeOf(context)?.isDrawerOpen == true) {
-                            Scaffold.maybeOf(context)?.closeDrawer();
-                          }
-                          Navigator.of(context).push(MaterialPageRoute<void>(
-                            builder: (_) => const WindowsMobileLoginCodes(),
-                          ));
-                        } else {
-                          onSelected(entry.$1!);
-                        }
-                      },
+                      onTap: () => onSelected(entry.$1),
                     ),
                   ),
                 ),

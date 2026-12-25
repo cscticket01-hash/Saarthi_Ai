@@ -121,58 +121,202 @@ class _WindowsExamHistoryScreenState extends State<WindowsExamHistoryScreen> {
     return Scaffold(
       backgroundColor: WindowsAppearance.background(const Color(0xFF0B141A)),
       appBar: AppBar(
-        title: const Text('Exam History'),
+        backgroundColor: WindowsAppearance.background(const Color(0xFF111B21)),
+        elevation: 0,
+        title: const Text(
+          'Exam History',
+          style: TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.w800),
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh saved history',
             onPressed: _loading ? null : _load,
             icon: const Icon(Icons.refresh_rounded),
           ),
+          const SizedBox(width: 8),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const Text(
-            'Saved exams and results • All academic sessions • Read only',
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            decoration: const InputDecoration(
-              labelText: 'Search exam, class or session',
-              prefixIcon: Icon(Icons.search),
-            ),
-            onChanged: (value) => setState(() => _query = value),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            value: _session,
-            decoration: const InputDecoration(labelText: 'Academic session'),
-            items: [
-              const DropdownMenuItem(value: '', child: Text('All sessions')),
-              for (final session in sessions)
-                DropdownMenuItem(value: session, child: Text(session)),
-            ],
-            onChanged: (value) => setState(() => _session = value ?? ''),
-          ),
-          const SizedBox(height: 16),
-          if (_loading) const LinearProgressIndicator(),
-          if (_error != null)
-            ListTile(
-              title: Text(_error!),
-              trailing: TextButton(
-                onPressed: _load,
-                child: const Text('Retry'),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1100),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: WindowsAppearance.background(const Color(0xFF111B21)),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.08),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF00A884).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.history_edu_rounded,
+                            color: Color(0xFF00D9A5),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Saved Exam Records',
+                                style: TextStyle(
+                                  fontFamily: 'Segoe UI',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                'Archived exams and verified student results • Read only',
+                                style: TextStyle(
+                                  fontFamily: 'Segoe UI',
+                                  fontSize: 12,
+                                  color: WindowsAppearance.foreground(Colors.white60),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF00A884).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${exams.length} records',
+                            style: const TextStyle(
+                              fontFamily: 'Segoe UI',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF00D9A5),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            decoration: InputDecoration(
+                              hintText: 'Search exam, class or session',
+                              prefixIcon: const Icon(Icons.search_rounded),
+                              filled: true,
+                              fillColor: WindowsAppearance.background(const Color(0xFF0B141A)),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide(
+                                  color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.1),
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide(
+                                  color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.1),
+                                ),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                            ),
+                            onChanged: (value) => setState(() => _query = value),
+                          ),
+                        ),
+                        if (sessions.length > 1) ...[
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: sessions.contains(_session) ? _session : '',
+                              decoration: InputDecoration(
+                                labelText: 'Academic session',
+                                filled: true,
+                                fillColor: WindowsAppearance.background(const Color(0xFF0B141A)),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                              ),
+                              items: [
+                                const DropdownMenuItem(value: '', child: Text('All sessions')),
+                                for (final session in sessions)
+                                  DropdownMenuItem(value: session, child: Text(session)),
+                              ],
+                              onChanged: (value) => setState(() => _session = value ?? ''),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          Text('${exams.length} exam class records'),
-          if (!_loading && exams.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Text('No saved exams match this selection.'),
-            ),
-          for (final exam in exams) _examCard(exam),
-        ],
+              const SizedBox(height: 14),
+              if (_loading) const LinearProgressIndicator(),
+              if (_error != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.redAccent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.redAccent.withValues(alpha: 0.35)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(_error!)),
+                      TextButton(onPressed: _load, child: const Text('Retry')),
+                    ],
+                  ),
+                ),
+              if (!_loading && exams.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(36),
+                  decoration: BoxDecoration(
+                    color: WindowsAppearance.background(const Color(0xFF111B21)),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.08),
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.history_toggle_off_rounded,
+                        size: 38,
+                        color: WindowsAppearance.foreground(Colors.white38),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'No saved exams match this selection.',
+                        style: TextStyle(
+                          fontFamily: 'Segoe UI',
+                          color: WindowsAppearance.foreground(Colors.white60),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              for (final exam in exams) _examCard(exam),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -224,17 +368,50 @@ class _WindowsExamHistoryScreenState extends State<WindowsExamHistoryScreen> {
     );
     final passed = results.where((row) => row['result'] == 'PASS').length;
     final failed = results.where((row) => row['result'] == 'FAIL').length;
-    return Card(
-      child: ExpansionTile(
-        key: ValueKey('${exam['examId']}_${exam['academicSession']}'),
-        leading: const Icon(Icons.history_edu_rounded),
-        title: Text(
-          '${exam['examName'] ?? 'Exam'} • ${exam['studentClass'] ?? 'Class unavailable'}',
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: WindowsAppearance.background(const Color(0xFF111B21)),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.08),
         ),
-        subtitle: Text(
-          '${exam['academicSession'] ?? 'Session not recorded'} • ${_savedAt(exam)}\n'
-          '${results.length} results • $passed pass • $failed fail',
-        ),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: ValueKey('${exam['examId']}_${exam['academicSession']}'),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          leading: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: const Color(0xFF00A884).withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.history_edu_rounded, color: Color(0xFF00D9A5), size: 20),
+          ),
+          title: Text(
+            '${exam['examName'] ?? 'Exam'} • ${exam['studentClass'] ?? 'Class unavailable'}',
+            style: const TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.w700, fontSize: 14),
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Text(
+                  '${exam['academicSession'] ?? 'Session not recorded'} • ${_savedAt(exam)}',
+                  style: TextStyle(fontFamily: 'Segoe UI', fontSize: 12, color: WindowsAppearance.foreground(Colors.white60)),
+                ),
+                Text(
+                  '• ${results.length} results ($passed pass, $failed fail)',
+                  style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 12, color: Color(0xFF00D9A5), fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
         children: [
           if (results.isEmpty)
             const ListTile(
@@ -267,6 +444,7 @@ class _WindowsExamHistoryScreenState extends State<WindowsExamHistoryScreen> {
               ),
             ),
         ],
+      ),
       ),
     );
   }
