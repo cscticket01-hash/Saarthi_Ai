@@ -210,22 +210,23 @@ class WindowsGenderRatioCard extends StatelessWidget {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF00A884).withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        subtitle,
-                        style: const TextStyle(
-                          fontFamily: 'Segoe UI',
-                          color: Color(0xFF00D9A5),
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
+                    if (subtitle.trim().isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF00A884).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          subtitle,
+                          style: const TextStyle(
+                            fontFamily: 'Segoe UI',
+                            color: Color(0xFF00D9A5),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 10),

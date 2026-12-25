@@ -1879,11 +1879,11 @@ String _windowsAdminModuleTitle(WindowsAdminPage page) => page == WindowsAdminPa
     ? 'Mobile Login Codes'
     : WindowsAdminSidebar.entries.firstWhere((e) => e.$1 == page).$2;
 
-Widget _wrapWindowsAdminModule(Widget page, {VoidCallback? onAnalytics}) {
+Widget _wrapWindowsAdminModule(Widget page, {WindowsAdminPage? activePage, VoidCallback? onAnalytics}) {
   return Builder(
     builder: (moduleContext) => WindowsAdminDrawerScope(
       openDrawer: () async {
-        final selection = await _showWindowsAdminDrawer(moduleContext, allowAnalytics: onAnalytics != null);
+        final selection = await _showWindowsAdminDrawer(moduleContext, allowAnalytics: onAnalytics != null, activePage: activePage);
         if (!moduleContext.mounted) return;
         if (selection == _WindowsAdminDrawerAction.logout) {
           await _windowsConfirmLogout(moduleContext);
@@ -1913,7 +1913,7 @@ Widget _wrapWindowsAdminModule(Widget page, {VoidCallback? onAnalytics}) {
           MaterialPageRoute<void>(
             builder: (appearanceContext) {
               WindowsAppearance.watch(appearanceContext);
-              return _wrapWindowsAdminModule(next, onAnalytics: onAnalytics);
+              return _wrapWindowsAdminModule(next, activePage: selection, onAnalytics: onAnalytics);
             },
           ),
         );
@@ -1923,8 +1923,8 @@ Widget _wrapWindowsAdminModule(Widget page, {VoidCallback? onAnalytics}) {
   );
 }
 Widget _windowsSharedAdminSidebar(BuildContext context, {required ValueChanged<WindowsAdminPage> onSelected,
-  required VoidCallback onLogout, VoidCallback? onAnalytics}) => WindowsAdminSidebar(
-    onSelected: onSelected, onLogout: onLogout,
+  required VoidCallback onLogout, VoidCallback? onAnalytics, WindowsAdminPage? activePage}) => WindowsAdminSidebar(
+    onSelected: onSelected, onLogout: onLogout, activePage: activePage,
     header: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: _schoolProfileCacheRef().snapshots(), builder: (ctx, snapshot) {WindowsAppearance.watch(ctx);
         final profile = _mergeSchoolProfile(snapshot.data?.data());
@@ -1949,6 +1949,7 @@ enum _WindowsAdminDrawerAction { analytics, logout }
 
 Future<Object?> _showWindowsAdminDrawer(BuildContext context, {
   required bool allowAnalytics,
+  WindowsAdminPage? activePage,
 }) async {
   final navigator = Navigator.of(context, rootNavigator: true);
   final route = RawDialogRoute<Object>(
@@ -1972,6 +1973,7 @@ Future<Object?> _showWindowsAdminDrawer(BuildContext context, {
           backgroundColor: WindowsAppearance.presetId == 'midnight-glass'
               ? Colors.transparent : null,
           child: _windowsSharedAdminSidebar(dialogContext,
+            activePage: activePage,
             onAnalytics: allowAnalytics
                 ? () => navigator.pop(_WindowsAdminDrawerAction.analytics)
                 : null,
@@ -5986,7 +5988,7 @@ Future<void> _printIdCard() async {
     if (_navBusy) return;
     _navBusy = true;
     try {
-      final selection = await _showWindowsAdminDrawer(context, allowAnalytics: true);
+      final selection = await _showWindowsAdminDrawer(context, allowAnalytics: true, activePage: WindowsAdminPage.dashboard);
       if (!mounted) return;
       if (selection == _WindowsAdminDrawerAction.analytics) {
         _navBusy = false;
@@ -5999,14 +6001,14 @@ Future<void> _printIdCard() async {
         if (lock != null) {
           _navBusy = false;
           await _openAdminModule(_windowsAdminModule(selection),
-            sectionKey: lock, sectionTitle: _windowsAdminModuleTitle(selection));
+            sectionKey: lock, sectionTitle: _windowsAdminModuleTitle(selection), activePage: selection);
         } else {
           final module = selection == WindowsAdminPage.support
               ? WindowsSupportScreen(inbox: _developerInbox) : _windowsAdminModule(selection);
           await Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (appearanceContext) {
               WindowsAppearance.watch(appearanceContext);
-              return _wrapWindowsAdminModule(module, onAnalytics: _openAdminAnalyticsGate);
+              return _wrapWindowsAdminModule(module, activePage: selection, onAnalytics: _openAdminAnalyticsGate);
             }));
         }
       }
@@ -6019,6 +6021,7 @@ Future<void> _printIdCard() async {
     Widget page, {
     required String sectionKey,
     required String sectionTitle,
+    WindowsAdminPage? activePage,
   }) async {
     if (_navBusy) return;
     _navBusy = true;
@@ -6031,7 +6034,7 @@ Future<void> _printIdCard() async {
       if (!unlocked || !mounted) return;
 
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return _wrapWindowsAdminModule(page, onAnalytics: _openAdminAnalyticsGate); }),
+        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return _wrapWindowsAdminModule(page, activePage: activePage, onAnalytics: _openAdminAnalyticsGate); }),
       );
     } finally {
       _navBusy = false;
@@ -8540,13 +8543,13 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
       if (lock != null) {
         _analyticsNavBusy = false;
         await _openAnalyticsModule(module, sectionKey: lock,
-          sectionTitle: _windowsAdminModuleTitle(selection));
+          sectionTitle: _windowsAdminModuleTitle(selection), activePage: selection);
       } else {
         WindowsAdminSecurity.clearPanelSession();
         await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
           builder: (appearanceContext) {
             WindowsAppearance.watch(appearanceContext);
-            return _wrapWindowsAdminModule(module, onAnalytics: () {
+            return _wrapWindowsAdminModule(module, activePage: selection, onAnalytics: () {
               Navigator.of(appearanceContext).popUntil((route) => route.isFirst);
             });
           }));
@@ -8574,6 +8577,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
     Widget page, {
     required String sectionKey,
     required String sectionTitle,
+    WindowsAdminPage? activePage,
   }) async {
     if (_analyticsNavBusy) return;
     _analyticsNavBusy = true;
@@ -8587,7 +8591,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
 
       WindowsAdminSecurity.clearPanelSession();
       await Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return _wrapWindowsAdminModule(page); }),
+        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return _wrapWindowsAdminModule(page, activePage: activePage); }),
       );
     } finally {
       _analyticsNavBusy = false;
@@ -15539,6 +15543,10 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                   runSpacing: 8,
                   children: [
                     OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 38),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      ),
                       onPressed: () async {
                         final db = FirebaseFirestore.instance;
                         final snap = await db.collection('teachers_directory').get();
@@ -15563,6 +15571,8 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                     ),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 38),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                         backgroundColor: WindowsAppearance.primary,
                         foregroundColor: WindowsAppearance.onPrimary,
                         shape: RoundedRectangleBorder(
@@ -15601,10 +15611,8 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                       .snapshots(),
               builder:
                   (context, snapshot) {WindowsAppearance.watch(context);
-                if (snapshot
-                        .connectionState ==
-                    ConnectionState
-                        .waiting) {
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
                   return       Center(
                     child:
                         CircularProgressIndicator(
@@ -15776,7 +15784,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                     final ratioCard = WindowsGenderRatioCard(
                       records: docs.map((d) => Map<String, dynamic>.from(d.data() as Map)).toList(),
                       title: 'Gender Ratio',
-                      subtitle: 'Teachers',
+                      subtitle: '',
                       compact: true,
                     );
                     final listView = ListView.builder(

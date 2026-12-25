@@ -799,9 +799,11 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
           ),
         ),
         Expanded(
-          child: category == 'Teachers'
-              ? widget.teachers
-              : Column(
+          child: IndexedStack(
+            index: category == 'Teachers' ? 0 : 1,
+            children: [
+              widget.teachers,
+              Column(
                   children: [
                     Container(
                       width: double.infinity,
@@ -840,6 +842,10 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                             runSpacing: 8,
                             children: [
                               OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 38),
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                ),
                                 onPressed: () {
                                   final rows = staff.where((p) => p['active'] != false).toList();
                                   WindowsBulkIdDownloader.download(
@@ -855,6 +861,8 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                               ),
                               ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
+                                  minimumSize: const Size(0, 38),
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                   backgroundColor: WindowsAppearance.primary,
                                   foregroundColor: WindowsAppearance.onPrimary,
                                   shape: RoundedRectangleBorder(
@@ -888,11 +896,11 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                           final ratioCard = WindowsGenderRatioCard(
                             records: staff,
                             title: 'Gender Ratio',
-                            subtitle: 'Staff Gender',
+                            subtitle: '',
                             compact: true,
                           );
                           final listView = ListView(
-                            padding: const EdgeInsets.all(12),
+                            padding: EdgeInsets.all(wide ? 0 : 14),
                             children: [
                           for (final person in visibleStaff)
                             Material(
@@ -1018,6 +1026,8 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     ),
                   ],
                 ),
+            ],
+          ),
         ),
       ],
     ),

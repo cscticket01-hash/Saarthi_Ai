@@ -76,11 +76,12 @@ Widget? windowsAdminLeadingButton(BuildContext context) {
 /// Both the dashboard drawer and analytics rail use this exact navigation.
 class WindowsAdminSidebar extends StatelessWidget {
   const WindowsAdminSidebar({super.key, required this.header,
-    required this.onSelected, required this.onLogout});
+    required this.onSelected, required this.onLogout, this.activePage});
   static const double width = 320;
   final Widget header;
   final ValueChanged<WindowsAdminPage> onSelected;
   final VoidCallback onLogout;
+  final WindowsAdminPage? activePage;
   static const entries = <(WindowsAdminPage, String, String, IconData, Color)>[
     (WindowsAdminPage.dashboard, 'Dashboard', 'School overview & notices', Icons.dashboard_rounded, Color(0xFF00D9A5)),
     (WindowsAdminPage.students, 'Student Records', 'Students, profiles & ID cards', Icons.people_alt_rounded, Color(0xFF00A884)),
@@ -112,24 +113,35 @@ class WindowsAdminSidebar extends StatelessWidget {
                 for (final entry in const <(WindowsAdminPage, String, String, IconData, Color)>[
                   ...entries,
                   (WindowsAdminPage.mobileLoginCodes, 'Mobile Login Codes', 'Active school code requests', Icons.password_rounded, Colors.tealAccent),
-                ]) Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  child: Material(
-                    color: WindowsAppearance.primary.withValues(alpha: .07),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(color: WindowsAppearance.primary.withValues(alpha: .18)),
-                    ),
-                    child: ListTile(
-                      key: ValueKey('admin-nav-${entry.$1.name}'),
-                      leading: Icon(entry.$4, color: WindowsAppearance.primary),
-                      title: ui.Text(entry.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 12.5, fontWeight: FontWeight.w800)),
-                      subtitle: ui.Text(entry.$3, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 10, color: WindowsAppearance.foreground(Colors.white54))),
-                      trailing: Icon(Icons.chevron_right_rounded, color: WindowsAppearance.primary),
-                      onTap: () => onSelected(entry.$1),
-                    ),
+                ]) ...[
+                  Builder(
+                    builder: (context) {
+                      final isActive = entry.$1 == activePage;
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        child: Material(
+                          color: WindowsAppearance.primary.withValues(alpha: isActive ? .24 : .07),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(
+                              color: WindowsAppearance.primary.withValues(alpha: isActive ? .85 : .18),
+                              width: isActive ? 1.6 : 1.0,
+                            ),
+                          ),
+                          child: ListTile(
+                            key: ValueKey('admin-nav-${entry.$1.name}'),
+                            selected: isActive,
+                            leading: Icon(entry.$4, color: WindowsAppearance.primary),
+                            title: ui.Text(entry.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 12.5, fontWeight: isActive ? FontWeight.w900 : FontWeight.w800, color: isActive ? WindowsAppearance.foreground(Colors.white) : null)),
+                            subtitle: ui.Text(entry.$3, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 10, color: WindowsAppearance.foreground(isActive ? Colors.white70 : Colors.white54))),
+                            trailing: Icon(isActive ? Icons.check_circle_rounded : Icons.chevron_right_rounded, color: WindowsAppearance.primary, size: isActive ? 19 : 22),
+                            onTap: () => onSelected(entry.$1),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                ),
+                ],
               ],
             ),
           ),

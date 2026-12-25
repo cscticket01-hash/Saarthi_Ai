@@ -131,6 +131,24 @@ class WindowsAdminSecurity {
     } catch (_) {}
   }
 
+  static int _failedUnlockAttempts = 0;
+  static DateTime? _unlockCooldownUntil;
+
+  static String cleanError(Object error) {
+    final text = error.toString().trim();
+    for (final prefix in const ['Bad state: ', 'Exception: ']) {
+      if (text.startsWith(prefix)) {
+        return text.substring(prefix.length).trim();
+      }
+    }
+    return text;
+  }
+
+  static void lockNow() {
+    clearPanelSession();
+    revision.value++;
+  }
+
   static Future<void> enroll({
     required String schoolPassword,
     required String newPassword,
@@ -146,11 +164,33 @@ class WindowsAdminSecurity {
     } else {
       await WindowsLocalAdminSecurity.enroll(newPassword);
     }
+    _failedUnlockAttempts = 0;
+    _unlockCooldownUntil = null;
     clearPanelSession();
     revision.value++;
   }
 
   static Future<void> unlock(String password) async {
+    final until = _unlockCooldownUntil;
+    if (until != null && DateTime.now().isBefore(until)) {
+      final secs = until.difference(DateTime.now()).inSeconds.clamp(1, 30);
+      throw StateError('Too many wrong attempts. Wait $secs second(s) and try again.');
+    }
+    try {
+      await _unlockInternal(password);
+      _failedUnlockAttempts = 0;
+      _unlockCooldownUntil = null;
+    } catch (e) {
+      _failedUnlockAttempts++;
+      if (_failedUnlockAttempts >= 5) {
+        _failedUnlockAttempts = 0;
+        _unlockCooldownUntil = DateTime.now().add(const Duration(seconds: 30));
+      }
+      rethrow;
+    }
+  }
+
+  static Future<void> _unlockInternal(String password) async {
     if (await WindowsLocalAdminSecurity.configured()) {
       try {
         await WindowsLocalAdminSecurity.verify(password);
@@ -333,6 +373,7 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
   final _passwordFocus=FocusNode();
   bool _loading = true, _busy = false, _configured = false;
   bool _opened = false, _legacy = false, _recover = false;
+  bool _obscureSchool = true, _obscurePass = true, _obscureConfirm = true;
   String? _error;
 
   @override
@@ -377,7 +418,7 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
     } catch (e) {
       if (mounted) setState(() {
         _loading = false;
-        _error = e.toString().replaceFirst('Bad state: ', '');
+        _error = WindowsAdminSecurity.cleanError(e);
       });
     }
   }
@@ -385,8 +426,8 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
   Future<void> _submit() async {
     if (_busy || _loading) return;
     final pass = _password.text;
-    if ((!_configured || _recover) && (pass.length < 4 || pass.length > 10 || pass != _confirm.text)) {
-      setState(() => _error='Use a matching Admin Password of 4–10 characters.');
+    if ((!_configured || _recover) && (pass.length < 4 || pass.length > 10 || pass != pass.trim() || pass != _confirm.text)) {
+      setState(() => _error='Use a matching Admin Password of 4–10 characters without spaces.');
       return;
     }
     setState(() { _busy=true; _error=null; });
@@ -413,7 +454,7 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
       if(mounted) setState(() { _configured=true; _recover=false; _opened=true; _busy=false; });
     } catch (e) {
       if(mounted){
-        setState(() { _busy=false; _error=e.toString(); });
+        setState(() { _busy=false; _error=WindowsAdminSecurity.cleanError(e); });
         WidgetsBinding.instance.addPostFrameCallback((_){
           if(mounted&&!_opened&&!_busy)_passwordFocus.requestFocus();
         });
@@ -463,24 +504,41 @@ class _WindowsAdminSecurityGateState extends State<WindowsAdminSecurityGate> {
                 if(_loading) const CircularProgressIndicator()
                 else ...[
                   if(!_legacy && (_recover || !_configured)) ...[
-                    TextField(controller:_schoolPassword,obscureText:true,
+                    TextField(controller:_schoolPassword,obscureText:_obscureSchool,
                       enabled:!_busy,
-                      decoration:const InputDecoration(
+                      decoration:InputDecoration(
                         labelText:'Current School Login Password',
-                        prefixIcon:Icon(Icons.verified_user_outlined))),
+                        prefixIcon:const Icon(Icons.verified_user_outlined),
+                        suffixIcon:IconButton(
+                          onPressed:() => setState(() => _obscureSchool = !_obscureSchool),
+                          icon:Icon(_obscureSchool ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                        ),
+                      )),
                     const SizedBox(height:12),
                   ],
                   TextField(controller:_password,focusNode:_passwordFocus,
-                    autofocus:!_recover,obscureText:true,enabled:!_busy,
+                    autofocus:!_recover,obscureText:_obscurePass,enabled:!_busy,
                     onSubmitted:(_) => _submit(),
                     decoration:InputDecoration(
                       labelText:_configured && !_recover ? 'Admin Password' : 'New Admin Password',
-                      prefixIcon:const Icon(Icons.lock_outline))),
+                      prefixIcon:const Icon(Icons.lock_outline),
+                      suffixIcon:IconButton(
+                        onPressed:() => setState(() => _obscurePass = !_obscurePass),
+                        icon:Icon(_obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                      ),
+                    )),
                   if(!_configured || _recover) ...[
                     const SizedBox(height:12),
-                    TextField(controller:_confirm,obscureText:true,enabled:!_busy,
+                    TextField(controller:_confirm,obscureText:_obscureConfirm,enabled:!_busy,
                       onSubmitted:(_) => _submit(),
-                      decoration:const InputDecoration(labelText:'Confirm Admin Password')),
+                      decoration:InputDecoration(
+                        labelText:'Confirm Admin Password',
+                        prefixIcon:const Icon(Icons.lock_outline),
+                        suffixIcon:IconButton(
+                          onPressed:() => setState(() => _obscureConfirm = !_obscureConfirm),
+                          icon:Icon(_obscureConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                        ),
+                      )),
                   ],
                   if(_error != null) ...[
                     const SizedBox(height:12),
