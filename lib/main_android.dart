@@ -695,8 +695,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Yeh account pehle se "${conflict.activeDeviceName}" par chal raha hai.\n\n'
-                      'Purane device ko logout karke is device me login karne ke liye School OTP daalein.',
+                      'This account is active on "${conflict.activeDeviceName}". Enter a School OTP to log out that device and continue here.',
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
@@ -771,7 +770,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                   onPressed: () {
                     final code = otpCtrl.text.trim();
                     if (code.isEmpty) {
-                      setDlg(() => conflictError = 'School OTP daalna zaroori hai.');
+                      setDlg(() => conflictError = 'Please enter the School OTP.');
                       return;
                     }
                     Navigator.pop(ctx, {
