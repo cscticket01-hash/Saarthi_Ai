@@ -18690,29 +18690,88 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                             ],
                           ),
                           const SizedBox(height: 10),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ChoiceChip(
-                              label: const Text('All Classes'),
-                              selected: _selectedClassFilter == 'All Classes',
-                              selectedColor: WindowsAppearance.primary.withValues(alpha: 0.25),
-                              onSelected: (_) => setState(() => _selectedClassFilter = 'All Classes'),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => setState(() => _selectedClassFilter = 'All Classes'),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: _selectedClassFilter == 'All Classes'
+                                    ? WindowsAppearance.primary.withValues(alpha: 0.22)
+                                    : WindowsAppearance.background(const Color(0xFF121B22)),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: _selectedClassFilter == 'All Classes'
+                                      ? WindowsAppearance.primary.withValues(alpha: 0.55)
+                                      : WindowsAppearance.outline(Colors.white).withValues(alpha: 0.10),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'All Classes',
+                                    style: TextStyle(
+                                      fontFamily: 'Segoe UI',
+                                      color: _selectedClassFilter == 'All Classes'
+                                          ? WindowsAppearance.foreground(Colors.white)
+                                          : WindowsAppearance.foreground(Colors.white70),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (_selectedClassFilter == 'All Classes')
+                                    Icon(Icons.check_rounded, size: 15, color: WindowsAppearance.primary),
+                                ],
+                              ),
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              for (final cls in classItems)
-                                ChoiceChip(
-                                  label: Text(cls, style: const TextStyle(fontSize: 11.5)),
-                                  selected: _selectedClassFilter == cls,
-                                  selectedColor: WindowsAppearance.primary.withValues(alpha: 0.25),
-                                  onSelected: (_) => setState(() => _selectedClassFilter = cls),
-                                ),
-                            ],
-                          ),
+                          for (var i = 0; i < classItems.length; i += 3) ...[
+                            if (i > 0) const SizedBox(height: 7),
+                            Row(
+                              children: [
+                                for (var j = 0; j < 3; j++) ...[
+                                  if (j > 0) const SizedBox(width: 7),
+                                  Expanded(
+                                    child: i + j < classItems.length
+                                        ? InkWell(
+                                            borderRadius: BorderRadius.circular(9),
+                                            onTap: () => setState(() => _selectedClassFilter = classItems[i + j]),
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(vertical: 8),
+                                              alignment: Alignment.center,
+                                              decoration: BoxDecoration(
+                                                color: _selectedClassFilter == classItems[i + j]
+                                                    ? WindowsAppearance.primary.withValues(alpha: 0.22)
+                                                    : WindowsAppearance.background(const Color(0xFF121B22)),
+                                                borderRadius: BorderRadius.circular(9),
+                                                border: Border.all(
+                                                  color: _selectedClassFilter == classItems[i + j]
+                                                      ? WindowsAppearance.primary.withValues(alpha: 0.55)
+                                                      : WindowsAppearance.outline(Colors.white).withValues(alpha: 0.10),
+                                                ),
+                                              ),
+                                              child: Text(
+                                                classItems[i + j],
+                                                style: TextStyle(
+                                                  fontFamily: 'Segoe UI',
+                                                  color: _selectedClassFilter == classItems[i + j]
+                                                      ? WindowsAppearance.foreground(Colors.white)
+                                                      : WindowsAppearance.foreground(Colors.white70),
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     );
@@ -18869,6 +18928,8 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                               addStudentBtn,
                               const SizedBox(height: 8),
                               ratioCard,
+                              const SizedBox(height: 8),
+                              classCard,
                             ],
                           ),
                         ),
