@@ -612,7 +612,7 @@ class _WindowsSchoolAuditScreenState extends State<WindowsSchoolAuditScreen> {
                       const SizedBox(height: 10),
                       if (_deletedTrail.isEmpty)
                         Text(
-                          'Koi deleted ya cancelled receipt/record nahi mila.',
+                          'No deleted or cancelled receipts/records found.',
                           style: TextStyle(color: WindowsAppearance.foreground(Colors.white60)),
                         )
                       else

@@ -76,7 +76,7 @@ class WindowsDeletePassword {
                 if (!ctx.mounted) return;
                 setDlg(() {
                   checking = false;
-                  passErr = 'Password verify nahi ho paya.';
+                  passErr = 'Could not verify password.';
                 });
               }
             }

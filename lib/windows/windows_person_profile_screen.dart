@@ -921,7 +921,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final cleanPhone = phoneCtrl.text.trim();
     if (cleanPhone.isNotEmpty && cleanPhone.length != 10) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Mobile number exact 10 digits ka hona chahiye.')),
+        const SnackBar(content: Text('Mobile number must be exactly 10 digits.')),
       );
       return;
     }
@@ -1638,7 +1638,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     if (_storeSales.isEmpty) {
       return Center(
         child: Text(
-          'Abhi tak koi Store purchase ya Event fee record nahi hai.',
+          'No Store purchase or Event fee records found yet.',
           style: TextStyle(color: WindowsAppearance.foreground(Colors.white60)),
         ),
       );

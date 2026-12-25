@@ -131,7 +131,7 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
       _mapController.move(LatLng(pin.latitude, pin.longitude), 16);
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Location read nahi hui. Latitude, longitude check karein.');
+        setState(() => _error = 'Could not read location. Please check latitude and longitude.');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -149,7 +149,7 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
       final pin = await detector();
       if (!mounted) return;
       if (!pin.valid) {
-        setState(() => _error = 'PC location coordinates valid nahi mile.');
+        setState(() => _error = 'Valid PC location coordinates not found.');
         return;
       }
       setState(() {
@@ -163,7 +163,7 @@ class _SchoolMapPinDialogState extends State<_SchoolMapPinDialog> {
     } catch (_) {
       if (mounted) {
         setState(() => _error =
-            'PC location detect nahi hui. Windows Settings -> Location ON karein ya map par select karein.');
+            'PC location could not be detected. Enable Location in Windows Settings or select on the map.');
       }
     } finally {
       if (mounted) setState(() => _busy = false);

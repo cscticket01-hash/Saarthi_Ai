@@ -69,7 +69,7 @@ class WindowsSchoolMaps {
       throw ArgumentError('Only a Google Maps HTTPS link can be opened.');
     }
     final opened = await (opener ?? (u) => launchUrl(u, mode: LaunchMode.externalApplication))(uri);
-    if (!opened) throw StateError('Google Maps browser mein nahi khula. Default browser check karein.');
+    if (!opened) throw StateError('Could not open Google Maps in browser. Please check your default browser.');
   }
 
   static Future<SchoolMapPin?> resolve(String text, {http.Client? client}) async {

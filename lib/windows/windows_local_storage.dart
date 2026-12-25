@@ -142,7 +142,7 @@ class WindowsLocalStorage {
   static Future<String> createBackup() async {
     final source = await dataDirectory();
     if (!await source.exists()) {
-      throw StateError('Current local storage folder nahi mila.');
+      throw StateError('Current local storage folder not found.');
     }
 
     final backupRoot = Directory(
@@ -196,7 +196,7 @@ class WindowsLocalStorage {
   static Future<void> changeLocation(String newPath) async {
     final clean = newPath.trim().replaceAll(RegExp(r'[\\/]+$'), '');
     if (clean.isEmpty) {
-      throw const FormatException('New storage folder path daalein.');
+      throw const FormatException('Enter a new storage folder path.');
     }
 
     final current = await dataDirectory();
@@ -222,7 +222,7 @@ class WindowsLocalStorage {
     );
     await probe.writeAsString('ok', flush: true);
     if (await probe.readAsString() != 'ok') {
-      throw StateError('New folder writable nahi hai.');
+      throw StateError('New folder is not writable.');
     }
     await probe.delete();
 

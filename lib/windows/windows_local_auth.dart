@@ -64,7 +64,7 @@ class User {
     if (!WindowsLocalSecurity.configured) {
       throw FirebaseAuthException(
         code: 'local-settings-lock-not-configured',
-        message: 'Local Settings Lock configure nahi hai.',
+        message: 'Local Settings Lock is not configured.',
       );
     }
 
@@ -126,7 +126,7 @@ class FirebaseAuth {
     if (!WindowsLocalSecurity.configured) {
       throw FirebaseAuthException(
         code: 'local-settings-lock-not-configured',
-        message: 'Pehle Local Settings Lock configure karein.',
+        message: 'Please configure Local Settings Lock first.',
       );
     }
 

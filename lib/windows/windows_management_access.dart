@@ -227,7 +227,7 @@ class _WindowsManagementAccessScreenState
                       child: Text(
                         role == 'Principal'
                             ? 'Principal: QR scan se bina OTP ke mobile monitor khulega (1-device bind), aur sirf school GPS radius ke andar attendance mark hogi.'
-                            : 'Committee: QR scan se bina OTP ke ghar baithe read-only school monitor khulega (1-device bind, attendance nahi).',
+                            : 'Committee: QR scan opens a read-only home school monitor without OTP (1-device bound, no attendance).',
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
@@ -269,7 +269,7 @@ class _WindowsManagementAccessScreenState
                       if (picked == null) return;
                       final bytes = await picked.readAsBytes();
                       if (bytes.length > 5 * 1024 * 1024) {
-                        setDlg(() => err = 'Photo 5 MB se chota hona chahiye.');
+                        setDlg(() => err = 'Photo must be smaller than 5 MB.');
                         return;
                       }
                       setDlg(
@@ -290,12 +290,12 @@ class _WindowsManagementAccessScreenState
                       final cleanName = toUpperPersonField(nameCtrl.text);
                       final cleanMobile = mobileCtrl.text.trim();
                       if (cleanName.isEmpty) {
-                        setDlg(() => err = 'Full Name zaroori hai.');
+                        setDlg(() => err = 'Full Name is required.');
                         return;
                       }
                       if (cleanMobile.isNotEmpty && cleanMobile.length != 10) {
                         setDlg(() =>
-                            err = 'Mobile number 10 digits ka hona chahiye.');
+                            err = 'Mobile number must be 10 digits.');
                         return;
                       }
                       Navigator.pop(ctx, true);
@@ -603,7 +603,7 @@ class _WindowsManagementAccessScreenState
           : _members.isEmpty
               ? Center(
                   child: Text(
-                    'Abhi koi Principal ya Committee Member add nahi hai.\nUpar "Add Member" dabakar ID Card & QR banayein.',
+                    'No Principal or Committee Member added yet.\nClick "Add Member" above to create an ID Card & QR.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: WindowsAppearance.foreground(Colors.white60),

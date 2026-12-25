@@ -400,6 +400,10 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
     final country = TextEditingController(text: existing?['country']?.toString().trim().isNotEmpty == true ? existing!['country'].toString() : 'India');
     final state = TextEditingController(text: existing?['state']?.toString() ?? '');
     final district = TextEditingController(text: existing?['district']?.toString() ?? '');
+    final religion = TextEditingController(text: existing?['religion']?.toString() ?? '');
+    final caste = TextEditingController(text: existing?['caste']?.toString() ?? '');
+    final aadhaar = TextEditingController(text: existing?['aadhaarNumber']?.toString() ?? '');
+    final pan = TextEditingController(text: existing?['panNumber']?.toString() ?? '');
     final contractEnd=TextEditingController(text:WindowsEmploymentSalaryProfile.parseDate(oldSalary?['contractEndDate'])==null?'':WindowsEmploymentSalaryProfile.formatDate(WindowsEmploymentSalaryProfile.parseDate(oldSalary?['contractEndDate'])!));
     final basic=TextEditingController(text:oldSalary?['basicPaise'] is int?WindowsEmploymentSalaryProfile.formatPaise(oldSalary!['basicPaise'] as int):'');
     final allowance=TextEditingController(text:oldSalary?['allowancePaise'] is int?WindowsEmploymentSalaryProfile.formatPaise(oldSalary!['allowancePaise'] as int):'0');
@@ -611,6 +615,24 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                     inputFormatters: const [TitleCaseAddressFormatter()],
                                     decoration: const InputDecoration(labelText: 'Address'),
                                   ),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: religion,
+                                          decoration: const InputDecoration(labelText: 'Religion'),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: caste,
+                                          decoration: const InputDecoration(labelText: 'Caste'),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               ),
                             ),
@@ -640,6 +662,16 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                     enabled: !saving,
                                     onChanged: (v) => setD(() => gender = v),
                                   ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: aadhaar,
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(12),
+                                    ],
+                                    decoration: const InputDecoration(labelText: 'Aadhaar Number'),
+                                  ),
                                 ],
                               ),
                             ),
@@ -664,6 +696,16 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                       decoration: const InputDecoration(labelText: 'Employee ID'),
                                     ),
                                   ],
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: pan,
+                                    inputFormatters: [
+                                      const UpperCaseTextFormatter(),
+                                      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                                      LengthLimitingTextInputFormatter(10),
+                                    ],
+                                    decoration: const InputDecoration(labelText: 'PAN Number'),
+                                  ),
                                   if (helperText != null) ...[
                                     const SizedBox(height: 10),
                                     Align(
@@ -824,6 +866,14 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                         try {
                           final datesProblem = validateTeacherOptionalFields(email: email.text.trim(), birthDate: birth.text, joiningDate: joining.text, previous: existing);
                           if (datesProblem != null) throw FormatException(datesProblem);
+                          final aadhaarText = aadhaar.text.trim();
+                          if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+                            throw const FormatException('Enter a valid 12-digit Aadhaar Number.');
+                          }
+                          final panText = pan.text.trim().toUpperCase();
+                          if (panText.isNotEmpty && !RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]$').hasMatch(panText)) {
+                            throw const FormatException('Enter a valid 10-character PAN Number (e.g. ABCDE1234F).');
+                          }
                           if(existing != null && existing['active'] != false && !active) {
                             final approved=await requestWindowsAdminApproval(ctx,
                               scope:'protected-settings',
@@ -879,6 +929,10 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                             'country': country.text.trim(),
                             'state': state.text.trim(),
                             'district': district.text.trim(),
+                            if (religion.text.trim().isNotEmpty) 'religion': religion.text.trim(),
+                            if (caste.text.trim().isNotEmpty) 'caste': caste.text.trim(),
+                            if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
+                            if (panText.isNotEmpty) 'panNumber': panText,
                             'active': active,
                             'photoUrl': photo,
                           });
@@ -899,7 +953,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
       ),
     );
     await Future<void>.delayed(const Duration(milliseconds: 250));
-    for (final c in [name, employee, department, mobile, email, joining, birth, address, country, state, district, contractEnd, basic, allowance, recurringDeduction, incrementValue, firstIncrement]) c.dispose();
+    for (final c in [name, employee, department, mobile, email, joining, birth, address, country, state, district, religion, caste, aadhaar, pan, contractEnd, basic, allowance, recurringDeduction, incrementValue, firstIncrement]) c.dispose();
     if (changed == true && mounted) await _load();
   }
 

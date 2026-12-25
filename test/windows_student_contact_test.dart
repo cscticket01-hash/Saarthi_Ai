@@ -62,7 +62,7 @@ void main() {
       final records = await tester.runAsync(() => db.collection('students_directory').get());
       expect(records!.docs, isEmpty);
     }
-    expect(find.text('Contact number mein exactly 10 digits daalein.'), findsWidgets);
+    expect(find.text('Please enter an exact 10-digit contact number.'), findsWidgets);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

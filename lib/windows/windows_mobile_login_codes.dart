@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'windows_admin_sidebar.dart';
 import 'windows_appearance.dart';
+import '../shared/search_debouncer.dart';
 import '../windows_connect/managed_school_session.dart';
 
 class WindowsMobileLoginCodes extends StatefulWidget {
@@ -18,6 +19,7 @@ class WindowsMobileLoginCodes extends StatefulWidget {
 class _WindowsMobileLoginCodesState extends State<WindowsMobileLoginCodes> {
   late Future<List<Map<String, dynamic>>> _requests = _load();
   final TextEditingController _searchCtrl = TextEditingController();
+  final SearchDebouncer _searchDebouncer = SearchDebouncer();
   String _roleFilter = 'all';
   Timer? _timer;
 
@@ -41,6 +43,7 @@ class _WindowsMobileLoginCodesState extends State<WindowsMobileLoginCodes> {
   @override
   void dispose() {
     _timer?.cancel();
+    _searchDebouncer.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -618,7 +621,9 @@ class _WindowsMobileLoginCodesState extends State<WindowsMobileLoginCodes> {
             children: [
               TextField(
                 controller: _searchCtrl,
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) => _searchDebouncer.run(() {
+                  if (mounted) setState(() {});
+                }),
                 decoration: InputDecoration(
                   hintText: 'Search by name or Ref ID...',
                   prefixIcon: const Icon(Icons.search_rounded, size: 20),

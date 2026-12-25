@@ -182,13 +182,13 @@ class WindowsLocalSecurity {
 
     if (cleanId.length < 3) {
       throw const FormatException(
-        'Local Admin ID kam se kam 3 characters ka hona chahiye.',
+        'Local Admin ID must be at least 3 characters.',
       );
     }
 
     if (password.length < 6) {
       throw const FormatException(
-        'Settings Password kam se kam 6 characters ka hona chahiye.',
+        'Settings Password must be at least 6 characters.',
       );
     }
 
@@ -368,7 +368,7 @@ class WindowsExternalConnections {
         !uri.path.contains('/macros/s/') ||
         !uri.path.endsWith('/exec')) {
       throw const FormatException(
-        'Valid Google Apps Script /exec URL daalein.',
+        'Enter a valid Google Apps Script /exec URL.',
       );
     }
   }
@@ -382,7 +382,7 @@ class WindowsExternalConnections {
         uri.scheme != 'vidyasaarthi' ||
         uri.host != 'firebase') {
       throw const FormatException(
-        'Valid vidyasaarthi://firebase?config= link daalein.',
+        'Enter a valid vidyasaarthi://firebase?config= link.',
       );
     }
 
@@ -406,7 +406,7 @@ class WindowsExternalConnections {
       );
     } catch (_) {
       throw const FormatException(
-        'Firebase config link decode nahi hua.',
+        'Could not decode Firebase config link.',
       );
     }
 
@@ -437,7 +437,7 @@ class WindowsExternalConnections {
         config.containsKey('client_email') ||
         config.containsKey('password')) {
       throw const FormatException(
-        'Service-account/private key Firebase link me allowed nahi hai.',
+        'Service-account or private key is not allowed in the Firebase link.',
       );
     }
 

@@ -16,6 +16,7 @@ import 'windows/windows_notice_action_menu.dart';
 import 'windows/windows_payment_confirmation.dart';
 import 'windows/windows_person_avatar.dart';
 import 'shared/india_address_fields.dart';
+import 'shared/search_debouncer.dart';
 import 'windows/windows_inactivity_timer.dart';
 import 'windows/windows_student_excel.dart';
 import 'package:file_selector/file_selector.dart' as excel_file;
@@ -326,42 +327,42 @@ List<_WindowsSectionLockDefinition> get _windowsSectionLockDefinitions => [
   _WindowsSectionLockDefinition(
     key: _windowsStudentRecordsLock,
     title: 'Student Records',
-    subtitle: 'Students, profiles aur ID cards ko protect karein.',
+    subtitle: 'Protect students, profiles, and ID cards.',
     icon: Icons.people_alt_rounded,
     color: WindowsAppearance.foreground(Color(0xFF00A884)),
   ),
   _WindowsSectionLockDefinition(
     key: _windowsFeesCollectionLock,
     title: 'Fees Collection',
-    subtitle: 'Fee collection, receipts aur dues ko protect karein.',
+    subtitle: 'Protect fee collection, receipts, and dues.',
     icon: Icons.payments_rounded,
     color: WindowsAppearance.foreground(Colors.greenAccent),
   ),
   _WindowsSectionLockDefinition(
     key: _windowsSchoolExpensesLock,
     title: 'School Expenses',
-    subtitle: 'Expense entry, ledger aur reports ko protect karein.',
+    subtitle: 'Protect expense entries, ledger, and reports.',
     icon: Icons.account_balance_wallet_rounded,
     color: WindowsAppearance.foreground(Colors.amberAccent),
   ),
   _WindowsSectionLockDefinition(
     key: _windowsAttendanceLock,
     title: 'Attendance',
-    subtitle: 'Student/Teacher QR attendance ko protect karein.',
+    subtitle: 'Protect student/teacher QR attendance.',
     icon: Icons.fact_check_rounded,
     color: WindowsAppearance.foreground(Color(0xFF69C2FF)),
   ),
   _WindowsSectionLockDefinition(
     key: _windowsExamCenterLock,
     title: 'Exam Center',
-    subtitle: 'Exams, marks, results aur report cards ko protect karein.',
+    subtitle: 'Protect exams, marks, results, and report cards.',
     icon: Icons.assignment_turned_in_rounded,
     color: WindowsAppearance.foreground(Colors.orangeAccent),
   ),
   _WindowsSectionLockDefinition(
     key: _windowsDeviceManagementLock,
     title: 'Device Management',
-    subtitle: 'Authorized PCs aur device management ko protect karein.',
+    subtitle: 'Protect authorized PCs and device management.',
     icon: Icons.desktop_windows_outlined,
     color: WindowsAppearance.foreground(Color(0xFF69C2FF)),
   ),
@@ -570,7 +571,7 @@ class WindowsSectionLocks {
     required String newPassword,
   }) async {
     if(!await configured(sectionKey))
-      throw StateError('Pehle section password add karein.');
+      throw StateError('Please add a section password first.');
     if(!await verify(sectionKey:sectionKey,password:currentPassword))
       throw StateError('Current section password galat hai.');
     _validatePassword(sectionKey,newPassword);
@@ -596,7 +597,7 @@ class WindowsSectionLocks {
     required bool value,
   }) async {
     if(value && !await configured(sectionKey))
-      throw StateError('Pehle section password add karein.');
+      throw StateError('Please add a section password first.');
     if (await _isManaged) {
       try {
         await _securityCall({
@@ -5366,7 +5367,7 @@ void _handleLoginBack(bool didPop) {
     final title = _noticeTitleController.text.trim();
     final description = _noticeDescController.text.trim();
     if (title.isEmpty || description.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: WindowsAppearance.background(Colors.redAccent), content: Text('Title aur details bharna zaroori hai.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: WindowsAppearance.background(Colors.redAccent), content: Text('Title and details are required.')));
       return;
     }
     setState(() => _isSavingNotice = true);
@@ -14391,6 +14392,10 @@ errorBuilder: (
     final countryCtrl = TextEditingController(text: data['country']?.toString().trim().isNotEmpty == true ? data['country'].toString() : 'India');
     final stateCtrl = TextEditingController(text: data['state']?.toString() ?? '');
     final districtCtrl = TextEditingController(text: data['district']?.toString() ?? '');
+    final religionCtrl = TextEditingController(text: data['religion']?.toString() ?? '');
+    final casteCtrl = TextEditingController(text: data['caste']?.toString() ?? '');
+    final aadhaarCtrl = TextEditingController(text: data['aadhaarNumber']?.toString() ?? '');
+    final panCtrl = TextEditingController(text: data['panNumber']?.toString() ?? '');
 
     final oldPhone =
         data['phone']?.toString().trim() ?? '';
@@ -14581,7 +14586,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                 SnackBar(
                                   backgroundColor: WindowsAppearance.background(Colors.redAccent),
                                   content: Text(
-                                    'Photo size zyada hai. Chhota photo select karein.',
+                                    'Photo size is too large. Please select a smaller photo.',
                                   ),
                                 ),
                               );
@@ -14664,6 +14669,26 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                     style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                                     decoration: input('Address', Icons.location_on_outlined),
                                   ),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: religionCtrl,
+                                          style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                          decoration: input('Religion', Icons.diversity_3_outlined),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: casteCtrl,
+                                          style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                          decoration: input('Caste', Icons.badge_outlined),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               ),
                             ),
@@ -14701,6 +14726,17 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                     keyboardType: TextInputType.emailAddress,
                                     style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                                     decoration: input('Email Address', Icons.email_outlined),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: aadhaarCtrl,
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(12),
+                                    ],
+                                    style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                    decoration: input('Aadhaar Number', Icons.credit_card_outlined),
                                   ),
                                 ],
                               ),
@@ -14760,6 +14796,17 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                         setDialogState(() => employmentType = value);
                                       }
                                     },
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: panCtrl,
+                                    inputFormatters: [
+                                      const UpperCaseTextFormatter(),
+                                      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                                      LengthLimitingTextInputFormatter(10),
+                                    ],
+                                    style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                    decoration: input('PAN Number', Icons.badge_outlined),
                                   ),
                                 ],
                               ),
@@ -14823,7 +14870,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                 backgroundColor:
                                     WindowsAppearance.background(Colors.redAccent),
                                 content: Text(
-                                  'Name aur Subject required hain.',
+                                  'Name and Subject are required.',
                                 ),
                               ),
                             );
@@ -14840,7 +14887,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                 backgroundColor:
                                     WindowsAppearance.background(Colors.redAccent),
                                 content: Text(
-                                  'Valid 10 digit Mobile Number daalein.',
+                                  'Please enter a valid 10-digit Mobile Number.',
                                 ),
                               ),
                             );
@@ -14854,6 +14901,20 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                           if (optionalError != null) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(content: Text(optionalError)),
+                            );
+                            return;
+                          }
+                          final aadhaarText = aadhaarCtrl.text.trim();
+                          if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Enter a valid 12-digit Aadhaar Number.')),
+                            );
+                            return;
+                          }
+                          final panText = panCtrl.text.trim().toUpperCase();
+                          if (panText.isNotEmpty && !RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]$').hasMatch(panText)) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Enter a valid 10-character PAN Number (e.g. ABCDE1234F).')),
                             );
                             return;
                           }
@@ -14940,6 +15001,10 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                               'country': countryCtrl.text.trim(),
                               'state': stateCtrl.text.trim(),
                               'district': districtCtrl.text.trim(),
+                              if (religionCtrl.text.trim().isNotEmpty) 'religion': religionCtrl.text.trim(),
+                              if (casteCtrl.text.trim().isNotEmpty) 'caste': casteCtrl.text.trim(),
+                              if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
+                              if (panText.isNotEmpty) 'panNumber': panText,
                               'assignedClasses':
                                   classesCtrl.text
                                       .trim(),
@@ -15058,6 +15123,10 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                               'country': countryCtrl.text.trim(),
                               'state': stateCtrl.text.trim(),
                               'district': districtCtrl.text.trim(),
+                              if (religionCtrl.text.trim().isNotEmpty) 'religion': religionCtrl.text.trim(),
+                              if (casteCtrl.text.trim().isNotEmpty) 'caste': casteCtrl.text.trim(),
+                              if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
+                              if (panText.isNotEmpty) 'panNumber': panText,
                               'assignedClasses':
                                   classesCtrl.text
                                       .trim(),
@@ -16063,6 +16132,10 @@ class _AddTeacherScreenState
   final _countryCtrl = TextEditingController(text: 'India');
   final _stateCtrl = TextEditingController();
   final _districtCtrl = TextEditingController();
+  final _religionCtrl = TextEditingController();
+  final _casteCtrl = TextEditingController();
+  final _aadhaarCtrl = TextEditingController();
+  final _panCtrl = TextEditingController();
 
   final _addressCtrl =
       TextEditingController();
@@ -16129,6 +16202,10 @@ class _AddTeacherScreenState
     _countryCtrl.dispose();
     _stateCtrl.dispose();
     _districtCtrl.dispose();
+    _religionCtrl.dispose();
+    _casteCtrl.dispose();
+    _aadhaarCtrl.dispose();
+    _panCtrl.dispose();
     _classesCtrl.dispose();
     for (final controller in _scheduleControllers.values) {
       controller.dispose();
@@ -16254,7 +16331,7 @@ class _AddTeacherScreenState
           backgroundColor:
               WindowsAppearance.background(Colors.redAccent),
           content: Text(
-            'Photo size zyada hai. Chhota photo select karein.',
+            'Photo size is too large. Please select a smaller photo.',
           ),
         ),
       );
@@ -16306,7 +16383,7 @@ class _AddTeacherScreenState
           backgroundColor:
               WindowsAppearance.background(Colors.redAccent),
           content: Text(
-            'Name, Subject aur Mobile required hain.',
+            'Name, Subject, and Mobile Number are required.',
           ),
         ),
       );
@@ -16322,7 +16399,7 @@ class _AddTeacherScreenState
           backgroundColor:
               WindowsAppearance.background(Colors.redAccent),
           content: Text(
-            'Valid 10 digit Mobile Number daalein.',
+            'Please enter a valid 10-digit Mobile Number.',
           ),
         ),
       );
@@ -16336,6 +16413,20 @@ class _AddTeacherScreenState
     if (optionalError != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(optionalError)),
+      );
+      return;
+    }
+    final aadhaarText = _aadhaarCtrl.text.trim();
+    if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid 12-digit Aadhaar Number.')),
+      );
+      return;
+    }
+    final panText = _panCtrl.text.trim().toUpperCase();
+    if (panText.isNotEmpty && !RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]$').hasMatch(panText)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid 10-character PAN Number (e.g. ABCDE1234F).')),
       );
       return;
     }
@@ -16430,6 +16521,10 @@ class _AddTeacherScreenState
         'country': _countryCtrl.text.trim(),
         'state': _stateCtrl.text.trim(),
         'district': _districtCtrl.text.trim(),
+        if (_religionCtrl.text.trim().isNotEmpty) 'religion': _religionCtrl.text.trim(),
+        if (_casteCtrl.text.trim().isNotEmpty) 'caste': _casteCtrl.text.trim(),
+        if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
+        if (panText.isNotEmpty) 'panNumber': panText,
         'assignedClasses':
             _classesCtrl
                 .text
@@ -16515,6 +16610,10 @@ class _AddTeacherScreenState
         'country': _countryCtrl.text.trim(),
         'state': _stateCtrl.text.trim(),
         'district': _districtCtrl.text.trim(),
+        if (_religionCtrl.text.trim().isNotEmpty) 'religion': _religionCtrl.text.trim(),
+        if (_casteCtrl.text.trim().isNotEmpty) 'caste': _casteCtrl.text.trim(),
+        if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
+        if (panText.isNotEmpty) 'panNumber': panText,
         'assignedClasses':
             _classesCtrl
                 .text
@@ -16708,6 +16807,26 @@ class _AddTeacherScreenState
                             style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                             decoration: _field('Address', Icons.location_on_outlined),
                           ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _religionCtrl,
+                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                  decoration: _field('Religion', Icons.diversity_3_outlined),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: _casteCtrl,
+                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                  decoration: _field('Caste', Icons.badge_outlined),
+                                ),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
@@ -16745,6 +16864,17 @@ class _AddTeacherScreenState
                             keyboardType: TextInputType.emailAddress,
                             style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                             decoration: _field('Email Address', Icons.email_outlined),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _aadhaarCtrl,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(12),
+                            ],
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Aadhaar Number', Icons.credit_card_outlined),
                           ),
                         ],
                       ),
@@ -16786,6 +16916,17 @@ class _AddTeacherScreenState
                             controller: _classesCtrl,
                             style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                             decoration: _field('Assigned Classes (Example: Class 5, Class 6)', Icons.class_outlined),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _panCtrl,
+                            inputFormatters: [
+                              const UpperCaseTextFormatter(),
+                              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                              LengthLimitingTextInputFormatter(10),
+                            ],
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('PAN Number', Icons.badge_outlined),
                           ),
                           if (helperText != null) ...[
                             const SizedBox(height: 10),
@@ -17007,6 +17148,9 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     final admissionDateCtrl = TextEditingController(text: '${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}');
     final dobCtrl = TextEditingController();
     final hostelRemarksCtrl = TextEditingController();
+    final religionCtrl = TextEditingController();
+    final casteCtrl = TextEditingController();
+    final aadhaarCtrl = TextEditingController();
     String selectedClass = _selectedClassFilter == 'All Classes' ? 'Class 1' : _selectedClassFilter;
     String hostelFacility = 'No';
     String selectedGender = '';
@@ -17036,7 +17180,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
         if (!dialogContext.mounted) return;
         ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(
           backgroundColor: WindowsAppearance.background(Colors.redAccent),
-          content: const Text('Photo process nahi ho paaya. Doosra image select karein.'),
+          content: const Text('Could not process photo. Please select another image.'),
         ));
       }
     }
@@ -17261,6 +17405,37 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(helperText, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, color: WindowsAppearance.foreground(Colors.white54))),
                                 ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: religionCtrl,
+                                      style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                      decoration: _inputDecoration('Religion'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: casteCtrl,
+                                      style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                      decoration: _inputDecoration('Caste'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: aadhaarCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(12),
+                                ],
+                                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                decoration: _inputDecoration('Aadhaar Number'),
+                              ),
                             ],
                           ),
                         ),
@@ -17295,7 +17470,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                               SnackBar(
                                 backgroundColor: WindowsAppearance.background(Colors.redAccent),
                                 content: Text(
-                                  'Name, Parent/Guardian, valid Roll No aur Contact zaroori hai!',
+                                  'Name, Parent/Guardian, valid Roll No, and Contact are required!',
                                 ),
                               ),
                             );
@@ -17306,7 +17481,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 backgroundColor: WindowsAppearance.background(Colors.redAccent),
-                                content: Text('Contact number mein exactly 10 digits daalein.'),
+                                content: Text('Please enter an exact 10-digit contact number.'),
                               ),
                             );
                             return;
@@ -17316,7 +17491,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                           if (parent.isEmpty) {
                             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                               backgroundColor: WindowsAppearance.background(Colors.redAccent),
-                              content: const Text('Parent/Guardian Name bharna zaroori hai.'),
+                              content: const Text('Parent/Guardian Name is required.'),
                             ));
                             return;
                           }
@@ -17325,7 +17500,15 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                           if (pinCode.isNotEmpty && !RegExp(r'^[0-9]{6}$').hasMatch(pinCode)) {
                             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                               backgroundColor: WindowsAppearance.background(Colors.redAccent),
-                              content: const Text('PIN Code mein exactly 6 digits daalein.'),
+                              content: const Text('Please enter a valid 6-digit PIN Code.'),
+                            ));
+                            return;
+                          }
+                          final aadhaarText = aadhaarCtrl.text.trim();
+                          if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              backgroundColor: WindowsAppearance.background(Colors.redAccent),
+                              content: const Text('Enter a valid 12-digit Aadhaar Number.'),
                             ));
                             return;
                           }
@@ -17341,7 +17524,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                               parsedDate.month != month || parsedDate.day != day || year < 1900) {
                             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                               backgroundColor: WindowsAppearance.background(Colors.redAccent),
-                              content: const Text('Valid Admission Date (DD/MM/YYYY) daalein.'),
+                              content: const Text('Please enter a valid Admission Date (DD/MM/YYYY).'),
                             ));
                             return;
                           }
@@ -17445,6 +17628,9 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                                   'joiningDate':
                                       admissionDateCtrl.text.trim(),
                                   'dateOfBirth': dobCtrl.text.trim(),
+                                  if (religionCtrl.text.trim().isNotEmpty) 'religion': religionCtrl.text.trim(),
+                                  if (casteCtrl.text.trim().isNotEmpty) 'caste': casteCtrl.text.trim(),
+                                  if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
                                 }),
                               );
 
@@ -17526,6 +17712,9 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                               'joiningDate':
                                   admissionDateCtrl.text.trim(),
                               'dateOfBirth': dobCtrl.text.trim(),
+                              if (religionCtrl.text.trim().isNotEmpty) 'religion': religionCtrl.text.trim(),
+                              if (casteCtrl.text.trim().isNotEmpty) 'caste': casteCtrl.text.trim(),
+                              if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
                               'createdAt': FieldValue.serverTimestamp(),
                               'updatedAt': FieldValue.serverTimestamp(),
                             });
@@ -18062,6 +18251,9 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     final rawHostel = (data['hostelFacility']?.toString().trim() ?? '').toLowerCase();
     String hostelFacility = rawHostel == 'yes' ? 'Yes' : 'No';
     final hostelRemarksCtrl = TextEditingController(text: data['hostelRemarks']?.toString() ?? '');
+    final religionCtrl = TextEditingController(text: data['religion']?.toString() ?? '');
+    final casteCtrl = TextEditingController(text: data['caste']?.toString() ?? '');
+    final aadhaarCtrl = TextEditingController(text: data['aadhaarNumber']?.toString() ?? '');
     String selectedGender = windowsNormalizeGender(data['gender']);
     bool saving = false;
 
@@ -18365,6 +18557,37 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(helperText, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, color: WindowsAppearance.foreground(Colors.white54))),
                                 ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: religionCtrl,
+                                      style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                      decoration: _dialogInput('Religion'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: casteCtrl,
+                                      style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                      decoration: _dialogInput('Caste'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: aadhaarCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(12),
+                                ],
+                                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                decoration: _dialogInput('Aadhaar Number'),
+                              ),
                             ],
                           ),
                         ),
@@ -18415,7 +18638,13 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                               final birth = dobCtrl.text.trim();
                               if (pin.isNotEmpty && pin != (data['pinCode']?.toString().trim() ?? '') && !isValidPostalPin(pin)) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('PIN Code mein exactly 6 digits daalein.')));
+                                  const SnackBar(content: Text('Please enter a valid 6-digit PIN Code.')));
+                                return;
+                              }
+                              final aadhaarText = aadhaarCtrl.text.trim();
+                              if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Enter a valid 12-digit Aadhaar Number.')));
                                 return;
                               }
                               if ((admission.isNotEmpty && admission != (data['joiningDate']?.toString() ?? '') &&
@@ -18468,6 +18697,9 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                     'dateOfBirth': dobCtrl.text.trim(),
                                     'guardianEmail': emailCtrl.text.trim(),
                                     'parentEmail': emailCtrl.text.trim(),
+                                    if (religionCtrl.text.trim().isNotEmpty) 'religion': religionCtrl.text.trim(),
+                                    if (casteCtrl.text.trim().isNotEmpty) 'caste': casteCtrl.text.trim(),
+                                    if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
                                   }),
                                 );
 
@@ -18509,6 +18741,9 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                   'pinCode': pinCtrl.text.trim(),
                                   'joiningDate': admissionCtrl.text.trim(),
                                   'dateOfBirth': dobCtrl.text.trim(),
+                                  if (religionCtrl.text.trim().isNotEmpty) 'religion': religionCtrl.text.trim(),
+                                  if (casteCtrl.text.trim().isNotEmpty) 'caste': casteCtrl.text.trim(),
+                                  if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
                                   'updatedAt': FieldValue.serverTimestamp(),
                                 };
 
@@ -22527,6 +22762,7 @@ class _FeeTransactionHistoryScreenState
   String _classFilter = 'All Classes';
   String _monthFilter = 'All Months';
   int _visibleLimit = 50;
+  final SearchDebouncer _feeSearchDebouncer = SearchDebouncer();
 
   @override
   void initState() {
@@ -22558,6 +22794,7 @@ class _FeeTransactionHistoryScreenState
   @override
   void dispose() {
     _subscription?.cancel();
+    _feeSearchDebouncer.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -22734,7 +22971,9 @@ class _FeeTransactionHistoryScreenState
                                 borderSide: BorderSide.none,
                               ),
                             ),
-                            onChanged: (_) => setState(() => _visibleLimit = 50),
+                            onChanged: (_) => _feeSearchDebouncer.run(() {
+                              if (mounted) setState(() => _visibleLimit = 50);
+                            }),
                           );
                           final cls = DropdownButtonFormField<String>(
                             value: _classFilter,
@@ -25438,6 +25677,7 @@ class _WindowsSchoolExpensesScreenState extends State<WindowsSchoolExpensesScree
   bool _loading = true;
   String? _error;
   String _historyQuery = '';
+  final SearchDebouncer _expenseSearchDebouncer = SearchDebouncer();
   StreamSubscription<QuerySnapshot<Map<String,dynamic>>>? _expenseSubscription;
 
   @override
@@ -25469,7 +25709,7 @@ class _WindowsSchoolExpensesScreenState extends State<WindowsSchoolExpensesScree
   }
 
   @override
-  void dispose() { _expenseSubscription?.cancel(); super.dispose(); }
+  void dispose() { _expenseSubscription?.cancel(); _expenseSearchDebouncer.dispose(); super.dispose(); }
 
   Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
     _checkExpenseProfile();
@@ -25696,7 +25936,9 @@ class _WindowsSchoolExpensesScreenState extends State<WindowsSchoolExpensesScree
                     child: TextField(
                       decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded),
                         labelText: 'Search expenses', hintText: 'Title, category, vendor, date or note'),
-                      onChanged: (value) => setState(() => _historyQuery = value),
+                      onChanged: (value) => _expenseSearchDebouncer.run(() {
+                        if (mounted) setState(() => _historyQuery = value);
+                      }),
                     ),
                   ),
                   Expanded(
