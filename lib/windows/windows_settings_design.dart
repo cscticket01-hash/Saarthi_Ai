@@ -32,14 +32,9 @@ class WindowsSettingsBody extends StatelessWidget {
           final inset = constraints.maxWidth < 700 ? 16.0 : 24.0;
           return SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(inset, 20, inset, 28),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1450),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: children,
-                ),
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
             ),
           );
         },

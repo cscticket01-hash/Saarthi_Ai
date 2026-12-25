@@ -10240,27 +10240,9 @@ class SettingsScreen extends StatelessWidget {
         ),
       ),
       body: WindowsSettingsBody(children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            if (constraints.maxWidth >= 900) {
-              return const Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: WindowsAppUpdateCard()),
-                  SizedBox(width: 18),
-                  Expanded(child: WindowsSyncStatusCard()),
-                ],
-              );
-            }
-            return const Column(
-              children: [
-                WindowsAppUpdateCard(),
-                SizedBox(height: 12),
-                WindowsSyncStatusCard(),
-              ],
-            );
-          },
-        ),
+        const WindowsAppUpdateCard(),
+        const SizedBox(height: 18),
+        const WindowsSyncStatusCard(),
         FutureBuilder<Map<String,dynamic>>(
           future:CentralSchoolCloud.saved(),
           builder:(context,snapshot) {
