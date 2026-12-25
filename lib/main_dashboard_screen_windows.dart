@@ -15487,113 +15487,17 @@ errorBuilder: (_, __, ___) => _teacherFallback(
     return Scaffold(
       backgroundColor:
           WindowsAppearance.background(const Color(0xFF0B141A)),
-      appBar: AppBar(
-        automaticallyImplyLeading: !widget.embedded,
-        backgroundColor:
-            WindowsAppearance.background(const Color(0xFF111B21)),
-        elevation: 0,
-        title:  Row(
-          children: [
-            Icon(
-              Icons.groups_2_rounded,
-              color:
-                  WindowsAppearance.foreground(Colors.purpleAccent),
-            ),
-            SizedBox(width: 10),
-            Text(
-              'Teachers Directory',
-              style: TextStyle(fontFamily: 'Segoe UI', 
-                color: WindowsAppearance.foreground(Colors.white),
-                fontWeight:
-                    FontWeight.w800,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                final db = FirebaseFirestore.instance;
-                final snap = await db.collection('teachers_directory').get();
-                final rows = snap.docs
-                    .map((d) => <String, dynamic>{'id': d.id, ...d.data()})
-                    .where((r) =>
-                        r['deleted'] != true &&
-                        r['active'] != false &&
-                        !const {'office_staff', 'other_staff'}.contains(r['role']?.toString()))
-                    .toList();
-                if (!context.mounted) return;
-                await WindowsBulkIdDownloader.download(
-                  context,
-                  kind: 'teacherId',
-                  title: 'Download Teacher ID Cards',
-                  rows: rows,
-                  defaultFilename: 'Teacher_ID_Cards.pdf',
-                );
-              },
-              icon: const Icon(Icons.badge_outlined, size: 18),
-              label: const Text('Bulk ID Cards'),
-            ),
-          ),
-          Padding(
-            padding:
-                const EdgeInsets.symmetric(
-              vertical: 9,
-              horizontal: 12,
-            ),
-            child: ElevatedButton.icon(
-              style:
-                  ElevatedButton.styleFrom(
-                backgroundColor:
-                    WindowsAppearance.primary,
-                foregroundColor:
-                    WindowsAppearance.onPrimary,
-                shape:
-                    RoundedRectangleBorder(
-                  borderRadius:
-                      BorderRadius.circular(
-                    11,
-                  ),
-                ),
-              ),
-              onPressed: () {
-                showDialog<void>(
-                  context: context,
-                  barrierDismissible: false,
-                  builder: (appearanceContext) {
-                    WindowsAppearance.watch(appearanceContext);
-                    return const AddTeacherScreen();
-                  },
-                );
-              },
-              icon: const Icon(
-                Icons
-                    .person_add_alt_1_rounded,
-                size: 18,
-              ),
-              label: const Text(
-                'Add Teacher',
-                style: TextStyle(fontFamily: 'Segoe UI', 
-                  fontWeight:
-                      FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
       body: Column(
         children: [
           Container(
             width: double.infinity,
-            padding:
-                const EdgeInsets.all(14),
-            color:
-                WindowsAppearance.background(const Color(0xFF111B21)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            color: WindowsAppearance.background(const Color(0xFF111B21)),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 10,
               children: [
                 Wrap(
                   spacing: 7,
@@ -15606,18 +15510,11 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                       'Inactive',
                     ])
                       ChoiceChip(
-                        label:
-                            Text(filter),
-                        selected:
-                            _statusFilter ==
-                                filter,
-                        selectedColor:
-                            WindowsAppearance.background(Colors
-                                .purpleAccent),
-                        backgroundColor:
-                            WindowsAppearance.background(const Color(0xFF172229)),
-                        labelStyle:
-                            TextStyle(fontFamily: 'Segoe UI', 
+                        label: Text(filter),
+                        selected: _statusFilter == filter,
+                        selectedColor: WindowsAppearance.background(Colors.purpleAccent),
+                        backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+                        labelStyle: TextStyle(fontFamily: 'Segoe UI', 
                           color:
                               _statusFilter ==
                                       filter
@@ -15635,6 +15532,59 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                           });
                         },
                       ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final db = FirebaseFirestore.instance;
+                        final snap = await db.collection('teachers_directory').get();
+                        final rows = snap.docs
+                            .map((d) => <String, dynamic>{'id': d.id, ...d.data()})
+                            .where((r) =>
+                                r['deleted'] != true &&
+                                r['active'] != false &&
+                                !const {'office_staff', 'other_staff'}.contains(r['role']?.toString()))
+                            .toList();
+                        if (!context.mounted) return;
+                        await WindowsBulkIdDownloader.download(
+                          context,
+                          kind: 'teacherId',
+                          title: 'Download Teacher ID Cards',
+                          rows: rows,
+                          defaultFilename: 'Teacher_ID_Cards.pdf',
+                        );
+                      },
+                      icon: const Icon(Icons.badge_outlined, size: 18),
+                      label: const Text('Bulk ID Cards'),
+                    ),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: WindowsAppearance.primary,
+                        foregroundColor: WindowsAppearance.onPrimary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                      ),
+                      onPressed: () {
+                        showDialog<void>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (appearanceContext) {
+                            WindowsAppearance.watch(appearanceContext);
+                            return const AddTeacherScreen();
+                          },
+                        );
+                      },
+                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                      label: const Text(
+                        'Add Teacher',
+                        style: TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.w700),
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -15820,23 +15770,17 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                   );
                 }
 
-                return Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                      child: WindowsGenderRatioCard(
-                        records: docs.map((d) => Map<String, dynamic>.from(d.data() as Map)).toList(),
-                        title: 'Teachers Gender Ratio',
-                        subtitle: 'Teachers',
-                        compact: true,
-                      ),
-                    ),
-                    Expanded(
-                      child: ListView.builder(
-                  padding:
-                      const EdgeInsets.all(
-                    14,
-                  ),
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 880;
+                    final ratioCard = WindowsGenderRatioCard(
+                      records: docs.map((d) => Map<String, dynamic>.from(d.data() as Map)).toList(),
+                      title: 'Gender Ratio',
+                      subtitle: 'Teachers',
+                      compact: !wide,
+                    );
+                    final listView = ListView.builder(
+                  padding: EdgeInsets.all(wide ? 0 : 14),
                   itemCount:
                       docs.length,
                   itemBuilder:
@@ -15955,10 +15899,31 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                       ),
                     );
                   },
-                ),
-              ),
-            ],
-          );
+                );
+                    if (wide) {
+                      return Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(width: 310, child: ratioCard),
+                            const SizedBox(width: 16),
+                            Expanded(child: listView),
+                          ],
+                        ),
+                      );
+                    }
+                    return Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                          child: ratioCard,
+                        ),
+                        Expanded(child: listView),
+                      ],
+                    );
+                  },
+                );
               },
             ),
           ),
@@ -18522,102 +18487,80 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
         leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
         leading: windowsAdminLeadingButton(context),
         title: const Text('Student Directory Records'),
-        actions: [TextButton.icon(
-            onPressed: _openAddStudentDialog,
-            style: TextButton.styleFrom(
-              foregroundColor: WindowsAppearance.onPrimary,
-              backgroundColor: WindowsAppearance.primary,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'More options',
+            icon: const Icon(Icons.more_vert_rounded),
+            color: WindowsAppearance.background(const Color(0xFF172030)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.14)),
             ),
-            icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-            label: const Text(
-              'Add Student',
-              style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, fontWeight: FontWeight.w700),
-            ),
-          ), TextButton.icon(onPressed:_exportingExcel?null:_exportExcel,icon:const Icon(Icons.table_view_outlined),label:Text(_exportingExcel?_exportProgress:'Export Excel')),
-          TextButton.icon(
-            onPressed: () async {
-              final db = FirebaseFirestore.instance;
-              final selected = _selectedClassFilter;
-              final snap = await db.collection('students_directory').get();
-              final rows = snap.docs
-                  .map((d) => <String, dynamic>{'id': d.id, ...d.data()})
-                  .where((r) =>
-                      r['deleted'] != true &&
-                      (selected == 'All Classes' || r['class'] == selected))
-                  .toList();
-              if (!context.mounted) return;
-              await WindowsBulkIdDownloader.download(
-                context,
-                kind: 'studentId',
-                title: 'Download $selected ID Cards',
-                rows: rows,
-                defaultFilename: 'Student_ID_Cards_${selected.replaceAll(' ', '_')}.pdf',
-              );
-            },
-            icon: const Icon(Icons.badge_outlined),
-            label: const Text('Bulk ID Cards'),
-          ),
-          const SizedBox(width:12)],
-      ),
-      body: Column(
-        children: [
-          Container(
-            color: WindowsAppearance.background(const Color(0xFF1F2C34)),
-            height: 52,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              itemCount: _classes.length,
-              itemBuilder: (context, index) {
-                final currentClass = _classes[index];
-                final selected = currentClass == _selectedClassFilter;
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: ChoiceChip(
-                    label: Text(
-                      currentClass,
-                      style: TextStyle(fontFamily: 'Segoe UI', color: selected ? WindowsAppearance.resolve(Colors.white) : WindowsAppearance.resolve(Colors.grey), fontWeight: FontWeight.bold, fontSize: 12),
-                    ),
-                    selected: selected,
-                    selectedColor: WindowsAppearance.background(const Color(0xFF00A884)),
-                    backgroundColor: WindowsAppearance.background(const Color(0xFF121B22)),
-                    onSelected: (_) => setState(() => _selectedClassFilter = currentClass),
-                  ),
+            onSelected: (value) async {
+              if (value == 'excel') {
+                if (!_exportingExcel) await _exportExcel();
+              } else if (value == 'bulk_id') {
+                final db = FirebaseFirestore.instance;
+                final selected = _selectedClassFilter;
+                final snap = await db.collection('students_directory').get();
+                final rows = snap.docs
+                    .map((d) => <String, dynamic>{'id': d.id, ...d.data()})
+                    .where((r) =>
+                        r['deleted'] != true &&
+                        (selected == 'All Classes' || r['class'] == selected))
+                    .toList();
+                if (!context.mounted) return;
+                await WindowsBulkIdDownloader.download(
+                  context,
+                  kind: 'studentId',
+                  title: 'Download $selected ID Cards',
+                  rows: rows,
+                  defaultFilename: 'Student_ID_Cards_${selected.replaceAll(' ', '_')}.pdf',
                 );
-              },
-            ),
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem<String>(
+                value: 'bulk_id',
+                child: Row(
+                  children: [
+                    Icon(Icons.badge_outlined, size: 18),
+                    SizedBox(width: 10),
+                    Text('Bulk ID Cards'),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
+              PopupMenuItem<String>(
+                value: 'excel',
+                enabled: !_exportingExcel,
+                child: Row(
+                  children: [
+                    const Icon(Icons.table_view_outlined, size: 18),
+                    const SizedBox(width: 10),
+                    Text(_exportingExcel ? _exportProgress : 'Export Excel'),
+                  ],
+                ),
+              ),
+            ],
           ),
-          Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('students_directory')
-                  .snapshots(),
-              builder: (context, snapshot) {WindowsAppearance.watch(context);
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return Center(
-                    child: CircularProgressIndicator(
-                      color: WindowsAppearance.foreground(Color(0xFF00A884)),
-                    ),
-                  );
-                }
+          const SizedBox(width: 10),
+        ],
+      ),
+      body: StreamBuilder<QuerySnapshot>(
+        stream: FirebaseFirestore.instance
+            .collection('students_directory')
+            .snapshots(),
+        builder: (context, snapshot) {WindowsAppearance.watch(context);
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return Center(
+              child: CircularProgressIndicator(
+                color: WindowsAppearance.foreground(const Color(0xFF00A884)),
+              ),
+            );
+          }
 
-                if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                  return Center(
-                    child: Text(
-                      _selectedClassFilter == 'All Classes'
-                          ? 'Abhi koi student registered nahi hai.'
-                          : '$_selectedClassFilter me koi student registered nahi hai.',
-                      style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.grey)),
-                    ),
-                  );
-                }
-
-                final rawDocs = snapshot.data!.docs.toList();
+          final rawDocs = snapshot.data?.docs.toList() ?? <QueryDocumentSnapshot>[];
 
                 // Same Class + same Roll is one student. Old/synced duplicate
                 // documents are not shown twice in Student Directory.
@@ -18683,22 +18626,107 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                   return aRoll.compareTo(bRoll);
                 });
 
-                return Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-                      child: WindowsGenderRatioCard(
-                        records: docs.map((d) => Map<String, dynamic>.from(d.data() as Map)).toList(),
-                        title: _selectedClassFilter == 'All Classes'
-                            ? 'All Students Gender Ratio'
-                            : '$_selectedClassFilter Gender Ratio',
-                        subtitle: 'Students',
-                        compact: true,
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 880;
+                    final addStudentBtn = SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: WindowsAppearance.primary,
+                          foregroundColor: WindowsAppearance.onPrimary,
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+                        ),
+                        onPressed: _openAddStudentDialog,
+                        icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                        label: const Text(
+                          'Add Student',
+                          style: TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.w700),
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: ListView.builder(
-                  padding: const EdgeInsets.all(12),
+                    );
+                    final ratioCard = WindowsGenderRatioCard(
+                      records: docs.map((d) => Map<String, dynamic>.from(d.data() as Map)).toList(),
+                      title: 'Gender Ratio',
+                      subtitle: 'Students',
+                      compact: true,
+                    );
+                    final classItems = _classes.where((c) => c != 'All Classes').toList();
+                    final classCard = Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: WindowsAppearance.background(const Color(0xFF172229)),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.08),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Classes',
+                                style: TextStyle(
+                                  fontFamily: 'Segoe UI',
+                                  color: WindowsAppearance.foreground(Colors.white),
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                _selectedClassFilter,
+                                style: TextStyle(
+                                  fontFamily: 'Segoe UI',
+                                  color: WindowsAppearance.primary,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ChoiceChip(
+                              label: const Text('All Classes'),
+                              selected: _selectedClassFilter == 'All Classes',
+                              selectedColor: WindowsAppearance.primary.withValues(alpha: 0.25),
+                              onSelected: (_) => setState(() => _selectedClassFilter = 'All Classes'),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final cls in classItems)
+                                ChoiceChip(
+                                  label: Text(cls, style: const TextStyle(fontSize: 11.5)),
+                                  selected: _selectedClassFilter == cls,
+                                  selectedColor: WindowsAppearance.primary.withValues(alpha: 0.25),
+                                  onSelected: (_) => setState(() => _selectedClassFilter = cls),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                    final listView = docs.isEmpty
+                        ? Center(
+                            child: Text(
+                              _selectedClassFilter == 'All Classes'
+                                  ? 'Abhi koi student registered nahi hai.'
+                                  : '$_selectedClassFilter me koi student registered nahi hai.',
+                              style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.grey)),
+                            ),
+                          )
+                        : ListView.builder(
+                  padding: EdgeInsets.all(wide ? 0 : 12),
                   itemCount: docs.length,
                   itemBuilder: (context, index) {
                     final doc = docs[index];
@@ -18805,14 +18833,51 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                       ),
                     );
                   },
-                ),
-              ),
-            ],
-          );
-              },
-            ),
-          ),
-        ],
+                );
+                    if (wide) {
+                      return Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: 315,
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  children: [
+                                    addStudentBtn,
+                                    const SizedBox(height: 12),
+                                    ratioCard,
+                                    const SizedBox(height: 12),
+                                    classCard,
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(child: listView),
+                          ],
+                        ),
+                      );
+                    }
+                    return Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                          child: Column(
+                            children: [
+                              addStudentBtn,
+                              const SizedBox(height: 8),
+                              ratioCard,
+                            ],
+                          ),
+                        ),
+                        Expanded(child: listView),
+                      ],
+                    );
+                  },
+                );
+        },
       ),
     ),
     );

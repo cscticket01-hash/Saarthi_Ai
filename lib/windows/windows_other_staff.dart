@@ -763,7 +763,9 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
   Widget build(BuildContext context) {
     final query = _staffSearchController.text.trim().toLowerCase();
     final visibleStaff = staff.where((p) {
-      if (_staffFilter == 'Active' && p['active'] == false) return false;
+      final status = (p['status'] ?? '').toString().trim().toLowerCase();
+      if (_staffFilter == 'Active' && (p['active'] == false || status == 'on leave')) return false;
+      if (_staffFilter == 'On Leave' && status != 'on leave') return false;
       if (_staffFilter == 'Inactive' && p['active'] != false) return false;
       if (query.isEmpty) return true;
       final name = (p['name'] ?? '').toString().toLowerCase();
@@ -803,26 +805,40 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                   children: [
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                       color: WindowsAppearance.background(const Color(0xFF111B21)),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 10,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 7,
+                            runSpacing: 7,
                             children: [
-                              Icon(Icons.badge_rounded, color: WindowsAppearance.primary, size: 22),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'Other Office Staff Directory',
-                                  style: TextStyle(
+                              for (final f in const ['All', 'Active', 'On Leave', 'Inactive'])
+                                ChoiceChip(
+                                  label: Text(f),
+                                  selected: _staffFilter == f,
+                                  selectedColor: WindowsAppearance.background(Colors.purpleAccent),
+                                  backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+                                  labelStyle: TextStyle(
                                     fontFamily: 'Segoe UI',
-                                    color: WindowsAppearance.foreground(Colors.white),
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
+                                    color: _staffFilter == f
+                                        ? WindowsAppearance.resolve(Colors.white)
+                                        : WindowsAppearance.foreground(Colors.white54),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
                                   ),
+                                  onSelected: (_) => setState(() => _staffFilter = f),
                                 ),
-                              ),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
                               OutlinedButton.icon(
                                 onPressed: () {
                                   final rows = staff.where((p) => p['active'] != false).toList();
@@ -837,7 +853,6 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                 icon: const Icon(Icons.badge_outlined, size: 18),
                                 label: const Text('Bulk ID Cards'),
                               ),
-                              const SizedBox(width: 8),
                               ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: WindowsAppearance.primary,
@@ -858,36 +873,6 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 7,
-                            runSpacing: 7,
-                            children: [
-                              for (final f in const ['All', 'Active', 'Inactive'])
-                                ChoiceChip(
-                                  label: Text(f),
-                                  selected: _staffFilter == f,
-                                  selectedColor: WindowsAppearance.background(Colors.purpleAccent),
-                                  backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
-                                  labelStyle: TextStyle(
-                                    fontFamily: 'Segoe UI',
-                                    color: _staffFilter == f
-                                        ? WindowsAppearance.resolve(Colors.white)
-                                        : WindowsAppearance.foreground(Colors.white54),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  onSelected: (_) => setState(() => _staffFilter = f),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          WindowsGenderRatioCard(
-                            records: staff,
-                            title: 'Other Office Staff Ratio',
-                            subtitle: 'Staff Gender',
-                            compact: true,
-                          ),
                         ],
                       ),
                     ),
@@ -897,9 +882,18 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                         child: Text(error!, style: TextStyle(color: WindowsAppearance.foreground(Colors.redAccent))),
                       ),
                     Expanded(
-                      child: ListView(
-                        padding: const EdgeInsets.all(12),
-                        children: [
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final wide = constraints.maxWidth >= 880;
+                          final ratioCard = WindowsGenderRatioCard(
+                            records: staff,
+                            title: 'Gender Ratio',
+                            subtitle: 'Staff Gender',
+                            compact: !wide,
+                          );
+                          final listView = ListView(
+                            padding: const EdgeInsets.all(12),
+                            children: [
                           for (final person in visibleStaff)
                             Material(
                               color: Colors.transparent,
@@ -996,6 +990,30 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                               ),
                             ),
                         ],
+                      );
+                          if (wide) {
+                            return Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(width: 310, child: ratioCard),
+                                  const SizedBox(width: 16),
+                                  Expanded(child: listView),
+                                ],
+                              ),
+                            );
+                          }
+                          return Column(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                                child: ratioCard,
+                              ),
+                              Expanded(child: listView),
+                            ],
+                          );
+                        },
                       ),
                     ),
                   ],
