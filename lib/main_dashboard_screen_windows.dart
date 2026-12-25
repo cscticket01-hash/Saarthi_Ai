@@ -18227,6 +18227,13 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                         decoration: _dialogInput('Full Name'),
                       ),
                       const SizedBox(height: 8),
+                      WindowsGenderDropdownField(
+                        value: selectedGender,
+                        enabled: !saving,
+                        decoration: _dialogInput('Gender'),
+                        onChanged: (v) => setDialogState(() => selectedGender = v),
+                      ),
+                      const SizedBox(height: 8),
                       TextField(
                         controller: parentCtrl,
                         inputFormatters: const [UpperCaseTextFormatter()],
@@ -18298,13 +18305,6 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                         controller: admissionCtrl,
                         style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                         decoration: _dialogInput('Admission Date'),
-                      ),
-                      const SizedBox(height: 8),
-                      WindowsGenderDropdownField(
-                        value: selectedGender,
-                        enabled: !saving,
-                        decoration: _dialogInput('Gender'),
-                        onChanged: (v) => setDialogState(() => selectedGender = v),
                       ),
                       const SizedBox(height: 8),
                       WindowsDateOfBirthField(controller: dobCtrl,
