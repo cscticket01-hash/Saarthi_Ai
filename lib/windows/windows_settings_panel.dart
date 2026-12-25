@@ -853,6 +853,39 @@ class WindowsAppUpdateCard extends StatelessWidget {
     }
   }
 
+  static String _formatWhatsNewNotes(String? raw) {
+    final lines = (raw ?? '')
+        .split(RegExp(r'\r?\n'))
+        .map((line) {
+          var s = line.trim();
+          // Strip markdown links [text](url) -> text and bare URLs.
+          s = s.replaceAllMapped(RegExp(r'\[([^\]]+)\]\(https?://[^)]+\)'), (m) => m.group(1) ?? '');
+          s = s.replaceAll(RegExp(r'https?://\S+'), '');
+          s = s.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
+          return s;
+        })
+        .where((line) {
+          if (line.isEmpty) return false;
+          final lower = line.toLowerCase();
+          if (lower.startsWith('**full changelog**') || lower.startsWith('full changelog')) {
+            return false;
+          }
+          if (lower == "## what's changed" || lower == "what's changed") {
+            return false;
+          }
+          return true;
+        })
+        .toList();
+    if (lines.isNotEmpty) return lines.join('\n');
+    return const [
+      '• Student, Teacher & Staff PC 3-column Add & Edit forms',
+      '• Student Hostel Remarks & India State/District dropdowns',
+      '• Mobile Login Codes redesigned with direct OTP view',
+      '• Staff Salary & Profile layout improvements',
+      '• Unified App Drawer position & active page highlight',
+    ].join('\n');
+  }
+
   Future<void> _showWhatsNewPopover(BuildContext btnContext, WindowsUpdateInfo? update) async {
     final box = btnContext.findRenderObject() as RenderBox?;
     final overlay = Overlay.of(btnContext).context.findRenderObject() as RenderBox?;
@@ -862,9 +895,7 @@ class WindowsAppUpdateCard extends StatelessWidget {
       Rect.fromLTWH(pos.dx - 280, pos.dy + box.size.height + 6, 320, 220),
       Offset.zero & overlay.size,
     );
-    final notes = (update?.releaseNotes.trim().isNotEmpty ?? false)
-        ? update!.releaseNotes.trim()
-        : '• Latest Vidya Saarthi performance & stability improvements.';
+    final notes = _formatWhatsNewNotes(update?.releaseNotes);
     await showMenu<void>(
       context: btnContext,
       position: rect,
@@ -1057,23 +1088,6 @@ class WindowsAppUpdateCard extends StatelessWidget {
                               color: Color(0xFF10B981),
                             ),
                           ),
-                          if (state.downloading || state.paused) ...[
-                            const SizedBox(width: 8),
-                            OutlinedButton(
-                              onPressed: state.paused
-                                  ? WindowsUpdateService.resumeDownload
-                                  : WindowsUpdateService.pauseDownload,
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                                minimumSize: const Size(0, 26),
-                                side: BorderSide(color: WindowsAppearance.outline(Colors.white24)),
-                              ),
-                              child: Text(
-                                state.paused ? 'Resume' : 'Pause',
-                                style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 11.5, fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                       const SizedBox(height: 6),
