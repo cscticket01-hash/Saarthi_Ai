@@ -246,20 +246,52 @@ class _AppDownloadButtonsState extends State<AppDownloadButtons> {
   }
 
   Future<void> _loadLatestVersion(String platform, String docId) async {
+    String? ver;
     try {
       final res = await http
           .get(Uri.parse(
               'https://firestore.googleapis.com/v1/projects/saarthi-ai-df12b/databases/(default)/documents/app_config/$docId'))
           .timeout(const Duration(seconds: 8));
-      if (res.statusCode != 200) return;
-      final d = jsonDecode(res.body);
-      final ver = d is Map
-          ? (d['fields'] as Map?)?['versionName']?['stringValue']?.toString().trim()
-          : null;
-      if (ver != null && ver.isNotEmpty && mounted) {
-        setState(() => _latestVersions[platform] = ver);
+      if (res.statusCode == 200) {
+        final d = jsonDecode(res.body);
+        final candidate = d is Map
+            ? (d['fields'] as Map?)?['versionName']?['stringValue']
+                ?.toString()
+                .trim()
+            : null;
+        if (candidate != null && candidate.isNotEmpty) {
+          ver = candidate;
+        }
       }
     } catch (_) {}
+    if (ver == null) {
+      try {
+        final res = await http.get(
+          Uri.parse(
+              'https://api.github.com/repos/cscticket01-hash/Saarthi_Ai/releases?per_page=10'),
+          headers: const {'Accept': 'application/vnd.github+json'},
+        ).timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final list = jsonDecode(res.body);
+          if (list is List) {
+            final prefix = '$platform-v';
+            for (final item in list) {
+              if (item is! Map || item['draft'] == true || item['prerelease'] == true) {
+                continue;
+              }
+              final tag = item['tag_name']?.toString().trim() ?? '';
+              if (tag.startsWith(prefix) && tag.length > prefix.length) {
+                ver = tag.substring(prefix.length);
+                break;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    if (ver != null && ver.isNotEmpty && mounted) {
+      setState(() => _latestVersions[platform] = ver!);
+    }
   }
 
   String _displayBytes(int bytes) =>
@@ -281,11 +313,12 @@ class _AppDownloadButtonsState extends State<AppDownloadButtons> {
         transfers.createWebsiteInstallerTransfer();
     _active[platform] = transfer;
     setState(() {});
+    final ver = _latestVersions[platform];
     transfer.start(
       url: '$_installerOrigin/downloads/${platform == 'windows' ? 'windows.exe' : 'android.apk'}',
       filename: platform == 'windows'
-          ? 'Vidya_Saarthi_Setup.exe'
-          : 'Vidya_Saarthi_Student.apk',
+          ? (ver != null ? 'Vidya_Saarthi_Setup_$ver.exe' : 'Vidya_Saarthi_Setup.exe')
+          : (ver != null ? 'Vidya-Saarthi-v$ver.apk' : 'Vidya_Saarthi_Student.apk'),
       onProgress: (received, total) {
         if (!mounted || !identical(_active[platform], transfer)) return;
         setState(() {

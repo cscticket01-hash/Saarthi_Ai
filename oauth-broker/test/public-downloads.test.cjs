@@ -7,7 +7,7 @@ test('rate-limited release lookup uses only verified fallback and still rejects 
   const directory=await mkdtemp(path.join(os.tmpdir(),'saarthi-fallback-test-'));const urls=[];
   const handler=createInstallerHandler({directory,fetchImpl:async url=>{urls.push(url);return url.includes('api.github.com')?new Response('{}',{status}):new Response('bad file');}});
   const server=http.createServer(async(req,res)=>{await handler(req,res);});await new Promise(r=>server.listen(0,'127.0.0.1',r));
-  try{const r=await fetch('http://127.0.0.1:'+server.address().port+'/downloads/windows.exe');assert.equal(r.status,503);assert.equal(r.headers.get('content-disposition'),null);assert.match(urls[1],/^https:\/\/github\.com\/cscticket01-hash\/Saarthi_Ai\/releases\/download\/windows-v2\.1\.\d+\/Vidya_Saarthi_Setup_2\.1\.\d+\.exe$/);}
+  try{const r=await fetch('http://127.0.0.1:'+server.address().port+'/downloads/windows.exe');assert.equal(r.status,503);assert.equal(r.headers.get('content-disposition'),null);assert.ok(urls.some(u=>/^https:\/\/github\.com\/cscticket01-hash\/Saarthi_Ai\/releases\/download\/windows-v2\.1\.\d+\/Vidya_Saarthi_Setup_2\.1\.\d+\.exe$/.test(u)));}
   finally{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(directory,{recursive:true,force:true});}
  }
 });
@@ -45,3 +45,20 @@ test('website CORS permits only the public login origins and not other sites',()
  assert.equal(unrelated.status,404);
  assert.equal(unrelated.headers.get('access-control-allow-origin'),null);
 }));
+
+test('incomplete Firestore metadata does not break verified fallback on rate limit',async()=>{
+ const directory=await mkdtemp(path.join(os.tmpdir(),'saarthi-fs-fallback-test-'));const urls=[];
+ const handler=createInstallerHandler({directory,fetchImpl:async url=>{
+  urls.push(url);
+  if(url.includes('api.github.com'))return new Response('{}',{status:403});
+  if(url.includes('/android_update'))return new Response(JSON.stringify({fields:{releaseTag:{stringValue:'android-v1.0.916'},apkUrl:{stringValue:'https://github.com/cscticket01-hash/Saarthi_Ai/releases/download/android-v1.0.916/Vidya-Saarthi-v1.0.916.apk'},versionName:{stringValue:'1.0.916'}}}));
+  if(url.includes('/windows_update'))return new Response(JSON.stringify({fields:{latestVersion:{stringValue:'1.0.22'}}}));
+  return new Response('bad file');
+ }});
+ const server=http.createServer(async(req,res)=>{await handler(req,res);});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const r=await fetch('http://127.0.0.1:'+server.address().port+'/downloads/windows.exe');
+  assert.equal(r.status,503);
+  assert.ok(urls.some(u=>/^https:\/\/github\.com\/cscticket01-hash\/Saarthi_Ai\/releases\/download\/windows-v2\.1\.\d+\/Vidya_Saarthi_Setup_2\.1\.\d+\.exe$/.test(u)));
+ }finally{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(directory,{recursive:true,force:true});}
+});

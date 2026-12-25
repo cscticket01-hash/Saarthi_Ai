@@ -30,10 +30,12 @@ function createInstallerHandler({fetchImpl=fetch,directory=path.join(os.tmpdir()
     const tag=f.releaseTag?.stringValue||'';
     const url=(platform==='windows'?f.exeUrl?.stringValue:f.apkUrl?.stringValue)||'';
     const ver=f.versionName?.stringValue||'';
-    const sha=f.sha256?.stringValue||'';
-    if(!tag||!url||!ver)continue;
+    const shaRaw=f.sha256?.stringValue||'';
+    const sha=shaRaw?(shaRaw.startsWith('sha256:')?shaRaw:`sha256:${shaRaw}`):'';
+    const size=Number(f.size?.integerValue||f.size?.stringValue||0);
+    if(!tag||!url||!ver||!/^sha256:[a-f0-9]{64}$/.test(sha)||!Number.isSafeInteger(size)||size<10000||size>500000000)continue;
     const name=platform==='windows'?`Vidya_Saarthi_Setup_${ver}.exe`:`Vidya-Saarthi-v${ver}.apk`;
-    out.push({tag_name:tag,assets:[{name,size:f.size?.integerValue?Number(f.size.integerValue):0,digest:sha,browser_download_url:url}]});
+    out.push({tag_name:tag,assets:[{name,size,digest:sha,browser_download_url:url}]});
    }catch{}
   }
   return out;
@@ -42,11 +44,14 @@ function createInstallerHandler({fetchImpl=fetch,directory=path.join(os.tmpdir()
   if(releaseCache&&now()<releaseUntil)return releaseCache;
   if(!lookup)lookup=(async()=>{
    try{
-    const r=await fetchImpl(`https://api.github.com/repos/${repo}/releases?per_page=15`,{signal:AbortSignal.timeout(20000),headers:{Accept:'application/vnd.github+json','User-Agent':'Vidya-Saarthi-Downloads'}});
+    const headers={Accept:'application/vnd.github+json','User-Agent':'Vidya-Saarthi-Downloads'};
+    if(process.env.GITHUB_TOKEN)headers.Authorization=`Bearer ${process.env.GITHUB_TOKEN}`;
+    const r=await fetchImpl(`https://api.github.com/repos/${repo}/releases?per_page=15`,{signal:AbortSignal.timeout(20000),headers});
     if(r.ok){const list=await r.json();if(Array.isArray(list)&&list.length){releaseCache=list;releaseUntil=now()+300000;return releaseCache;}}
    }catch{}
    const fsList=await firestoreFallback();
-   releaseCache=fsList.length?fsList:(releaseCache||verifiedReleases);
+   const base=releaseCache||verifiedReleases;
+   releaseCache=fsList.length?[...fsList,...base]:base;
    releaseUntil=now()+300000;
    return releaseCache;
   })().finally(()=>lookup=null);
@@ -54,7 +59,7 @@ function createInstallerHandler({fetchImpl=fetch,directory=path.join(os.tmpdir()
  }
  async function installer(platform){
   const asset=selectInstaller(await releases(),platform);
-  if(!asset||!/^sha256:[a-f0-9]{64}$/.test(asset.digest)||!Number.isSafeInteger(asset.size)||asset.size<10000||asset.size>150000000)throw Error('invalid_release');
+  if(!asset||!/^sha256:[a-f0-9]{64}$/.test(asset.digest)||!Number.isSafeInteger(asset.size)||asset.size<10000||asset.size>500000000)throw Error('invalid_release');
   const hash=asset.digest.slice(7),key=platform+':'+hash;
   if(cached.get(platform)?.hash===hash)return cached.get(platform);
   if(!pending.has(key))pending.set(key,(async()=>{

@@ -532,3 +532,67 @@ jobs:
             school-backend/managed/SaarthiManagedAll.gs
             school-backend/managed/appsscript.json
             docs/manual-school-drive-setup.md
+
+      - name: Publish Windows Update Metadata
+        if: ${{ env.HAS_FIREBASE_SA == 'true' }}
+        shell: bash
+        env:
+          HAS_FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VERSION_NAME: ${{ steps.app_version.outputs.version }}
+          RELEASE_TAG: windows-v${{ steps.app_version.outputs.version }}
+          EXE_FILE: Vidya_Saarthi_Setup_${{ steps.app_version.outputs.version }}.exe
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vidya-win-update-admin"
+          cd "$RUNNER_TEMP/vidya-win-update-admin"
+          npm init -y >/dev/null 2>&1
+          npm install firebase-admin@14.4.0 >/dev/null
+
+          cat > publish-win-update.cjs <<'NODE'
+          const fs = require('fs');
+          const crypto = require('crypto');
+          const { initializeApp, cert } = require('firebase-admin/app');
+          const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+
+          const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+          initializeApp({ credential: cert(serviceAccount) });
+          const db = getFirestore();
+
+          const repo = process.env.GITHUB_REPOSITORY;
+          const tag = process.env.RELEASE_TAG;
+          const exeFile = process.env.EXE_FILE;
+          const versionName = process.env.VERSION_NAME;
+          const exeUrl = `https://github.com/${repo}/releases/download/${tag}/${exeFile}`;
+          const exePath = `${process.env.GITHUB_WORKSPACE}/build/${exeFile}`;
+
+          let sha256 = '';
+          let size = 0;
+          try {
+            const buf = fs.readFileSync(exePath);
+            size = buf.length;
+            sha256 = 'sha256:' + crypto.createHash('sha256').update(buf).digest('hex');
+          } catch (_) {}
+
+          async function main() {
+            await db.collection('app_config').doc('windows_update').set({
+              versionName,
+              latestVersion: versionName,
+              releaseTag: tag,
+              exeUrl,
+              downloadUrl: exeUrl,
+              ...(sha256 ? { sha256 } : {}),
+              ...(size > 0 ? { size } : {}),
+              githubRepository: repo,
+              publishedAt: FieldValue.serverTimestamp(),
+            }, { merge: true });
+            console.log('Firestore Windows update metadata published:', versionName);
+          }
+
+          main().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          NODE
+
+          node publish-win-update.cjs

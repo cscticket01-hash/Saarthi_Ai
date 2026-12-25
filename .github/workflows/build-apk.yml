@@ -846,6 +846,17 @@ jobs:
           ).trim() || commitMessage;
         } catch (_) {}
 
+        const fs = require('fs');
+        const crypto = require('crypto');
+        const apkPath = `${process.env.GITHUB_WORKSPACE}/release/${apkFile}`;
+        let sha256 = '';
+        let size = 0;
+        try {
+          const buf = fs.readFileSync(apkPath);
+          size = buf.length;
+          sha256 = 'sha256:' + crypto.createHash('sha256').update(buf).digest('hex');
+        } catch (_) {}
+
         async function main() {
           await db
             .collection('app_config')
@@ -854,6 +865,8 @@ jobs:
               versionCode,
               versionName,
               apkUrl,
+              ...(sha256 ? { sha256 } : {}),
+              ...(size > 0 ? { size } : {}),
               whatsNew: [commitMessage],
               mandatory: false,
               releaseTag: tag,
