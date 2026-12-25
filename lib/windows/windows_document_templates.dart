@@ -2016,12 +2016,6 @@ class _SchoolDocumentTemplatesScreenState
     }
     if (isImported && (asset['version']==2 || ((asset['fields'] as List?)??const []).any((f)=>f is Map&&(f.containsKey('ink')||f.containsKey('bold')||f.containsKey('alignment'))))) {
       if(!mounted)return;
-      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-        title:const Text('Select updated template format?'),
-        content:const Text('All school PCs must use the current Windows app with support for this template format. Older apps cannot render this design. Update every PC before applying.'),
-        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('All PCs updated'))]));
-      if(confirmed!=true || !mounted)return;
       if(db.activeProfileId!=origin || db.activeProfileIdentity['schoolSyncId']!=boundSchool)
         throw StateError('School changed before template selection.');
     }
@@ -2034,12 +2028,6 @@ class _SchoolDocumentTemplatesScreenState
       await IdCardCatalog.requireGlobalAccess(entry.id);
       await entry.manifest();await entry.backgrounds();
       if(!mounted)return;
-      final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-        title:const Text('Use global ID card template?'),
-        content:const Text('Use the current Windows app on all school PCs. The existing school selection changes only after confirmation.'),
-        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('All PCs updated'))]));
-      if(confirmed!=true||!mounted)return;
     } else if (kind == 'studentId' && value == 'manifest:$greenBlueStudentTemplateId') {
       // Selecting the bundled approved layout must not generate a PDF.
       final entry = await IdCardCatalog.find(greenBlueStudentTemplateId);
@@ -2048,14 +2036,6 @@ class _SchoolDocumentTemplatesScreenState
       }
       await entry.manifest();
       if (!mounted) return;
-      final confirmed = await showDialog<bool>(context: context, builder: (ctx) =>
-        AlertDialog(title: const Text('Use Green Blue Modern for this school?'),
-          content: const Text('Update all school PCs to a version that includes this template before selecting it.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('All PCs updated')),
-          ]));
-      if (confirmed != true || !mounted) return;
     } else if (WindowsDocumentTemplates.supportsPlain(kind)) {
       final preview = WindowsDocumentTemplates.financialKind(kind)
         ? await WindowsDocumentTemplates._selected(kind,sample,selectionOverride:value,printOnly:true)

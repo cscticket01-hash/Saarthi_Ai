@@ -1935,6 +1935,7 @@ Widget _windowsSharedAdminSidebar(BuildContext context, {required ValueChanged<W
         return Padding(padding: const EdgeInsets.all(12), child: Material(
           color: WindowsAppearance.background(const Color(0xFF123D38)), borderRadius: BorderRadius.circular(18),
           child: ListTile(onTap: onAnalytics,
+            mouseCursor: onAnalytics != null ? SystemMouseCursors.click : null,
             leading: SizedBox(width: 50, height: 50, child: logo.isEmpty
               ? Icon(Icons.school_rounded, color: WindowsAppearance.foreground(Color(0xFF00D9A5)), size: 34)
               : _windowsSchoolProfileImage(logo, fallback: const Icon(Icons.school_rounded))),
@@ -8545,7 +8546,9 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
         await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
           builder: (appearanceContext) {
             WindowsAppearance.watch(appearanceContext);
-            return _wrapWindowsAdminModule(module);
+            return _wrapWindowsAdminModule(module, onAnalytics: () {
+              Navigator.of(appearanceContext).popUntil((route) => route.isFirst);
+            });
           }));
       }
     } finally {
@@ -19857,6 +19860,13 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
               },
               expectedUid: managed['uid'],
             );
+            if (verifiedGoogleProfileImageUrl(oauthAccount.photoUrl)) {
+              try {
+                await _schoolProfileCacheRef().set({
+                  'googlePhotoUrl': oauthAccount.photoUrl,
+                }, const SetOptions(merge: true));
+              } catch (_) {}
+            }
             try {
               await WindowsGoogleProfileStore().save(
                 oauthAccount,
@@ -19901,6 +19911,9 @@ class _AutoConnectDriveDialogState extends State<_AutoConnectDriveDialog> {
             {'googlePhotoUrl': account.photoUrl},
             expectedUid: managed['uid'],
           );
+          await _schoolProfileCacheRef().set({
+            'googlePhotoUrl': account.photoUrl,
+          }, const SetOptions(merge: true));
           await WindowsGoogleProfileStore().save(
             account,
             uid: managed['uid']?.toString() ?? '',

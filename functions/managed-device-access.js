@@ -72,7 +72,7 @@ function createManagedDeviceAccess({store,enforced=false,managementEnabled=false
   const device=enrollmentOnly&&action==='managed/device/list'
    ?await enrollSession(req,body,identity,entitlement):await registry.verify({...proof,connectionType:body.connectionType});
   if(action==='managed/device/check')return {handled:true,mode,result:{success:true,schoolId:auth.schoolId,...access(device)}};
-  if(action==='managed/device/list')return {handled:true,mode,result:{success:true,schoolId:auth.schoolId,serverTime:now(),deviceLimit:5,canRevoke:!enrollmentOnly,recentActivityWindowMs:120000,devices:(await registry.list(auth)).map(row=>({...row,current:row.deviceIdentity===device.deviceIdentity}))}};
+  if(action==='managed/device/list')return {handled:true,mode,result:{success:true,schoolId:auth.schoolId,serverTime:now(),deviceLimit:5,canRevoke:true,recentActivityWindowMs:120000,devices:(await registry.list(auth)).map(row=>({...row,current:row.deviceIdentity===device.deviceIdentity}))}};
   if(action==='managed/device/revoke'){
    if(authorizeRevoke)await authorizeRevoke(auth,body);
    const target=await registry.revoke(auth,{currentDeviceId:proof.deviceId,currentCredential:proof.credential,targetDeviceIdentity:body.targetDeviceIdentity});

@@ -151,6 +151,22 @@ class WindowsAdminSecurity {
   }
 
   static Future<void> unlock(String password) async {
+    if (await WindowsLocalAdminSecurity.configured()) {
+      try {
+        await WindowsLocalAdminSecurity.verify(password);
+        // Verified instantly offline; refresh server session in background.
+        unawaited(() async {
+          try {
+            if (await isManaged) {
+              await _call({'operation': 'unlock', 'password': password});
+            }
+          } catch (_) {}
+        }());
+        return;
+      } catch (_) {
+        // Local password mismatch: check server in case it was rotated on another PC.
+      }
+    }
     if (await isManaged) {
       try {
         final result = await _call({

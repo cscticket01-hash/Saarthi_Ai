@@ -64,6 +64,18 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
     final school = saved['schoolId']?.toString() ?? '',
         uid = saved['uid']?.toString() ?? '';
     var source = (saved['googlePhotoUrl'] ?? saved['photoUrl'] ?? '').toString();
+    if (source.isEmpty) {
+      try {
+        final profileDoc = await FirebaseFirestore.instance
+            .collection('school_config')
+            .doc('school_profile_cache')
+            .get();
+        final sharedPhoto = profileDoc.data()?['googlePhotoUrl']?.toString().trim() ?? '';
+        if (verifiedGoogleProfileImageUrl(sharedPhoto)) {
+          source = sharedPhoto;
+        }
+      } catch (_) {}
+    }
     if (source.startsWith('data:image/')) {
       try {
         final decoded = Uint8List.fromList(UriData.parse(source).contentAsBytes());

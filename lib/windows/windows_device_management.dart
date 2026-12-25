@@ -107,11 +107,22 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
           WindowsDeviceDirectoryCache.scope(await CentralSchoolCloud.saved());
       if(!mounted || session!=ManagedSchoolSession.changed.value) return;
       cacheScope=scope;
-      final cached=scope==null ? <Map<String,dynamic>>[] : await WindowsDeviceDirectoryCache.read(scope);
-      if(!mounted || session!=ManagedSchoolSession.changed.value) return;
-      final cachedVerified = scope == null ? null : await WindowsDeviceDirectoryCache.lastVerified(scope);
-      final pending = scope == null ? null : await WindowsDeviceDirectoryCache.pendingRevoke(scope);
-      final pendingKind = scope == null || pending == null ? null : await WindowsDeviceDirectoryCache.pendingActionType(scope);
+      final results = scope == null
+          ? null
+          : await Future.wait<dynamic>([
+              WindowsDeviceDirectoryCache.read(scope),
+              WindowsDeviceDirectoryCache.lastVerified(scope),
+              WindowsDeviceDirectoryCache.pendingRevoke(scope),
+            ]);
+      if (!mounted || session != ManagedSchoolSession.changed.value) return;
+      final cached = results == null
+          ? <Map<String, dynamic>>[]
+          : results[0] as List<Map<String, dynamic>>;
+      final cachedVerified = results == null ? null : results[1] as int?;
+      final pending = results == null ? null : results[2] as String?;
+      final pendingKind = scope == null || pending == null
+          ? null
+          : await WindowsDeviceDirectoryCache.pendingActionType(scope);
       if (!mounted || session != ManagedSchoolSession.changed.value) return;
       if(cached.isNotEmpty) setState(() {
         lastVerifiedAt = cachedVerified;

@@ -808,47 +808,21 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          WindowsGenderRatioCard(
-                            records: staff,
-                            title: 'Other Office Staff Ratio',
-                            subtitle: 'Staff Gender',
-                            compact: true,
-                          ),
-                          const SizedBox(height: 12),
                           Row(
                             children: [
+                              Icon(Icons.badge_rounded, color: WindowsAppearance.primary, size: 22),
+                              const SizedBox(width: 10),
                               Expanded(
-                                child: TextField(
-                                  controller: _staffSearchController,
-                                  onChanged: (_) => setState(() {}),
+                                child: Text(
+                                  'Other Office Staff Directory',
                                   style: TextStyle(
                                     fontFamily: 'Segoe UI',
                                     color: WindowsAppearance.foreground(Colors.white),
-                                    fontSize: 13.5,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: 'Search staff by name or designation...',
-                                    hintStyle: TextStyle(
-                                      fontFamily: 'Segoe UI',
-                                      color: WindowsAppearance.foreground(Colors.white38),
-                                      fontSize: 13,
-                                    ),
-                                    prefixIcon: Icon(
-                                      Icons.search_rounded,
-                                      size: 19,
-                                      color: WindowsAppearance.foreground(Colors.white54),
-                                    ),
-                                    isDense: true,
-                                    filled: true,
-                                    fillColor: WindowsAppearance.background(const Color(0xFF172229)),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(11),
-                                      borderSide: BorderSide.none,
-                                    ),
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
                               OutlinedButton.icon(
                                 onPressed: () {
                                   final rows = staff.where((p) => p['active'] != false).toList();
@@ -906,6 +880,13 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                   onSelected: (_) => setState(() => _staffFilter = f),
                                 ),
                             ],
+                          ),
+                          const SizedBox(height: 12),
+                          WindowsGenderRatioCard(
+                            records: staff,
+                            title: 'Other Office Staff Ratio',
+                            subtitle: 'Staff Gender',
+                            compact: true,
                           ),
                         ],
                       ),
