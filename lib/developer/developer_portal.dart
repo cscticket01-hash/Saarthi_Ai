@@ -35,7 +35,7 @@ List<Map<String,dynamic>> eligibleDeveloperLicenseSchools(
     return !licenses.any((l)=>
       l['schoolId']==id&&(current==null||l['id']==current)&&l['revoked']!=true&&
       l['expiresAt'] is num &&
-      (l['expiresAt'] as num)>nowMillis);
+      (l['expiresAt'] as num) > nowMillis + 30 * 86400000);
   }).toList();
 }
 
@@ -512,7 +512,7 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
     ),
     child: child,
   );
-  Future<void> _issue([String? selected, int initialDays=30]) async {
+  Future<void> _issue([String? selected, int initialDays = 365]) async {
     final eligible = eligibleDeveloperLicenseSchools(
       _schools, _licenses, DateTime.now().millisecondsSinceEpoch);
     if(selected!=null && !eligible.any((s)=>s['id']==selected)) {
@@ -538,7 +538,7 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
         (l['expiresAt'] as num? ?? 0)>_now&&
         l['id']==(matching['licenseId']??matching['activeLicenseHash'])).firstOrNull;
     }
-    int packageDays=initialDays;
+    int packageDays = 365;
     final amount = TextEditingController(text: '0');
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -572,11 +572,9 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                   initialValue: packageDays,
                   decoration: const InputDecoration(labelText: 'Licence package'),
                   items: const [
-                    DropdownMenuItem(value:30,child:Text('30 days')),
-                    DropdownMenuItem(value:90,child:Text('90 days')),
-                    DropdownMenuItem(value:365,child:Text('12 months')),
+                    DropdownMenuItem(value: 365, child: Text('1 Year (365 days)')),
                   ],
-                  onChanged:busy?null:(v)=>setDialog(()=>packageDays=v??30),
+                  onChanged: null,
                 ),
                 const SizedBox(height: 16),
                 TextField(
@@ -1128,11 +1126,10 @@ class _DeveloperDashboardState extends State<_DeveloperDashboard> {
                             if(l['revoked']!=true && _schools.any((s)=>s['id']==l['schoolId']&&
                               (s['licenseId']??s['activeLicenseHash'])==l['id']&&s['blocked']!=true&&s['deletedAt']==null) &&
                               l['expiresAt'] is num && (l['expiresAt'] as num)>_now)
-                              for(final duration in const [(30,'30d'),(90,'90d'),(365,'12m')])
-                                TextButton(
-                                  onPressed:()=>_issue(l['schoolId'].toString(),duration.$1),
-                                  child:Text(duration.$2),
-                                ),
+                              TextButton(
+                                onPressed: () => _issue(l['schoolId'].toString(), 365),
+                                child: const Text('Renew 1Y'),
+                              ),
                             if (_schools.any((s) =>
                                 s['id'] == l['schoolId'] &&
                                 (s['licenseId'] ?? s['activeLicenseHash']) == l['id'] &&

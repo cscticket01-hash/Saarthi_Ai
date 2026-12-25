@@ -230,10 +230,11 @@ class _QrScannerState extends State<_QrScanner> {
     } catch (_) {}
   }
   Future<void> _changeZoom() async {
-    final value = _zoom == 1 ? 2.0 : 1.0;
+    final nextZoom = _zoom == 1 ? 2.0 : 1.0;
+    final targetScale = nextZoom == 2.0 ? 0.35 : 0.0;
     try {
-      await _scanner.setZoomScale(value);
-      if (mounted) setState(() => _zoom = value);
+      await _scanner.setZoomScale(targetScale);
+      if (mounted) setState(() => _zoom = nextZoom);
     } catch (_) {}
   }
   String? _error;
@@ -303,7 +304,7 @@ class _QrScannerState extends State<_QrScanner> {
                         icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
                         label: const Text('Torch')),
                       TextButton.icon(onPressed: _changeZoom,
-                        icon: const Icon(Icons.zoom_in),
+                        icon: Icon(_zoom > 1 ? Icons.zoom_out : Icons.zoom_in),
                         label: Text('${_zoom.toStringAsFixed(0)}×')),
                     ]),
                   ),
