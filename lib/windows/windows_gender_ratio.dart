@@ -302,13 +302,16 @@ class _RatioStatChip extends StatelessWidget {
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
           const SizedBox(width: 6),
-          Text(
-            '$label: $count ($percent)',
-            style: TextStyle(
-              fontFamily: 'Segoe UI',
-              color: WindowsAppearance.foreground(Colors.white),
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            child: Text(
+              '$label: $count ($percent)',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'Segoe UI',
+                color: WindowsAppearance.foreground(Colors.white),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],

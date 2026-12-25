@@ -18650,7 +18650,7 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                       records: docs.map((d) => Map<String, dynamic>.from(d.data() as Map)).toList(),
                       title: 'Gender Ratio',
                       subtitle: 'Students',
-                      compact: true,
+                      compact: !wide,
                     );
                     final classItems = _classes.where((c) => c != 'All Classes').toList();
                     final classCard = Container(
