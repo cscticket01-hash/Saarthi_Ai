@@ -309,7 +309,10 @@ class CentralSchoolCloud {
     }
     // Managed storage can spend up to 90 seconds in Apps Script. Leave room
     // for broker preparation and a sleeping host without replaying mutations.
-    final budget = uri.toString() == endpoint
+    final action = body is Map ? body['action'] : null;
+    final budget = uri.toString() == endpoint &&
+            action is String &&
+            action.isNotEmpty
         ? const Duration(seconds: 120)
         : const Duration(seconds: 45);
     var headersReceived = false;
