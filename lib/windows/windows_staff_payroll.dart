@@ -84,8 +84,39 @@ class StaffPayroll {
     _sameSchool(profile);
     final teachers = await FirebaseFirestore.instance.collection('teachers_directory').get();
     final extra = await OtherStaffDirectory.load(profile);
+    final mgmtDoc = await FirebaseFirestore.instance
+        .collection('school_settings')
+        .doc('management_access_directory')
+        .get();
+    final mgmtMembers = (mgmtDoc.data()?['members'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .where((m) =>
+            m['deleted'] != true &&
+            m['_syncDeleted'] != true &&
+            m['active'] != false &&
+            (m['id']?.toString().trim().isNotEmpty ?? false));
     _sameSchool(profile);
     return [
+      for (final m in mgmtMembers)
+        if ((m['role']?.toString().toLowerCase() == 'principal' ||
+                m['designation']?.toString().trim().toLowerCase() == 'principal') ||
+            (m['basicSalary']?.toString().trim().isNotEmpty ?? false))
+          {
+            'id': m['id'].toString(),
+            'employeeId': m['employeeId'] ?? m['id'].toString(),
+            'name': m['name'] ?? m['id'].toString(),
+            'role': (m['role']?.toString().toLowerCase() == 'principal' ||
+                    m['designation']?.toString().trim().toLowerCase() == 'principal')
+                ? 'Teacher'
+                : 'Other staff',
+            'designation': m['designation'] ?? (m['role'] ?? 'Management'),
+            'photoUrl': m['photoUrl'] ?? '',
+            'joiningDate': m['joiningDate'] ?? '',
+            'employmentType': m['employmentType'] ?? '',
+            'basicSalary': m['basicSalary'] ?? '',
+            'mobileStableId': m['mobileStableId'],
+          },
       for (final d in teachers.docs.where((d) =>
           d.data()['deleted'] != true &&
           d.data()['_syncDeleted'] != true &&
@@ -975,6 +1006,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
   late final String _profile;
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   List<Map<String, dynamic>> _staff = [], _rows = [], _contractAlerts = [];
+  Map<String, Map<String, dynamic>> _structures = {};
   bool _loading = true, _local = true, _monthClosed=false;
   String _search = '', _role = 'Teacher';
   String? _error;
@@ -1010,9 +1042,29 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       final structures=await Future.wait(people.map((person)=>StaffPayroll.structure(_profile,person['id'].toString())));
       final today=DateTime.now();
       final todayDate=DateTime(today.year,today.month,today.day);
+      final structureMap = <String, Map<String, dynamic>>{};
       final alerts=<Map<String,dynamic>>[];
       for(var i=0;i<people.length;i++){
+        final id = people[i]['id']?.toString() ?? '';
         final profile=structures[i];
+        if (profile != null && ((profile['basicPaise'] as num?)?.toInt() ?? 0) > 0) {
+          if (id.isNotEmpty) structureMap[id] = profile;
+        } else {
+          final rawBasic = (people[i]['basicSalary'] ?? people[i]['salary'])?.toString().trim() ?? '';
+          if (rawBasic.isNotEmpty && id.isNotEmpty) {
+            try {
+              final paise = StaffPayroll.money(rawBasic);
+              if (paise > 0) {
+                structureMap[id] = {
+                  'basicPaise': paise,
+                  'allowancePaise': 0,
+                  'deductionPaise': 0,
+                  'joiningDate': people[i]['joiningDate'] ?? '',
+                };
+              }
+            } catch (_) {}
+          }
+        }
         if(profile==null)continue;
         final type=profile['employmentType']?.toString()??'';
         if(type!='Contractual'&&type!='Guest')continue;
@@ -1030,7 +1082,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       StaffPayroll._sameSchool(_profile);
       if (mounted && generation == _loadGeneration) setState(() {
         _schoolName=branding?['schoolName']?.toString()??'';
-        _staff = people; _rows = salary.docs.map((d) => {...d.data(), 'id': d.id}).toList(); _contractAlerts=alerts; _local = local; _monthClosed=closed;
+        _staff = people; _rows = salary.docs.map((d) => {...d.data(), 'id': d.id}).toList(); _structures = structureMap; _contractAlerts=alerts; _local = local; _monthClosed=closed;
       });
       if(mounted&&generation==_loadGeneration){
         _monthSubscription=FirebaseFirestore.instance.collection('school_settings').doc(StaffPayroll.monthControlId(month)).snapshots().listen((snapshot){
@@ -1890,23 +1942,60 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           if(!_local) Padding(padding:EdgeInsets.all(12),child:Text('Salary changes require durable school storage. The app will enable protected storage for this school before saving; if that fails no payment is recorded.')),
           if(_error!=null) Padding(padding:const EdgeInsets.all(12),child:Text(_error!,style:TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent)))),
           SizedBox(height:16),
-          Wrap(spacing:10,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
-            ChoiceChip(
-              selectedColor:WindowsAppearance.primary.withValues(alpha:0.25),
-              labelStyle:TextStyle(fontFamily:'Segoe UI',color:WindowsAppearance.resolve(Colors.white),fontWeight:FontWeight.w700),
-              label:Text('Teachers ($teacherCount)'),
-              selected:_role=='Teacher',
-              onSelected:(_)=>setState(()=>_role='Teacher'),
-            ),
-            ChoiceChip(
-              selectedColor:WindowsAppearance.primary.withValues(alpha:0.25),
-              labelStyle:TextStyle(fontFamily:'Segoe UI',color:WindowsAppearance.resolve(Colors.white),fontWeight:FontWeight.w700),
-              label:Text('Other Office Staff ($otherStaffCount)'),
-              selected:_role=='Other',
-              onSelected:(_)=>setState(()=>_role='Other'),
-            ),
-            SizedBox(width:300,child:TextField(onChanged:(v)=>setState(()=>_search=v),decoration:const InputDecoration(hintText:'Search staff...',prefixIcon:Icon(Icons.search)))),
-          ]),SizedBox(height:16),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: WindowsAppearance.background(const Color(0xFF131A26)),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.18)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final tab in [('Teacher', 'Teachers ($teacherCount)'), ('Other', 'Other Office Staff ($otherStaffCount)')])
+                      InkWell(
+                        borderRadius: BorderRadius.circular(7),
+                        onTap: () => setState(() => _role = tab.$1),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(7),
+                            gradient: _role == tab.$1
+                                ? const LinearGradient(colors: [Color(0xFF744032), Color(0xFF582F24)])
+                                : null,
+                          ),
+                          child: Text(
+                            tab.$2,
+                            style: TextStyle(
+                              fontFamily: 'Segoe UI',
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: _role == tab.$1
+                                  ? const Color(0xFFFFF6F3)
+                                  : WindowsAppearance.foreground(Colors.white60),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              SizedBox(
+                width: 280,
+                child: TextField(
+                  onChanged: (v) => setState(() => _search = v),
+                  decoration: const InputDecoration(
+                    hintText: 'Search staff...',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
           if(people.isEmpty) Padding(padding:EdgeInsets.all(30),child:Text('No staff found. Add teachers in Teachers and non-teaching staff in Other Staff.')),
           Container(
             width: double.infinity,
@@ -1947,14 +2036,149 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     SizedBox(height:10),Text('Paid Amount: ₹${StaffPayroll.format(paid)}',style:TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.greenAccent))),
     SizedBox(height:10),Text('Pending Amount: ₹${StaffPayroll.format(net-paid)}',style:TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.orangeAccent))),
   ])));
+  Future<void> _showSlipModal(Map<String, dynamic> row) async {
+    final basicPaise = ((row['approvedBasePaise'] ?? row['basicPaise']) as num?)?.toInt() ?? 0;
+    final bonusPaise = (((row['allowancePaise'] as num?)?.toInt() ?? 0) +
+        ((row['additionalAllowancePaise'] as num?)?.toInt() ?? 0) +
+        ((row['bonusPaise'] as num?)?.toInt() ?? 0) +
+        ((row['overtimePaise'] as num?)?.toInt() ?? 0));
+    final dedPaise = (row['deductionPaise'] as num?)?.toInt() ?? 0;
+    final netPaise = StaffPayroll.total(row);
+    final isCorrected = (row['paymentCorrections'] as List?)?.isNotEmpty == true;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: WindowsAppearance.background(const Color(0xFF172030)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Expanded(child: Text('Salary Payment Slip')),
+            if (isCorrected)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.lightBlueAccent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.lightBlueAccent.withValues(alpha: 0.38)),
+                ),
+                child: const Text('Salary Corrected', style: TextStyle(fontSize: 11, color: Colors.lightBlueAccent)),
+              ),
+          ],
+        ),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: WindowsAppearance.background(const Color(0xFF0F1622)),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.18)),
+                ),
+                child: Column(
+                  children: [
+                    _slipRow('Staff', '${row['name'] ?? ''} (${row['role'] ?? ''})', bold: true),
+                    _slipRow('Month', _monthLabel),
+                    _slipRow('Base Salary (30d)', '₹${StaffPayroll.format(basicPaise)}'),
+                    _slipRow('Bonus / Allowances', '+₹${StaffPayroll.format(bonusPaise)}'),
+                    _slipRow('Deductions', '-₹${StaffPayroll.format(dedPaise)}'),
+                    const Divider(),
+                    _slipRow('Net Paid', '₹${StaffPayroll.format(netPaise)}', highlight: true),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                '✓ Synced to Teacher / Staff Android App',
+                style: TextStyle(fontSize: 12, color: Color(0xFF2DD4BF)),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _output(row: row);
+            },
+            icon: const Icon(Icons.print_outlined, size: 16),
+            label: const Text('Print Payment Slip'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _slipRow(String label, String value, {bool bold = false, bool highlight = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: TextStyle(color: WindowsAppearance.foreground(Colors.white60), fontSize: 13)),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: highlight ? 16 : 13,
+                fontWeight: (bold || highlight) ? FontWeight.w800 : FontWeight.w600,
+                color: highlight ? const Color(0xFF4ADE80) : WindowsAppearance.foreground(Colors.white),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Future<void> _payPreset(Map<String, dynamic> person, Map<String, dynamic> preset) async {
+    if (_working || _monthClosed) return;
+    setState(() { _working = true; _error = null; });
+    try {
+      final month = StaffPayroll.monthKey(_month);
+      final effective = WindowsEmploymentSalaryProfile.effectiveBasicPaise(preset, month);
+      final basic = effective > 0 ? effective : ((preset['basicPaise'] as num?)?.toInt() ?? 0);
+      if (basic <= 0) {
+        if (mounted) setState(() => _working = false);
+        await _salary(person, null);
+        return;
+      }
+      final allow = (preset['allowancePaise'] as num?)?.toInt() ?? 0;
+      final ded = (preset['deductionPaise'] as num?)?.toInt() ?? 0;
+      await StaffPayroll.save(_profile, person, month, basic: basic, allowance: allow, bonus: 0, overtime: 0, deduction: ded);
+      final snap = await FirebaseFirestore.instance.collection('teacher_salary').where('month', isEqualTo: month).get();
+      final updatedRows = snap.docs.map((d) => {...d.data(), 'id': d.id}).toList();
+      if (mounted) setState(() { _rows = updatedRows; _working = false; });
+      final created = updatedRows.where((r) => StaffPayroll._matchesEmployee(r, person)).firstOrNull;
+      if (created != null && mounted) {
+        await _payment(created);
+      }
+    } catch (e) {
+      if (mounted) setState(() { _error = '$e'; _working = false; });
+    }
+  }
+
   DataRow _tableRow(Map<String,dynamic> person,List<Map<String,dynamic>> rows) {
     final row=rows.where((r)=>StaffPayroll._matchesEmployee(r,person)).firstOrNull;
-    String amountVal(int paise)=>row==null?'—':'₹${StaffPayroll.format(paise)}';
-    final basicPaise=row==null?0:((row['approvedBasePaise']??row['basicPaise']) as num?)?.toInt()??0;
-    final allowancesPaise=row==null?0:(((row['allowancePaise'] as num?)?.toInt()??0)+((row['additionalAllowancePaise'] as num?)?.toInt()??0)+((row['bonusPaise'] as num?)?.toInt()??0)+((row['overtimePaise'] as num?)?.toInt()??0));
+    final monthKey = StaffPayroll.monthKey(_month);
+    final preset = row == null ? _structures[person['id']?.toString() ?? ''] : null;
+    final presetBasicRaw = preset == null ? 0 : WindowsEmploymentSalaryProfile.effectiveBasicPaise(preset, monthKey);
+    final presetBasic = presetBasicRaw > 0 ? presetBasicRaw : ((preset?['basicPaise'] as num?)?.toInt() ?? 0);
+    final hasPreset = row == null && preset != null && presetBasic > 0;
+    final presetAllow = hasPreset ? ((preset['allowancePaise'] as num?)?.toInt() ?? 0) : 0;
+    final presetDed = hasPreset ? ((preset['deductionPaise'] as num?)?.toInt() ?? 0) : 0;
+    final presetNet = hasPreset ? ((presetBasic + presetAllow - presetDed) < 0 ? 0 : (presetBasic + presetAllow - presetDed)) : 0;
+
+    String amountVal(int paise)=>(row==null && !hasPreset)?'—':'₹${StaffPayroll.format(paise)}';
+    final basicPaise=row!=null?((row['approvedBasePaise']??row['basicPaise']) as num?)?.toInt()??0:(hasPreset?presetBasic:0);
+    final allowancesPaise=row!=null?(((row['allowancePaise'] as num?)?.toInt()??0)+((row['additionalAllowancePaise'] as num?)?.toInt()??0)+((row['bonusPaise'] as num?)?.toInt()??0)+((row['overtimePaise'] as num?)?.toInt()??0)):(hasPreset?presetAllow:0);
     final grossPaise=basicPaise+allowancesPaise;
-    final deductionPaise=row==null?0:(row['deductionPaise'] as num?)?.toInt()??0;
-    final status=row?['status']?.toString()??'Not set';
+    final deductionPaise=row!=null?(row['deductionPaise'] as num?)?.toInt()??0:(hasPreset?presetDed:0);
+    final netPaise=row!=null?StaffPayroll.total(row):(hasPreset?presetNet:0);
+    final status=row?['status']?.toString()??(hasPreset?'Pending':'Not set');
     final isCorrected=((row?['paymentCorrections'] as List?)?.isNotEmpty==true);
     final color=status=='Paid'?Colors.green:Colors.orange;
     final canPay=row!=null&&row['salaryLocked']!=true&&StaffPayroll.paid(row)<StaffPayroll.total(row);
@@ -1978,13 +2202,18 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
         ]),
       ])),
       DataCell(Tooltip(message:'Read-only verified attendance summary. Missing scans are not treated as absence.',child:Text(row?['attendanceSummary']?.toString()??'—',maxLines:1))),
-      DataCell(Text(amountVal(grossPaise))),DataCell(Text(amountVal(deductionPaise))),DataCell(Text(row==null?'—':'₹${StaffPayroll.format(StaffPayroll.total(row))}',style:const TextStyle(fontWeight:FontWeight.bold))),
+      DataCell(Text(amountVal(grossPaise))),DataCell(Text(amountVal(deductionPaise))),DataCell(Text((row==null && !hasPreset)?'—':'₹${StaffPayroll.format(netPaise)}',style:const TextStyle(fontWeight:FontWeight.bold))),
       DataCell(Row(mainAxisSize:MainAxisSize.min,children:[
         Chip(label:Text(row?['salaryLocked']==true?'$status • Locked':status),backgroundColor:color.withValues(alpha:.2)),
         if(isCorrected)...[const SizedBox(width:6),Chip(label:const Text('Salary Corrected',style:TextStyle(fontSize:10.5)),backgroundColor:Colors.lightBlueAccent.withValues(alpha:.18))],
       ])),
       DataCell(Row(mainAxisSize:MainAxisSize.min,children:[
-        if(row==null)
+        if(hasPreset)
+          FilledButton.tonal(
+            onPressed:(_working||_monthClosed)?null:()=>_payPreset(person,preset),
+            child:const Text('Pay Now'),
+          )
+        else if(row==null)
           FilledButton.tonal(
             onPressed:_monthClosed?null:()=>_salary(person,null),
             child:const Text('Set Salary'),
@@ -1996,7 +2225,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           )
         else
           OutlinedButton(
-            onPressed:_working?null:()=>_output(row:row),
+            onPressed:_working?null:()=>_showSlipModal(row),
             child:const Text('View Slip'),
           ),
         const SizedBox(width:4),

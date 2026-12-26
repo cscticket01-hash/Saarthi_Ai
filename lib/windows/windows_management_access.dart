@@ -11,10 +11,12 @@ import 'windows_appearance.dart';
 import '../shared/india_address_fields.dart';
 import '../windows_connect/school_drive_images.dart';
 import 'windows_document_templates.dart';
+import 'windows_employment_salary_profile.dart';
 import '../windows_local_firestore.dart';
 import 'windows_local_settings.dart';
 import 'windows_person_fields.dart';
 import 'windows_school_image_cache.dart';
+import 'windows_staff_payroll.dart';
 import '../windows_sync_engine.dart';
 
 /// Admin-only Management & Principal Access screen.
@@ -149,6 +151,21 @@ class _WindowsManagementAccessScreenState
         ? initialRole
         : availableRoles.first;
 
+    final memberId = existing?['id']?.toString().trim().isNotEmpty == true
+        ? existing!['id'].toString().trim()
+        : 'MGT-${DateTime.now().millisecondsSinceEpoch}';
+    Map<String, dynamic>? oldSalary;
+    if (existing != null) {
+      try {
+        final sDoc = await FirebaseFirestore.instance
+            .collection('school_settings')
+            .doc(WindowsEmploymentSalaryProfile.structureId(memberId))
+            .get();
+        oldSalary = sDoc.data();
+      } catch (_) {}
+      if (!mounted) return;
+    }
+
     final nameCtrl =
         TextEditingController(text: existing?['name']?.toString() ?? '');
     final fatherCtrl =
@@ -157,14 +174,23 @@ class _WindowsManagementAccessScreenState
         TextEditingController(text: existing?['subject']?.toString() ?? '');
     final qualCtrl = TextEditingController(
         text: existing?['qualification']?.toString() ?? '');
+    final pinCodeCtrl = TextEditingController(
+        text: (existing?['pinCode'] ?? existing?['pincode'] ?? '').toString());
+    final assignedClassesCtrl = TextEditingController(
+        text: existing?['assignedClasses']?.toString() ?? '');
     final mobileCtrl = TextEditingController(
         text: (existing?['mobile'] ?? existing?['phone'] ?? '').toString());
     final emailCtrl =
         TextEditingController(text: existing?['email']?.toString() ?? '');
     final dobCtrl = TextEditingController(
         text: (existing?['dateOfBirth'] ?? existing?['dob'] ?? '').toString());
+    final nowDate = DateTime.now();
+    final todayStr =
+        '${nowDate.day.toString().padLeft(2, '0')}/${nowDate.month.toString().padLeft(2, '0')}/${nowDate.year}';
     final joiningCtrl = TextEditingController(
-        text: existing?['joiningDate']?.toString() ?? '');
+        text: (existing?['joiningDate']?.toString().trim().isNotEmpty ?? false)
+            ? existing!['joiningDate'].toString().trim()
+            : todayStr);
     final empIdCtrl =
         TextEditingController(text: existing?['employeeId']?.toString() ?? '');
     final addressCtrl =
@@ -188,6 +214,61 @@ class _WindowsManagementAccessScreenState
         TextEditingController(text: existing?['state']?.toString() ?? '');
     final districtCtrl =
         TextEditingController(text: existing?['district']?.toString() ?? '');
+
+    final defaultIncrement =
+        DateTime(nowDate.year + 1, nowDate.month, nowDate.day);
+    final contractEndCtrl = TextEditingController(
+      text: WindowsEmploymentSalaryProfile.parseDate(
+                  oldSalary?['contractEndDate']) ==
+              null
+          ? ''
+          : WindowsEmploymentSalaryProfile.formatDate(
+              WindowsEmploymentSalaryProfile.parseDate(
+                  oldSalary?['contractEndDate'])!),
+    );
+    final existingBasicStr = oldSalary?['basicPaise'] is int
+        ? WindowsEmploymentSalaryProfile.formatPaise(
+            oldSalary!['basicPaise'] as int)
+        : (existing?['basicSalary']?.toString() ?? '');
+    final salaryBasicCtrl = TextEditingController(text: existingBasicStr);
+    final incrementValueCtrl = TextEditingController(
+      text: oldSalary?['incrementType'] == 'Fixed Amount'
+          ? WindowsEmploymentSalaryProfile.formatPaise(
+              (oldSalary?['incrementAmountPaise'] as num?)?.toInt() ?? 0)
+          : oldSalary?['incrementType'] == 'Percentage'
+              ? (((oldSalary?['incrementPercentBps'] as num?)?.toInt() ??
+                          1000) /
+                      100)
+                  .toStringAsFixed(2)
+              : (existing?['incrementValue']?.toString().trim().isNotEmpty ??
+                      false)
+                  ? existing!['incrementValue'].toString().trim()
+                  : '10',
+    );
+    final firstIncrementCtrl = TextEditingController(
+      text: WindowsEmploymentSalaryProfile.parseDate(
+                  oldSalary?['firstIncrementDate']) ==
+              null
+          ? WindowsEmploymentSalaryProfile.formatDate(defaultIncrement)
+          : WindowsEmploymentSalaryProfile.formatDate(
+              WindowsEmploymentSalaryProfile.parseDate(
+                  oldSalary?['firstIncrementDate'])!),
+    );
+    var employmentType = '';
+    try {
+      employmentType = WindowsEmploymentSalaryProfile.normalizeEmploymentType(
+        (oldSalary?['employmentType'] ?? existing?['employmentType'] ?? '')
+            .toString(),
+      );
+    } catch (_) {}
+    var incrementType = '';
+    try {
+      incrementType = WindowsEmploymentSalaryProfile.normalizeIncrementType(
+        (oldSalary?['incrementType'] ?? existing?['incrementType'] ?? '')
+            .toString(),
+      );
+    } catch (_) {}
+
     var gender = windowsNormalizeGender(existing?['gender']);
     var photoUrl = existing?['photoUrl']?.toString() ?? '';
     var saving = false;
@@ -360,54 +441,21 @@ class _WindowsManagementAccessScreenState
                           Expanded(
                             child: isPrincipal
                                 ? TextField(
+                                    controller: subjectCtrl,
+                                    inputFormatters: const [
+                                      UpperCaseTextFormatter()
+                                    ],
+                                    decoration: const InputDecoration(
+                                        labelText: 'Subject / Department *'),
+                                  )
+                                : TextField(
                                     controller: fatherCtrl,
                                     inputFormatters: const [
                                       UpperCaseTextFormatter()
                                     ],
                                     decoration: const InputDecoration(
-                                        labelText: "Father's Name"),
-                                  )
-                                : TextField(
-                                    controller: empIdCtrl,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Employee / Member ID',
-                                      hintText: 'Auto-generated if blank',
-                                    ),
+                                        labelText: 'Father Name'),
                                   ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: WindowsGenderDropdownField(
-                              value: gender,
-                              enabled: !saving,
-                              onChanged: (v) => setDlg(() => gender = v),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: mobileCtrl,
-                              keyboardType: TextInputType.phone,
-                              inputFormatters: phoneTenDigitInputFormatters,
-                              decoration: InputDecoration(
-                                labelText: isPrincipal
-                                    ? 'Phone (10 digits) *'
-                                    : 'Mobile Number (10 digits)',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: emailCtrl,
-                              keyboardType: TextInputType.emailAddress,
-                              decoration:
-                                  const InputDecoration(labelText: 'Email'),
-                            ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -416,7 +464,7 @@ class _WindowsManagementAccessScreenState
                               readOnly: true,
                               onTap: () => pickDate(ctx, dobCtrl, setDlg),
                               decoration: const InputDecoration(
-                                labelText: 'Date of Birth (DD/MM/YYYY)',
+                                labelText: 'Date of Birth (Calendar)',
                                 suffixIcon: Icon(Icons.calendar_today, size: 16),
                               ),
                             ),
@@ -429,12 +477,12 @@ class _WindowsManagementAccessScreenState
                           children: [
                             Expanded(
                               child: TextField(
-                                controller: subjectCtrl,
+                                controller: fatherCtrl,
                                 inputFormatters: const [
                                   UpperCaseTextFormatter()
                                 ],
                                 decoration: const InputDecoration(
-                                    labelText: 'Subject'),
+                                    labelText: 'Father Name'),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -450,56 +498,123 @@ class _WindowsManagementAccessScreenState
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: TextField(
-                                controller: joiningCtrl,
-                                readOnly: true,
-                                onTap: () => pickDate(ctx, joiningCtrl, setDlg),
-                                decoration: const InputDecoration(
-                                  labelText: 'Joining Date',
-                                  suffixIcon:
-                                      Icon(Icons.calendar_today, size: 16),
-                                ),
+                              child: WindowsGenderDropdownField(
+                                value: gender,
+                                enabled: !saving,
+                                onChanged: (v) => setDlg(() => gender = v),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 12),
-                        TextField(
-                          controller: addressCtrl,
-                          inputFormatters: const [UpperCaseTextFormatter()],
-                          decoration:
-                              const InputDecoration(labelText: 'Address'),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: pinCodeCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(6),
+                                ],
+                                decoration: const InputDecoration(
+                                    labelText: 'PIN Code (6 digits)'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                controller: mobileCtrl,
+                                keyboardType: TextInputType.phone,
+                                inputFormatters: phoneTenDigitInputFormatters,
+                                decoration: const InputDecoration(
+                                    labelText: 'Mobile Number (10 digits) *'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                controller: assignedClassesCtrl,
+                                inputFormatters: const [
+                                  UpperCaseTextFormatter()
+                                ],
+                                decoration: const InputDecoration(
+                                    labelText: 'Assigned Classes'),
+                              ),
+                            ),
+                          ],
                         ),
+                        const SizedBox(height: 12),
                       ] else ...[
                         Row(
                           children: [
                             Expanded(
                               child: TextField(
-                                controller: joiningCtrl,
-                                readOnly: true,
-                                onTap: () => pickDate(ctx, joiningCtrl, setDlg),
+                                controller: pinCodeCtrl,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(6),
+                                ],
                                 decoration: const InputDecoration(
-                                  labelText: 'Joining Date',
-                                  suffixIcon:
-                                      Icon(Icons.calendar_today, size: 16),
-                                ),
+                                    labelText: 'PIN Code (6 digits)'),
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              flex: 2,
                               child: TextField(
-                                controller: addressCtrl,
-                                inputFormatters: const [
-                                  UpperCaseTextFormatter()
-                                ],
-                                decoration:
-                                    const InputDecoration(labelText: 'Address'),
+                                controller: mobileCtrl,
+                                keyboardType: TextInputType.phone,
+                                inputFormatters: phoneTenDigitInputFormatters,
+                                decoration: const InputDecoration(
+                                    labelText: 'Mobile Number (10 digits)'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: WindowsGenderDropdownField(
+                                value: gender,
+                                enabled: !saving,
+                                onChanged: (v) => setDlg(() => gender = v),
                               ),
                             ),
                           ],
                         ),
+                        const SizedBox(height: 12),
                       ],
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: addressCtrl,
+                              inputFormatters: const [UpperCaseTextFormatter()],
+                              decoration:
+                                  const InputDecoration(labelText: 'Address'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: emailCtrl,
+                              keyboardType: TextInputType.emailAddress,
+                              decoration: const InputDecoration(
+                                  labelText: 'Email Address'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: joiningCtrl,
+                              readOnly: true,
+                              onTap: () => pickDate(ctx, joiningCtrl, setDlg),
+                              decoration: const InputDecoration(
+                                labelText: 'Joining Date (Calendar)',
+                                suffixIcon: Icon(Icons.calendar_today, size: 16),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 12),
                       IndiaAddressFields(
                         country: countryCtrl,
@@ -510,20 +625,70 @@ class _WindowsManagementAccessScreenState
                       Row(
                         children: [
                           Expanded(
-                            child: TextField(
-                              controller: religionCtrl,
-                              inputFormatters: const [UpperCaseTextFormatter()],
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: const [
+                                'Hindu',
+                                'Muslim',
+                                'Christian',
+                                'Sikh',
+                                'Buddhist',
+                                'Jain',
+                                'Other'
+                              ].contains(religionCtrl.text.trim())
+                                  ? religionCtrl.text.trim()
+                                  : null,
                               decoration:
                                   const InputDecoration(labelText: 'Religion'),
+                              items: [
+                                for (final r in const [
+                                  'Hindu',
+                                  'Muslim',
+                                  'Christian',
+                                  'Sikh',
+                                  'Buddhist',
+                                  'Jain',
+                                  'Other'
+                                ])
+                                  DropdownMenuItem(value: r, child: Text(r)),
+                              ],
+                              onChanged: saving
+                                  ? null
+                                  : (v) =>
+                                      setDlg(() => religionCtrl.text = v ?? ''),
                             ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: TextField(
-                              controller: casteCtrl,
-                              inputFormatters: const [UpperCaseTextFormatter()],
+                            child: DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: const [
+                                'General',
+                                'OBC',
+                                'SC',
+                                'ST',
+                                'EWS',
+                                'Other'
+                              ].contains(casteCtrl.text.trim())
+                                  ? casteCtrl.text.trim()
+                                  : null,
                               decoration:
                                   const InputDecoration(labelText: 'Caste'),
+                              items: [
+                                for (final c in const [
+                                  'General',
+                                  'OBC',
+                                  'SC',
+                                  'ST',
+                                  'EWS',
+                                  'Other'
+                                ])
+                                  DropdownMenuItem(value: c, child: Text(c)),
+                              ],
+                              onChanged: saving
+                                  ? null
+                                  : (v) =>
+                                      setDlg(() => casteCtrl.text = v ?? ''),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -553,6 +718,176 @@ class _WindowsManagementAccessScreenState
                           ),
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.025),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: WindowsAppearance.outline(Colors.white)
+                                .withValues(alpha: 0.16),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              isPrincipal
+                                  ? 'Employment & Salary Details *'
+                                  : 'Employment & Salary Details (Optional)',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    initialValue: employmentType.isEmpty
+                                        ? null
+                                        : employmentType,
+                                    decoration: InputDecoration(
+                                      labelText: isPrincipal
+                                          ? 'Employment Type *'
+                                          : 'Employment Type',
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                          value: 'Permanent',
+                                          child: Text('Permanent')),
+                                      DropdownMenuItem(
+                                          value: 'Contractual',
+                                          child: Text('Contractual')),
+                                      DropdownMenuItem(
+                                          value: 'Guest', child: Text('Guest')),
+                                    ],
+                                    onChanged: saving
+                                        ? null
+                                        : (v) => setDlg(
+                                            () => employmentType = v ?? ''),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: TextField(
+                                    controller: salaryBasicCtrl,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                            decimal: true),
+                                    decoration: InputDecoration(
+                                      labelText: isPrincipal
+                                          ? 'Fixed Monthly Salary (₹) *'
+                                          : 'Fixed Monthly Salary (₹)',
+                                      prefixText: '₹ ',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    initialValue: incrementType.isEmpty
+                                        ? null
+                                        : incrementType,
+                                    decoration: InputDecoration(
+                                      labelText: isPrincipal
+                                          ? 'Yearly Increment Policy *'
+                                          : 'Yearly Increment Policy',
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                          value: 'Percentage',
+                                          child: Text('Percentage')),
+                                      DropdownMenuItem(
+                                          value: 'Fixed Amount',
+                                          child: Text('Fixed Amount')),
+                                      DropdownMenuItem(
+                                          value: 'No Increment',
+                                          child: Text('No Increment')),
+                                    ],
+                                    onChanged: saving
+                                        ? null
+                                        : (v) => setDlg(
+                                            () => incrementType = v ?? ''),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (employmentType == 'Contractual' ||
+                                employmentType == 'Guest' ||
+                                incrementType == 'Percentage' ||
+                                incrementType == 'Fixed Amount') ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  if (employmentType == 'Contractual' ||
+                                      employmentType == 'Guest')
+                                    Expanded(
+                                      child: TextField(
+                                        controller: contractEndCtrl,
+                                        readOnly: true,
+                                        onTap: () => pickDate(
+                                            ctx, contractEndCtrl, setDlg),
+                                        decoration: const InputDecoration(
+                                          labelText: 'Contract End Date *',
+                                          suffixIcon: Icon(Icons.calendar_today,
+                                              size: 16),
+                                        ),
+                                      ),
+                                    ),
+                                  if ((employmentType == 'Contractual' ||
+                                          employmentType == 'Guest') &&
+                                      (incrementType == 'Percentage' ||
+                                          incrementType == 'Fixed Amount'))
+                                    const SizedBox(width: 12),
+                                  if (incrementType == 'Percentage' ||
+                                      incrementType == 'Fixed Amount') ...[
+                                    Expanded(
+                                      child: TextField(
+                                        controller: incrementValueCtrl,
+                                        keyboardType: const TextInputType
+                                            .numberWithOptions(decimal: true),
+                                        decoration: InputDecoration(
+                                          labelText:
+                                              incrementType == 'Percentage'
+                                                  ? 'Yearly Increment (%) *'
+                                                  : 'Yearly Increment (₹) *',
+                                          prefixText:
+                                              incrementType == 'Fixed Amount'
+                                                  ? '₹ '
+                                                  : null,
+                                          suffixText:
+                                              incrementType == 'Percentage'
+                                                  ? '%'
+                                                  : null,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: firstIncrementCtrl,
+                                        readOnly: true,
+                                        onTap: () => pickDate(
+                                            ctx, firstIncrementCtrl, setDlg),
+                                        decoration: const InputDecoration(
+                                          labelText: 'First Increment Date *',
+                                          suffixIcon: Icon(Icons.calendar_today,
+                                              size: 16),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: 10),
                       Container(
                         width: double.infinity,
@@ -565,7 +900,7 @@ class _WindowsManagementAccessScreenState
                           isPrincipal
                               ? 'Principal: Teacher form + Teacher ID template. QR scan opens Admin Monitor + Radius Attendance (no OTP).'
                               : role == _notAssignedRole
-                                  ? 'Not Assigned: Designation abhi unassigned hai; baad me edit karke assign kar sakte hain.'
+                                  ? 'Not Assigned: Designation is currently unassigned; you can assign it later by editing.'
                                   : '$role: Staff form + Staff ID template. QR scan opens read-only school monitor (no OTP).',
                           style: const TextStyle(fontSize: 12),
                         ),
@@ -610,6 +945,42 @@ class _WindowsManagementAccessScreenState
                               err = 'Mobile number must be 10 digits.');
                           return;
                         }
+                        final hasSalaryInput =
+                            salaryBasicCtrl.text.trim().isNotEmpty ||
+                                employmentType.isNotEmpty ||
+                                incrementType.isNotEmpty;
+                        if (isPrincipal || hasSalaryInput) {
+                          try {
+                            final basicPaise =
+                                StaffPayroll.money(salaryBasicCtrl.text);
+                            if (basicPaise <= 0 && isPrincipal) {
+                              setDlg(() => err =
+                                  'Enter Fixed Monthly Salary (greater than 0).');
+                              return;
+                            }
+                            WindowsEmploymentSalaryProfile.build(
+                              staffId: memberId,
+                              employmentType: employmentType,
+                              joiningDate: joiningCtrl.text,
+                              contractEndDate: contractEndCtrl.text,
+                              basicPaise: basicPaise,
+                              allowancePaise:
+                                  (oldSalary?['allowancePaise'] as num?)
+                                          ?.toInt() ??
+                                      0,
+                              deductionPaise:
+                                  (oldSalary?['deductionPaise'] as num?)
+                                          ?.toInt() ??
+                                      0,
+                              incrementType: incrementType,
+                              incrementValue: incrementValueCtrl.text,
+                              firstIncrementDate: firstIncrementCtrl.text,
+                            );
+                          } catch (e) {
+                            setDlg(() => err = '$e');
+                            return;
+                          }
+                        }
                         Navigator.pop(ctx, true);
                       },
                 child: const Text('Save'),
@@ -629,9 +1000,15 @@ class _WindowsManagementAccessScreenState
     final cleanDob = dobCtrl.text.trim();
     final cleanJoining = joiningCtrl.text.trim();
     final cleanEmpId = empIdCtrl.text.trim();
+    final cleanPinCode = pinCodeCtrl.text.trim();
+    final cleanAssignedClasses = toUpperPersonField(assignedClassesCtrl.text);
+    final cleanSalaryBasic = salaryBasicCtrl.text.trim();
+    final cleanContractEnd = contractEndCtrl.text.trim();
+    final cleanIncrementValue = incrementValueCtrl.text.trim();
+    final cleanFirstIncrement = firstIncrementCtrl.text.trim();
     final cleanAddress = toUpperPersonField(addressCtrl.text);
-    final cleanReligion = toUpperPersonField(religionCtrl.text);
-    final cleanCaste = toUpperPersonField(casteCtrl.text);
+    final cleanReligion = religionCtrl.text.trim();
+    final cleanCaste = casteCtrl.text.trim();
     final cleanAadhaar = aadhaarCtrl.text.trim();
     final cleanPan = toUpperPersonField(panCtrl.text);
     final cleanCountry = toUpperPersonField(countryCtrl.text);
@@ -641,11 +1018,17 @@ class _WindowsManagementAccessScreenState
     fatherCtrl.dispose();
     subjectCtrl.dispose();
     qualCtrl.dispose();
+    pinCodeCtrl.dispose();
+    assignedClassesCtrl.dispose();
     mobileCtrl.dispose();
     emailCtrl.dispose();
     dobCtrl.dispose();
     joiningCtrl.dispose();
     empIdCtrl.dispose();
+    salaryBasicCtrl.dispose();
+    contractEndCtrl.dispose();
+    incrementValueCtrl.dispose();
+    firstIncrementCtrl.dispose();
     addressCtrl.dispose();
     religionCtrl.dispose();
     casteCtrl.dispose();
@@ -656,6 +1039,30 @@ class _WindowsManagementAccessScreenState
     districtCtrl.dispose();
     if (saved != true || !mounted) return;
 
+    Map<String, dynamic>? salaryPayload;
+    if (role == 'Principal' ||
+        cleanSalaryBasic.isNotEmpty ||
+        employmentType.isNotEmpty ||
+        incrementType.isNotEmpty) {
+      try {
+        salaryPayload = WindowsEmploymentSalaryProfile.build(
+          staffId: memberId,
+          employmentType: employmentType,
+          joiningDate: cleanJoining,
+          contractEndDate: cleanContractEnd,
+          basicPaise: StaffPayroll.money(cleanSalaryBasic),
+          allowancePaise:
+              (oldSalary?['allowancePaise'] as num?)?.toInt() ?? 0,
+          deductionPaise:
+              (oldSalary?['deductionPaise'] as num?)?.toInt() ?? 0,
+          incrementType:
+              incrementType.isEmpty ? 'No Increment' : incrementType,
+          incrementValue: cleanIncrementValue,
+          firstIncrementDate: cleanFirstIncrement,
+        );
+      } catch (_) {}
+    }
+
     final next = _members.map((e) => Map<String, dynamic>.from(e)).toList();
     final isPrincipal = role == 'Principal';
     final recordFields = <String, dynamic>{
@@ -664,6 +1071,8 @@ class _WindowsManagementAccessScreenState
       'designation':
           role == _notAssignedRole ? 'NOT ASSIGNED' : role.toUpperCase(),
       if (gender.isNotEmpty) 'gender': gender,
+      'fatherName': cleanFather,
+      'pinCode': cleanPinCode,
       'mobile': cleanMobile,
       'phone': cleanMobile,
       'email': cleanEmail,
@@ -679,10 +1088,17 @@ class _WindowsManagementAccessScreenState
       'aadhaarNumber': cleanAadhaar,
       'panNumber': cleanPan,
       'photoUrl': photoUrl,
+      if (cleanSalaryBasic.isNotEmpty) 'basicSalary': cleanSalaryBasic,
+      if (employmentType.isNotEmpty) 'employmentType': employmentType,
+      if (incrementType.isNotEmpty) 'incrementType': incrementType,
+      if (cleanIncrementValue.isNotEmpty) 'incrementValue': cleanIncrementValue,
+      if (cleanFirstIncrement.isNotEmpty)
+        'firstIncrementDate': cleanFirstIncrement,
+      if (cleanContractEnd.isNotEmpty) 'contractEndDate': cleanContractEnd,
       if (isPrincipal) ...{
-        'fatherName': cleanFather,
         'subject': cleanSubject,
         'qualification': cleanQual,
+        'assignedClasses': cleanAssignedClasses,
       } else ...{
         'employeeId': cleanEmpId.isNotEmpty
             ? cleanEmpId
@@ -694,7 +1110,7 @@ class _WindowsManagementAccessScreenState
     };
     if (existing == null) {
       next.add({
-        'id': 'MGT-${DateTime.now().millisecondsSinceEpoch}',
+        'id': memberId,
         ...recordFields,
         'accessToken': _newToken(),
         'active': true,
@@ -709,6 +1125,14 @@ class _WindowsManagementAccessScreenState
           'updatedAt': DateTime.now().toIso8601String(),
         };
       }
+    }
+    if (salaryPayload != null) {
+      await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+        await FirebaseFirestore.instance
+            .collection('school_settings')
+            .doc(WindowsEmploymentSalaryProfile.structureId(memberId))
+            .set(salaryPayload!);
+      });
     }
     await _saveAll(next);
   }

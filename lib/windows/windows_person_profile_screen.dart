@@ -21,6 +21,8 @@ import 'windows_fee_receipt_preview.dart';
 import '../windows_local_firestore.dart';
 import 'windows_local_settings.dart';
 import 'windows_person_fields.dart';
+import 'windows_employment_salary_profile.dart';
+import 'windows_staff_payroll.dart';
 import 'windows_salary_history.dart';
 import '../windows_sync_engine.dart';
 
@@ -64,6 +66,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
   List<Map<String, dynamic>> _attendanceRows = const [];
   List<Map<String, dynamic>> _documents = const [];
   List<Map<String, dynamic>> _teacherSchedules = const [];
+  Map<String, dynamic>? _salaryStructure;
   String _classTeacherOf = '';
 
   @override
@@ -361,6 +364,16 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         } catch (_) {}
       }
 
+      Map<String, dynamic>? loadedStructure;
+      if (widget.kind != WindowsPersonProfileKind.student) {
+        try {
+          final staffKey = widget.kind == WindowsPersonProfileKind.teacher
+              ? 'teacher:${widget.personId}'
+              : widget.personId;
+          loadedStructure = await StaffPayroll.structure(db.activeProfileId, staffKey);
+        } catch (_) {}
+      }
+
       if (!mounted) return;
       setState(() {
         _attendanceRows = attRows;
@@ -371,6 +384,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         _examResults = results;
         _salaryEntries = salaries;
         _teacherSchedules = schedules;
+        _salaryStructure = loadedStructure;
         _classTeacherOf = classTeacherOf;
         _loading = false;
       });
@@ -607,13 +621,44 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final fatherCtrl = TextEditingController(text: (_person['fatherName'] ?? _person['parentName'] ?? '').toString().toUpperCase());
     final motherCtrl = TextEditingController(text: (_person['motherName'] ?? '').toString().toUpperCase());
 
-    final designationCtrl = TextEditingController(text: (_person['designation'] ?? '').toString().toUpperCase());
+    final designationCtrl = TextEditingController(
+      text: (_person['designation']?.toString().trim().isNotEmpty == true)
+          ? _person['designation'].toString().toUpperCase()
+          : 'TEACHER',
+    );
     final subjectCtrl = TextEditingController(text: (_person['subject'] ?? '').toString().toUpperCase());
     final qualCtrl = TextEditingController(text: (_person['qualification'] ?? '').toString().toUpperCase());
     final classesCtrl = TextEditingController(text: (_person['assignedClasses'] ?? '').toString().toUpperCase());
-    var employmentType = (_person['employmentType']?.toString().trim().isNotEmpty == true)
-        ? _person['employmentType'].toString().trim()
-        : 'Permanent';
+    final initialBasicPaise = (_salaryStructure?['basicPaise'] as num?)?.toInt();
+    final salaryBasicCtrl = TextEditingController(
+      text: initialBasicPaise != null && initialBasicPaise > 0
+          ? (initialBasicPaise / 100).toStringAsFixed(initialBasicPaise % 100 == 0 ? 0 : 2)
+          : (_person['basicSalary'] ?? _person['salary'] ?? '').toString(),
+    );
+    final contractEndCtrl = TextEditingController(
+      text: (_salaryStructure?['contractEndDate'] ?? _person['contractEndDate'] ?? '').toString(),
+    );
+    var incrementType = (_salaryStructure?['incrementType'] ?? _person['incrementType'] ?? '').toString().trim();
+    if (!const ['Percentage', 'Fixed Amount', 'No Increment'].contains(incrementType)) {
+      incrementType = '';
+    }
+    final percentBps = (_salaryStructure?['incrementPercentBps'] as num?)?.toInt() ?? 0;
+    final amountPaise = (_salaryStructure?['incrementAmountPaise'] as num?)?.toInt() ?? 0;
+    final incrementValueCtrl = TextEditingController(
+      text: percentBps > 0
+          ? (percentBps / 100).toStringAsFixed(percentBps % 100 == 0 ? 0 : 2)
+          : amountPaise > 0
+              ? (amountPaise / 100).toStringAsFixed(amountPaise % 100 == 0 ? 0 : 2)
+              : (_person['incrementValue'] ?? '').toString(),
+    );
+    final firstIncrementCtrl = TextEditingController(
+      text: (_salaryStructure?['firstIncrementDate'] ?? _person['firstIncrementDate'] ?? '').toString(),
+    );
+    var employmentType = (_salaryStructure?['employmentType']?.toString().trim().isNotEmpty == true)
+        ? _salaryStructure!['employmentType'].toString().trim()
+        : (_person['employmentType']?.toString().trim().isNotEmpty == true)
+            ? _person['employmentType'].toString().trim()
+            : 'Permanent';
     if (employmentType == 'Contract') employmentType = 'Contractual';
     if (!const ['Permanent', 'Contractual', 'Guest'].contains(employmentType)) {
       employmentType = 'Permanent';
@@ -875,215 +920,596 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                             ),
                           ],
                         )
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                      : widget.kind == WindowsPersonProfileKind.teacher
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Expanded(
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          TextField(
+                                            controller: nameCtrl,
+                                            inputFormatters: const [UpperCaseTextFormatter()],
+                                            decoration: const InputDecoration(labelText: 'Teacher Full Name *'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: fatherCtrl,
+                                            inputFormatters: const [UpperCaseTextFormatter()],
+                                            decoration: const InputDecoration(labelText: 'Father Name'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: TextField(
+                                                  controller: designationCtrl,
+                                                  readOnly: true,
+                                                  decoration: const InputDecoration(labelText: 'Designation'),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: TextField(
+                                                  controller: pinCtrl,
+                                                  keyboardType: TextInputType.number,
+                                                  inputFormatters: postalPinInputFormatters,
+                                                  decoration: const InputDecoration(labelText: 'PIN Code'),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: addressCtrl,
+                                            inputFormatters: const [TitleCaseAddressFormatter()],
+                                            decoration: const InputDecoration(labelText: 'Address'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: DropdownButtonFormField<String>(
+                                                  isExpanded: true,
+                                                  initialValue: const ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'].contains(religionCtrl.text.trim())
+                                                      ? religionCtrl.text.trim()
+                                                      : null,
+                                                  decoration: const InputDecoration(labelText: 'Religion'),
+                                                  items: [
+                                                    for (final r in ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'])
+                                                      DropdownMenuItem(value: r, child: Text(r)),
+                                                  ],
+                                                  onChanged: (v) => setDlg(() => religionCtrl.text = v ?? ''),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: DropdownButtonFormField<String>(
+                                                  isExpanded: true,
+                                                  initialValue: const ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'].contains(casteCtrl.text.trim())
+                                                      ? casteCtrl.text.trim()
+                                                      : null,
+                                                  decoration: const InputDecoration(labelText: 'Caste'),
+                                                  items: [
+                                                    for (final c in ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'])
+                                                      DropdownMenuItem(value: c, child: Text(c)),
+                                                  ],
+                                                  onChanged: (v) => setDlg(() => casteCtrl.text = v ?? ''),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 10),
+                                          WindowsDateOfBirthField(
+                                            controller: joiningCtrl,
+                                            isBirthDate: false,
+                                            decoration: const InputDecoration(labelText: 'Joining Date'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          TextField(
+                                            controller: subjectCtrl,
+                                            inputFormatters: const [UpperCaseTextFormatter()],
+                                            decoration: const InputDecoration(labelText: 'Subject / Department *'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: qualCtrl,
+                                            inputFormatters: const [UpperCaseTextFormatter()],
+                                            decoration: const InputDecoration(labelText: 'Qualification'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: phoneCtrl,
+                                            keyboardType: TextInputType.phone,
+                                            inputFormatters: phoneTenDigitInputFormatters,
+                                            decoration: const InputDecoration(labelText: 'Mobile Number *'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: emailCtrl,
+                                            keyboardType: TextInputType.emailAddress,
+                                            decoration: const InputDecoration(labelText: 'Email Address'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: aadhaarCtrl,
+                                            keyboardType: TextInputType.number,
+                                            inputFormatters: [
+                                              FilteringTextInputFormatter.digitsOnly,
+                                              LengthLimitingTextInputFormatter(12),
+                                            ],
+                                            decoration: const InputDecoration(labelText: 'Aadhaar Number'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: panCtrl,
+                                            inputFormatters: [
+                                              const UpperCaseTextFormatter(),
+                                              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                                              LengthLimitingTextInputFormatter(10),
+                                            ],
+                                            decoration: const InputDecoration(labelText: 'PAN Number'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          WindowsDateOfBirthField(
+                                            controller: dobCtrl,
+                                            decoration: const InputDecoration(labelText: 'Date of Birth'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          WindowsGenderDropdownField(
+                                            value: gender,
+                                            onChanged: (v) => setDlg(() => gender = v),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: classesCtrl,
+                                            inputFormatters: const [UpperCaseTextFormatter()],
+                                            decoration: const InputDecoration(labelText: 'Assigned Classes'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          countryField,
+                                          const SizedBox(height: 10),
+                                          stateField,
+                                          const SizedBox(height: 10),
+                                          districtField,
+                                          if (helperText != null)
+                                            Padding(
+                                              padding: const EdgeInsets.only(top: 6),
+                                              child: Text(
+                                                helperText,
+                                                style: TextStyle(fontSize: 11, color: WindowsAppearance.foreground(Colors.white54)),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: WindowsAppearance.background(const Color(0xFF10191F)),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.16),
+                                    ),
+                                  ),
                                   child: Column(
-                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
-                                      TextField(
-                                        controller: nameCtrl,
-                                        inputFormatters: const [UpperCaseTextFormatter()],
-                                        decoration: const InputDecoration(labelText: 'Full Name'),
+                                      const Text(
+                                        'Employment & Salary Details *',
+                                        style: TextStyle(fontWeight: FontWeight.w800),
                                       ),
                                       const SizedBox(height: 10),
-                                      if (widget.kind == WindowsPersonProfileKind.teacher) ...[
-                                        TextField(
-                                          controller: fatherCtrl,
-                                          inputFormatters: const [UpperCaseTextFormatter()],
-                                          decoration: const InputDecoration(labelText: 'Father Name'),
-                                        ),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: DropdownButtonFormField<String>(
+                                              isExpanded: true,
+                                              initialValue: employmentType,
+                                              decoration: const InputDecoration(labelText: 'Employment Type *'),
+                                              items: const [
+                                                DropdownMenuItem(value: 'Permanent', child: Text('Permanent')),
+                                                DropdownMenuItem(value: 'Contractual', child: Text('Contractual')),
+                                                DropdownMenuItem(value: 'Guest', child: Text('Guest')),
+                                              ],
+                                              onChanged: (v) {
+                                                if (v != null) setDlg(() => employmentType = v);
+                                              },
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: TextField(
+                                              controller: salaryBasicCtrl,
+                                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                              decoration: const InputDecoration(labelText: 'Fixed Monthly Salary (₹) *'),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: DropdownButtonFormField<String>(
+                                              isExpanded: true,
+                                              initialValue: incrementType.isEmpty ? null : incrementType,
+                                              hint: const Text('Select increment policy'),
+                                              decoration: const InputDecoration(labelText: 'Yearly Increment Policy *'),
+                                              items: const [
+                                                DropdownMenuItem(value: 'Percentage', child: Text('Percentage')),
+                                                DropdownMenuItem(value: 'Fixed Amount', child: Text('Fixed Amount')),
+                                                DropdownMenuItem(value: 'No Increment', child: Text('No Increment')),
+                                              ],
+                                              onChanged: (v) => setDlg(() {
+                                                incrementType = v ?? incrementType;
+                                                if (incrementType == 'Percentage' && incrementValueCtrl.text.trim().isEmpty) {
+                                                  incrementValueCtrl.text = '10';
+                                                }
+                                              }),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (employmentType != 'Permanent' ||
+                                          (incrementType.isNotEmpty && incrementType != 'No Increment')) ...[
                                         const SizedBox(height: 10),
-                                        TextField(
-                                          controller: designationCtrl,
-                                          inputFormatters: const [UpperCaseTextFormatter()],
-                                          decoration: const InputDecoration(labelText: 'Designation'),
-                                        ),
-                                      ] else
-                                        DropdownButtonFormField<String>(
-                                          isExpanded: true,
-                                          value: staffDesignation,
-                                          decoration: const InputDecoration(labelText: 'Designation *'),
-                                          items: [
-                                            for (final d in staffDesignationOptions)
-                                              DropdownMenuItem(value: d, child: Text(d)),
+                                        Row(
+                                          children: [
+                                            if (employmentType != 'Permanent') ...[
+                                              Expanded(
+                                                child: WindowsDateOfBirthField(
+                                                  isBirthDate: false,
+                                                  controller: contractEndCtrl,
+                                                  decoration: const InputDecoration(labelText: 'Contract End Date *'),
+                                                ),
+                                              ),
+                                              if (incrementType.isNotEmpty && incrementType != 'No Increment')
+                                                const SizedBox(width: 12),
+                                            ],
+                                            if (incrementType.isNotEmpty && incrementType != 'No Increment') ...[
+                                              Expanded(
+                                                child: TextField(
+                                                  controller: incrementValueCtrl,
+                                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                  inputFormatters: incrementType == 'Percentage'
+                                                      ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)]
+                                                      : null,
+                                                  decoration: InputDecoration(
+                                                    labelText: incrementType == 'Percentage'
+                                                        ? 'Yearly Increment (%) *'
+                                                        : 'Yearly Increment Amount (₹) *',
+                                                    suffixText: incrementType == 'Percentage' ? '%' : null,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: WindowsDateOfBirthField(
+                                                  isBirthDate: false,
+                                                  controller: firstIncrementCtrl,
+                                                  decoration: const InputDecoration(labelText: 'First Increment Date *'),
+                                                ),
+                                              ),
+                                            ],
                                           ],
-                                          onChanged: (v) {
-                                            if (v == null) return;
-                                            setDlg(() {
-                                              staffDesignation = v;
-                                              staffRole = v == 'Office Staff' ? 'Office staff' : 'Other staff';
-                                            });
-                                          },
-                                        ),
-                                      const SizedBox(height: 10),
-                                      TextField(
-                                        controller: addressCtrl,
-                                        inputFormatters: const [TitleCaseAddressFormatter()],
-                                        decoration: const InputDecoration(labelText: 'Address'),
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: TextField(
-                                              controller: religionCtrl,
-                                              decoration: const InputDecoration(labelText: 'Religion'),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: TextField(
-                                              controller: casteCtrl,
-                                              decoration: const InputDecoration(labelText: 'Caste'),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (widget.kind == WindowsPersonProfileKind.teacher) ...[
-                                        TextField(
-                                          controller: subjectCtrl,
-                                          inputFormatters: const [UpperCaseTextFormatter()],
-                                          decoration: const InputDecoration(labelText: 'Subject / Department *'),
-                                        ),
-                                        const SizedBox(height: 10),
-                                        TextField(
-                                          controller: qualCtrl,
-                                          inputFormatters: const [UpperCaseTextFormatter()],
-                                          decoration: const InputDecoration(labelText: 'Qualification'),
-                                        ),
-                                        const SizedBox(height: 10),
-                                      ],
-                                      TextField(
-                                        controller: phoneCtrl,
-                                        keyboardType: TextInputType.phone,
-                                        inputFormatters: phoneTenDigitInputFormatters,
-                                        decoration: const InputDecoration(labelText: 'Phone / Mobile (10 digits)'),
-                                      ),
-                                      const SizedBox(height: 10),
-                                      TextField(
-                                        controller: emailCtrl,
-                                        keyboardType: TextInputType.emailAddress,
-                                        decoration: const InputDecoration(labelText: 'Email'),
-                                      ),
-                                      if (widget.kind != WindowsPersonProfileKind.teacher) ...[
-                                        const SizedBox(height: 10),
-                                        WindowsGenderDropdownField(
-                                          value: gender,
-                                          onChanged: (v) => setDlg(() => gender = v),
                                         ),
                                       ],
-                                      const SizedBox(height: 10),
-                                      TextField(
-                                        controller: aadhaarCtrl,
-                                        keyboardType: TextInputType.number,
-                                        inputFormatters: [
-                                          FilteringTextInputFormatter.digitsOnly,
-                                          LengthLimitingTextInputFormatter(12),
-                                        ],
-                                        decoration: const InputDecoration(labelText: 'Aadhaar Number'),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: WindowsDateOfBirthField(
-                                              controller: dobCtrl,
-                                              decoration: const InputDecoration(labelText: 'Date of Birth'),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: WindowsDateOfBirthField(
-                                              controller: joiningCtrl,
-                                              isBirthDate: false,
-                                              decoration: const InputDecoration(labelText: 'Joining Date'),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 10),
-                                      if (widget.kind == WindowsPersonProfileKind.teacher) ...[
-                                        WindowsGenderDropdownField(
-                                          value: gender,
-                                          onChanged: (v) => setDlg(() => gender = v),
-                                        ),
-                                        const SizedBox(height: 10),
-                                        TextField(
-                                          controller: classesCtrl,
-                                          inputFormatters: const [UpperCaseTextFormatter()],
-                                          decoration: const InputDecoration(labelText: 'Assigned Classes'),
-                                        ),
-                                        const SizedBox(height: 10),
-                                      ],
-                                      DropdownButtonFormField<String>(
-                                        isExpanded: true,
-                                        value: employmentType,
-                                        decoration: const InputDecoration(labelText: 'Employment Type'),
-                                        items: const [
-                                          DropdownMenuItem(value: 'Permanent', child: Text('Permanent')),
-                                          DropdownMenuItem(value: 'Contractual', child: Text('Contractual')),
-                                          DropdownMenuItem(value: 'Guest', child: Text('Guest')),
-                                        ],
-                                        onChanged: (v) {
-                                          if (v != null) setDlg(() => employmentType = v);
-                                        },
-                                      ),
-                                      const SizedBox(height: 10),
-                                      TextField(
-                                        controller: panCtrl,
-                                        inputFormatters: [
-                                          const UpperCaseTextFormatter(),
-                                          FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
-                                          LengthLimitingTextInputFormatter(10),
-                                        ],
-                                        decoration: const InputDecoration(labelText: 'PAN Number'),
-                                      ),
                                     ],
                                   ),
                                 ),
                               ],
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Expanded(child: countryField),
-                                const SizedBox(width: 12),
-                                Expanded(child: stateField),
-                                const SizedBox(width: 12),
-                                Expanded(child: districtField),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          TextField(
+                                            controller: nameCtrl,
+                                            inputFormatters: const [UpperCaseTextFormatter()],
+                                            decoration: const InputDecoration(labelText: 'Staff Full Name *'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: DropdownButtonFormField<String>(
+                                                  isExpanded: true,
+                                                  initialValue: staffDesignation,
+                                                  decoration: const InputDecoration(labelText: 'Designation *'),
+                                                  items: [
+                                                    for (final d in staffDesignationOptions)
+                                                      DropdownMenuItem(value: d, child: Text(d)),
+                                                  ],
+                                                  onChanged: (v) {
+                                                    if (v == null) return;
+                                                    setDlg(() {
+                                                      staffDesignation = v;
+                                                      staffRole = v == 'Office Staff' ? 'Office staff' : 'Other staff';
+                                                    });
+                                                  },
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: TextField(
+                                                  controller: pinCtrl,
+                                                  keyboardType: TextInputType.number,
+                                                  inputFormatters: postalPinInputFormatters,
+                                                  decoration: const InputDecoration(labelText: 'PIN Code (6 digits)'),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: addressCtrl,
+                                            inputFormatters: const [TitleCaseAddressFormatter()],
+                                            decoration: const InputDecoration(labelText: 'Address'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: DropdownButtonFormField<String>(
+                                                  isExpanded: true,
+                                                  initialValue: const ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'].contains(religionCtrl.text.trim())
+                                                      ? religionCtrl.text.trim()
+                                                      : null,
+                                                  decoration: const InputDecoration(labelText: 'Religion'),
+                                                  items: [
+                                                    for (final r in ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'])
+                                                      DropdownMenuItem(value: r, child: Text(r)),
+                                                  ],
+                                                  onChanged: (v) => setDlg(() => religionCtrl.text = v ?? ''),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: DropdownButtonFormField<String>(
+                                                  isExpanded: true,
+                                                  initialValue: const ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'].contains(casteCtrl.text.trim())
+                                                      ? casteCtrl.text.trim()
+                                                      : null,
+                                                  decoration: const InputDecoration(labelText: 'Caste'),
+                                                  items: [
+                                                    for (final c in ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'])
+                                                      DropdownMenuItem(value: c, child: Text(c)),
+                                                  ],
+                                                  onChanged: (v) => setDlg(() => casteCtrl.text = v ?? ''),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 10),
+                                          WindowsDateOfBirthField(
+                                            controller: joiningCtrl,
+                                            isBirthDate: false,
+                                            decoration: const InputDecoration(labelText: 'Joining Date *'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          TextField(
+                                            controller: fatherCtrl,
+                                            inputFormatters: const [UpperCaseTextFormatter()],
+                                            decoration: const InputDecoration(labelText: 'Father Name'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: phoneCtrl,
+                                            keyboardType: TextInputType.phone,
+                                            inputFormatters: phoneTenDigitInputFormatters,
+                                            decoration: const InputDecoration(labelText: 'Mobile (10 digits)'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: emailCtrl,
+                                            keyboardType: TextInputType.emailAddress,
+                                            decoration: const InputDecoration(labelText: 'Email Address (for OTP)'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: aadhaarCtrl,
+                                            keyboardType: TextInputType.number,
+                                            inputFormatters: [
+                                              FilteringTextInputFormatter.digitsOnly,
+                                              LengthLimitingTextInputFormatter(12),
+                                            ],
+                                            decoration: const InputDecoration(labelText: 'Aadhaar Number'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          TextField(
+                                            controller: panCtrl,
+                                            inputFormatters: [
+                                              const UpperCaseTextFormatter(),
+                                              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                                              LengthLimitingTextInputFormatter(10),
+                                            ],
+                                            decoration: const InputDecoration(labelText: 'PAN Number'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          WindowsDateOfBirthField(
+                                            controller: dobCtrl,
+                                            decoration: const InputDecoration(labelText: 'Date of Birth'),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          WindowsGenderDropdownField(
+                                            value: gender,
+                                            onChanged: (v) => setDlg(() => gender = v),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          countryField,
+                                          const SizedBox(height: 10),
+                                          stateField,
+                                          const SizedBox(height: 10),
+                                          districtField,
+                                          if (helperText != null)
+                                            Padding(
+                                              padding: const EdgeInsets.only(top: 6),
+                                              child: Text(
+                                                helperText,
+                                                style: TextStyle(fontSize: 11, color: WindowsAppearance.foreground(Colors.white54)),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: WindowsAppearance.background(const Color(0xFF10191F)),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.16),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      const Text(
+                                        'Employment & Salary Details *',
+                                        style: TextStyle(fontWeight: FontWeight.w800),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: DropdownButtonFormField<String>(
+                                              isExpanded: true,
+                                              initialValue: employmentType,
+                                              decoration: const InputDecoration(labelText: 'Employment Type *'),
+                                              items: const [
+                                                DropdownMenuItem(value: 'Permanent', child: Text('Permanent')),
+                                                DropdownMenuItem(value: 'Contractual', child: Text('Contractual')),
+                                                DropdownMenuItem(value: 'Guest', child: Text('Guest')),
+                                              ],
+                                              onChanged: (v) {
+                                                if (v != null) setDlg(() => employmentType = v);
+                                              },
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: TextField(
+                                              controller: salaryBasicCtrl,
+                                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                              decoration: const InputDecoration(labelText: 'Fixed Monthly Salary (₹) *'),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: DropdownButtonFormField<String>(
+                                              isExpanded: true,
+                                              initialValue: incrementType.isEmpty ? null : incrementType,
+                                              hint: const Text('Select increment policy'),
+                                              decoration: const InputDecoration(labelText: 'Yearly Increment Policy *'),
+                                              items: const [
+                                                DropdownMenuItem(value: 'Percentage', child: Text('Percentage')),
+                                                DropdownMenuItem(value: 'Fixed Amount', child: Text('Fixed Amount')),
+                                                DropdownMenuItem(value: 'No Increment', child: Text('No Increment')),
+                                              ],
+                                              onChanged: (v) => setDlg(() {
+                                                incrementType = v ?? incrementType;
+                                                if (incrementType == 'Percentage' && incrementValueCtrl.text.trim().isEmpty) {
+                                                  incrementValueCtrl.text = '10';
+                                                }
+                                              }),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (employmentType != 'Permanent' ||
+                                          (incrementType.isNotEmpty && incrementType != 'No Increment')) ...[
+                                        const SizedBox(height: 10),
+                                        Row(
+                                          children: [
+                                            if (employmentType != 'Permanent') ...[
+                                              Expanded(
+                                                child: WindowsDateOfBirthField(
+                                                  isBirthDate: false,
+                                                  controller: contractEndCtrl,
+                                                  decoration: const InputDecoration(labelText: 'Contract End Date *'),
+                                                ),
+                                              ),
+                                              if (incrementType.isNotEmpty && incrementType != 'No Increment')
+                                                const SizedBox(width: 12),
+                                            ],
+                                            if (incrementType.isNotEmpty && incrementType != 'No Increment') ...[
+                                              Expanded(
+                                                child: TextField(
+                                                  controller: incrementValueCtrl,
+                                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                  inputFormatters: incrementType == 'Percentage'
+                                                      ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)]
+                                                      : null,
+                                                  decoration: InputDecoration(
+                                                    labelText: incrementType == 'Percentage'
+                                                        ? 'Yearly Increment (%) *'
+                                                        : 'Yearly Increment Amount (₹) *',
+                                                    suffixText: incrementType == 'Percentage' ? '%' : null,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: WindowsDateOfBirthField(
+                                                  isBirthDate: false,
+                                                  controller: firstIncrementCtrl,
+                                                  decoration: const InputDecoration(labelText: 'First Increment Date *'),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
                               ],
                             ),
-                            if (helperText != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Text(
-                                  helperText,
-                                  style: TextStyle(fontSize: 11, color: WindowsAppearance.foreground(Colors.white54)),
-                                ),
-                              ),
-                          ],
-                        ),
                 ),
               ),
             ),
@@ -1124,6 +1550,44 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                   const SnackBar(content: Text('Enter a valid 10-character PAN Number (e.g. ABCDE1234F).')),
                 );
                 return;
+              }
+              if (widget.kind != WindowsPersonProfileKind.student) {
+                if (widget.kind == WindowsPersonProfileKind.teacher) {
+                  if (toUpperPersonField(subjectCtrl.text).isEmpty) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(content: Text('Subject / Department is required.')),
+                    );
+                    return;
+                  }
+                  if (cleanPhone.length != 10) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(content: Text('Please enter a valid 10-digit Mobile Number.')),
+                    );
+                    return;
+                  }
+                }
+                final staffKey = widget.kind == WindowsPersonProfileKind.teacher
+                    ? 'teacher:${widget.personId}'
+                    : widget.personId;
+                try {
+                  WindowsEmploymentSalaryProfile.build(
+                    staffId: staffKey,
+                    employmentType: employmentType,
+                    joiningDate: joiningCtrl.text,
+                    contractEndDate: contractEndCtrl.text,
+                    basicPaise: StaffPayroll.money(salaryBasicCtrl.text),
+                    allowancePaise: (_salaryStructure?['allowancePaise'] as num?)?.toInt() ?? 0,
+                    deductionPaise: (_salaryStructure?['deductionPaise'] as num?)?.toInt() ?? 0,
+                    incrementType: incrementType.isEmpty ? 'No Increment' : incrementType,
+                    incrementValue: incrementValueCtrl.text,
+                    firstIncrementDate: firstIncrementCtrl.text,
+                  );
+                } catch (e) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', ''))),
+                  );
+                  return;
+                }
               }
               Navigator.pop(ctx, true);
             },
@@ -1170,13 +1634,26 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         'phone': cleanPhone,
         'dateOfBirth': dobCtrl.text.trim(),
         'joiningDate': joiningCtrl.text.trim(),
+        'pinCode': pinCtrl.text.trim(),
+        'basicSalary': salaryBasicCtrl.text.trim(),
+        'incrementType': incrementType.isEmpty ? 'No Increment' : incrementType,
+        'incrementValue': incrementValueCtrl.text.trim(),
+        'firstIncrementDate': firstIncrementCtrl.text.trim(),
+        'contractEndDate': contractEndCtrl.text.trim(),
       } else ...{
         'role': staffRole,
+        'fatherName': toUpperPersonField(fatherCtrl.text),
         'designation': toUpperPersonField(staffDesignation),
         'employmentType': employmentType,
         'mobile': cleanPhone,
         'dateOfBirth': dobCtrl.text.trim(),
         'joiningDate': joiningCtrl.text.trim(),
+        'pinCode': pinCtrl.text.trim(),
+        'basicSalary': salaryBasicCtrl.text.trim(),
+        'incrementType': incrementType.isEmpty ? 'No Increment' : incrementType,
+        'incrementValue': incrementValueCtrl.text.trim(),
+        'firstIncrementDate': firstIncrementCtrl.text.trim(),
+        'contractEndDate': contractEndCtrl.text.trim(),
       },
       'email': emailCtrl.text.trim().toLowerCase(),
       'address': cleanAddr,
@@ -1194,8 +1671,39 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       if (widget.kind == WindowsPersonProfileKind.student) {
         await db.collection('students_directory').doc(widget.personId).update(updates);
       } else if (widget.kind == WindowsPersonProfileKind.teacher) {
+        final salaryPayload = WindowsEmploymentSalaryProfile.build(
+          staffId: 'teacher:${widget.personId}',
+          employmentType: employmentType,
+          joiningDate: joiningCtrl.text,
+          contractEndDate: contractEndCtrl.text,
+          basicPaise: StaffPayroll.money(salaryBasicCtrl.text),
+          allowancePaise: (_salaryStructure?['allowancePaise'] as num?)?.toInt() ?? 0,
+          deductionPaise: (_salaryStructure?['deductionPaise'] as num?)?.toInt() ?? 0,
+          incrementType: incrementType.isEmpty ? 'No Increment' : incrementType,
+          incrementValue: incrementValueCtrl.text,
+          firstIncrementDate: firstIncrementCtrl.text,
+        );
+        final salaryRef = db
+            .collection('school_settings')
+            .doc(WindowsEmploymentSalaryProfile.structureId('teacher:${widget.personId}'));
         await db.collection('teachers_directory').doc(widget.personId).update(updates);
+        await salaryRef.set(salaryPayload);
       } else {
+        final salaryPayload = WindowsEmploymentSalaryProfile.build(
+          staffId: widget.personId,
+          employmentType: employmentType,
+          joiningDate: joiningCtrl.text,
+          contractEndDate: contractEndCtrl.text,
+          basicPaise: StaffPayroll.money(salaryBasicCtrl.text),
+          allowancePaise: (_salaryStructure?['allowancePaise'] as num?)?.toInt() ?? 0,
+          deductionPaise: (_salaryStructure?['deductionPaise'] as num?)?.toInt() ?? 0,
+          incrementType: incrementType.isEmpty ? 'No Increment' : incrementType,
+          incrementValue: incrementValueCtrl.text,
+          firstIncrementDate: firstIncrementCtrl.text,
+        );
+        final salaryRef = db
+            .collection('school_settings')
+            .doc(WindowsEmploymentSalaryProfile.structureId(widget.personId));
         final doc = await db.collection('school_settings').doc('staff_payroll_directory').get();
         final rows = (doc.data()?['staff'] as List? ?? [])
             .whereType<Map>()
@@ -1207,6 +1715,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
           }
         }
         await db.collection('school_settings').doc('staff_payroll_directory').set({'staff': rows});
+        await salaryRef.set(salaryPayload);
       }
     });
     try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
@@ -1781,6 +2290,11 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
   Widget _buildIntroCard(Color cardBg, Color primary) {
     final phone = (_person['parentContact'] ?? _person['phone'] ?? _person['mobile'] ?? '').toString().trim();
     final joining = (_person['joiningDate'] ?? _person['admissionDate'] ?? '').toString().trim();
+    final salaryPaise = (_salaryStructure?['basicPaise'] as num?)?.toInt();
+    final fallbackSalary = (_person['basicSalary'] ?? _person['salary'] ?? '').toString().trim();
+    final salaryText = salaryPaise != null && salaryPaise > 0
+        ? '₹${StaffPayroll.format(salaryPaise)} / month'
+        : (fallbackSalary.isNotEmpty ? '₹$fallbackSalary / month' : '');
     final items = <(IconData, String)>[
       if (widget.kind == WindowsPersonProfileKind.teacher) ...[
         (Icons.workspace_premium_outlined, 'Class Teacher: ${_classTeacherOf.isNotEmpty ? _classTeacherOf : 'Not Assigned'}'),
@@ -1788,9 +2302,13 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
           (Icons.class_outlined, 'Assigned Classes: ${_person['assignedClasses'].toString().trim()}'),
         if ((_person['qualification']?.toString().trim() ?? '').isNotEmpty)
           (Icons.school_outlined, 'Qualification: ${_person['qualification'].toString().trim()}'),
+        if (salaryText.isNotEmpty)
+          (Icons.currency_rupee_rounded, 'Salary: $salaryText'),
       ] else if (widget.kind == WindowsPersonProfileKind.staff) ...[
         if ((_person['role']?.toString().trim() ?? '').isNotEmpty)
           (Icons.work_outline_rounded, 'Role: ${_person['role'].toString().trim()}'),
+        if (salaryText.isNotEmpty)
+          (Icons.currency_rupee_rounded, 'Salary: $salaryText'),
       ] else ...[
         if ((_person['fatherName'] ?? _person['parentName'] ?? '').toString().trim().isNotEmpty)
           (Icons.family_restroom_outlined, 'Parent: ${(_person['fatherName'] ?? _person['parentName']).toString().trim()}'),
@@ -1966,13 +2484,58 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       ] else if (widget.kind == WindowsPersonProfileKind.teacher) ...[
         if (_hasActiveUid) ('Teacher ID', (_person['teacherId'] ?? '').toString()),
         ('Father\'s Name', (_person['fatherName'] ?? _person['parentName'] ?? '').toString()),
+        ('Subject / Department', (_person['subject'] ?? '').toString()),
+        ('Qualification', (_person['qualification'] ?? '').toString()),
+        ('Designation', (_person['designation'] ?? '').toString()),
+        ('Assigned Classes', (_person['assignedClasses'] ?? '').toString()),
         ('Gender', (_person['gender'] ?? '').toString()),
-        ('Employment Type', (_person['employmentType'] ?? '').toString()),
+        ('Employment Type', (_salaryStructure?['employmentType'] ?? _person['employmentType'] ?? '').toString()),
+        ('Fixed Monthly Salary', () {
+          final p = (_salaryStructure?['basicPaise'] as num?)?.toInt();
+          if (p != null && p > 0) return '₹${StaffPayroll.format(p)}';
+          final raw = (_person['basicSalary'] ?? _person['salary'] ?? '').toString().trim();
+          return raw.isNotEmpty ? '₹$raw' : '';
+        }()),
+        ('Yearly Increment', () {
+          final t = (_salaryStructure?['incrementType'] ?? _person['incrementType'] ?? '').toString().trim();
+          if (t.isEmpty) return '';
+          if (t == 'No Increment') return 'No Increment';
+          final bps = (_salaryStructure?['incrementPercentBps'] as num?)?.toInt() ?? 0;
+          final amt = (_salaryStructure?['incrementAmountPaise'] as num?)?.toInt() ?? 0;
+          final val = bps > 0
+              ? '${(bps / 100).toStringAsFixed(bps % 100 == 0 ? 0 : 2)}%'
+              : amt > 0
+                  ? '₹${StaffPayroll.format(amt)}'
+                  : (_person['incrementValue'] ?? '').toString();
+          return val.isNotEmpty ? '$t ($val)' : t;
+        }()),
+        ('Joining Date', (_person['joiningDate'] ?? '').toString()),
       ] else ...[
         if (_hasActiveUid) ('Employee ID', (_person['employeeId'] ?? '').toString()),
+        ('Father\'s Name', (_person['fatherName'] ?? _person['parentName'] ?? '').toString()),
+        ('Designation', (_person['designation'] ?? '').toString()),
         ('Gender', (_person['gender'] ?? '').toString()),
-        ('Employment Type', (_person['employmentType'] ?? '').toString()),
-        ('Basic Salary', (_person['basicSalary'] ?? _person['salary'] ?? '').toString()),
+        ('Employment Type', (_salaryStructure?['employmentType'] ?? _person['employmentType'] ?? '').toString()),
+        ('Fixed Monthly Salary', () {
+          final p = (_salaryStructure?['basicPaise'] as num?)?.toInt();
+          if (p != null && p > 0) return '₹${StaffPayroll.format(p)}';
+          final raw = (_person['basicSalary'] ?? _person['salary'] ?? '').toString().trim();
+          return raw.isNotEmpty ? '₹$raw' : '';
+        }()),
+        ('Yearly Increment', () {
+          final t = (_salaryStructure?['incrementType'] ?? _person['incrementType'] ?? '').toString().trim();
+          if (t.isEmpty) return '';
+          if (t == 'No Increment') return 'No Increment';
+          final bps = (_salaryStructure?['incrementPercentBps'] as num?)?.toInt() ?? 0;
+          final amt = (_salaryStructure?['incrementAmountPaise'] as num?)?.toInt() ?? 0;
+          final val = bps > 0
+              ? '${(bps / 100).toStringAsFixed(bps % 100 == 0 ? 0 : 2)}%'
+              : amt > 0
+                  ? '₹${StaffPayroll.format(amt)}'
+                  : (_person['incrementValue'] ?? '').toString();
+          return val.isNotEmpty ? '$t ($val)' : t;
+        }()),
+        ('Joining Date', (_person['joiningDate'] ?? '').toString()),
       ],
       ('Date of Birth', (_person['dateOfBirth'] ?? _person['dob'] ?? '').toString()),
       ('Email', (_person['email'] ?? _person['guardianEmail'] ?? _person['parentEmail'] ?? '').toString()),

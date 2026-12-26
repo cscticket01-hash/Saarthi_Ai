@@ -401,6 +401,8 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
               : WindowsEmploymentSalaryProfile.formatDate(joinedDefault),
         );
     final birth = TextEditingController(text: existing?['dateOfBirth']?.toString() ?? '');
+    final fatherName = TextEditingController(text: (existing?['fatherName'] ?? existing?['parentName'] ?? '').toString());
+    final pinCode = TextEditingController(text: (existing?['pinCode'] ?? existing?['pin'] ?? existing?['pincode'] ?? '').toString());
     final address = TextEditingController(text: existing?['address']?.toString() ?? '');
     final country = TextEditingController(text: existing?['country']?.toString().trim().isNotEmpty == true ? existing!['country'].toString() : 'India');
     final state = TextEditingController(text: existing?['state']?.toString() ?? '');
@@ -568,51 +570,66 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                     decoration: const InputDecoration(labelText: 'Staff Full Name *'),
                                   ),
                                   const SizedBox(height: 10),
-                                  Builder(
-                                    builder: (context) {
-                                      const baseDesignations = <String>[
-                                        'Office Staff',
-                                        'Other Staff',
-                                        'Driver',
-                                        'Peon',
-                                        'Guard',
-                                        'Support Staff',
-                                        'Other',
-                                      ];
-                                      final currentDesig = department.text.trim();
-                                      final matched = baseDesignations.firstWhere(
-                                        (d) => d.toLowerCase() == currentDesig.toLowerCase(),
-                                        orElse: () => '',
-                                      );
-                                      final options = <String>[
-                                        ...baseDesignations,
-                                        if (currentDesig.isNotEmpty && matched.isEmpty) currentDesig,
-                                      ];
-                                      final selectedVal = matched.isNotEmpty
-                                          ? matched
-                                          : (currentDesig.isNotEmpty ? currentDesig : null);
-                                      return DropdownButtonFormField<String>(
-                                        isExpanded: true,
-                                        value: selectedVal,
-                                        decoration: const InputDecoration(labelText: 'Designation *'),
-                                        hint: const Text('Select designation'),
-                                        items: [
-                                          for (final d in options)
-                                            DropdownMenuItem(value: d, child: Text(d)),
-                                        ],
-                                        onChanged: saving
-                                            ? null
-                                            : (v) {
-                                                if (v == null) return;
-                                                setD(() {
-                                                  department.text = v.toUpperCase();
-                                                  role = v == 'Office Staff'
-                                                      ? 'Office staff'
-                                                      : 'Other staff';
-                                                });
-                                              },
-                                      );
-                                    },
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Builder(
+                                          builder: (context) {
+                                            const baseDesignations = <String>[
+                                              'Office Staff',
+                                              'Other Staff',
+                                              'Driver',
+                                              'Peon',
+                                              'Guard',
+                                              'Support Staff',
+                                              'Other',
+                                            ];
+                                            final currentDesig = department.text.trim();
+                                            final matched = baseDesignations.firstWhere(
+                                              (d) => d.toLowerCase() == currentDesig.toLowerCase(),
+                                              orElse: () => '',
+                                            );
+                                            final options = <String>[
+                                              ...baseDesignations,
+                                              if (currentDesig.isNotEmpty && matched.isEmpty) currentDesig,
+                                            ];
+                                            final selectedVal = matched.isNotEmpty
+                                                ? matched
+                                                : (currentDesig.isNotEmpty ? currentDesig : null);
+                                            return DropdownButtonFormField<String>(
+                                              isExpanded: true,
+                                              initialValue: selectedVal,
+                                              decoration: const InputDecoration(labelText: 'Designation *'),
+                                              hint: const Text('Select'),
+                                              items: [
+                                                for (final d in options)
+                                                  DropdownMenuItem(value: d, child: Text(d)),
+                                              ],
+                                              onChanged: saving
+                                                  ? null
+                                                  : (v) {
+                                                      if (v == null) return;
+                                                      setD(() {
+                                                        department.text = v.toUpperCase();
+                                                        role = v == 'Office Staff'
+                                                            ? 'Office staff'
+                                                            : 'Other staff';
+                                                      });
+                                                    },
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: pinCode,
+                                          keyboardType: TextInputType.number,
+                                          inputFormatters: postalPinInputFormatters,
+                                          decoration: const InputDecoration(labelText: 'PIN Code (6 digits)'),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                   const SizedBox(height: 10),
                                   TextField(
@@ -624,19 +641,42 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                   Row(
                                     children: [
                                       Expanded(
-                                        child: TextField(
-                                          controller: religion,
+                                        child: DropdownButtonFormField<String>(
+                                          isExpanded: true,
+                                          initialValue: const ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'].contains(religion.text.trim())
+                                              ? religion.text.trim()
+                                              : null,
                                           decoration: const InputDecoration(labelText: 'Religion'),
+                                          items: [
+                                            for (final r in ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'])
+                                              DropdownMenuItem(value: r, child: Text(r)),
+                                          ],
+                                          onChanged: saving ? null : (v) => setD(() => religion.text = v ?? ''),
                                         ),
                                       ),
                                       const SizedBox(width: 10),
                                       Expanded(
-                                        child: TextField(
-                                          controller: caste,
+                                        child: DropdownButtonFormField<String>(
+                                          isExpanded: true,
+                                          initialValue: const ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'].contains(caste.text.trim())
+                                              ? caste.text.trim()
+                                              : null,
                                           decoration: const InputDecoration(labelText: 'Caste'),
+                                          items: [
+                                            for (final c in ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'])
+                                              DropdownMenuItem(value: c, child: Text(c)),
+                                          ],
+                                          onChanged: saving ? null : (v) => setD(() => caste.text = v ?? ''),
                                         ),
                                       ),
                                     ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  WindowsDateOfBirthField(
+                                    controller: joining,
+                                    isBirthDate: false,
+                                    enabled: !saving,
+                                    decoration: const InputDecoration(labelText: 'Joining Date *'),
                                   ),
                                 ],
                               ),
@@ -646,6 +686,12 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  TextField(
+                                    controller: fatherName,
+                                    inputFormatters: const [UpperCaseTextFormatter()],
+                                    decoration: const InputDecoration(labelText: 'Father Name'),
+                                  ),
+                                  const SizedBox(height: 10),
                                   TextField(
                                     controller: mobile,
                                     keyboardType: TextInputType.phone,
@@ -662,12 +708,6 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                     decoration: const InputDecoration(labelText: 'Email Address (for OTP)'),
                                   ),
                                   const SizedBox(height: 10),
-                                  WindowsGenderDropdownField(
-                                    value: gender,
-                                    enabled: !saving,
-                                    onChanged: (v) => setD(() => gender = v),
-                                  ),
-                                  const SizedBox(height: 10),
                                   TextField(
                                     controller: aadhaar,
                                     keyboardType: TextInputType.number,
@@ -676,6 +716,16 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                       LengthLimitingTextInputFormatter(12),
                                     ],
                                     decoration: const InputDecoration(labelText: 'Aadhaar Number'),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: pan,
+                                    inputFormatters: [
+                                      const UpperCaseTextFormatter(),
+                                      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                                      LengthLimitingTextInputFormatter(10),
+                                    ],
+                                    decoration: const InputDecoration(labelText: 'PAN Number'),
                                   ),
                                 ],
                               ),
@@ -687,32 +737,19 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                 children: [
                                   WindowsDateOfBirthField(controller: birth, enabled: !saving),
                                   const SizedBox(height: 10),
-                                  WindowsDateOfBirthField(
-                                    controller: joining,
-                                    isBirthDate: false,
+                                  WindowsGenderDropdownField(
+                                    value: gender,
                                     enabled: !saving,
-                                    decoration: const InputDecoration(labelText: 'Joining date (DD/MM/YYYY) *'),
+                                    onChanged: (v) => setD(() => gender = v),
                                   ),
-                                  if (existing != null &&
-                                      (_confirmedUids[existing['mobileStableId']]?.isNotEmpty ?? false)) ...[
-                                    const SizedBox(height: 10),
-                                    TextField(
-                                      controller: employee,
-                                      decoration: const InputDecoration(labelText: 'Employee ID'),
-                                    ),
-                                  ],
                                   const SizedBox(height: 10),
-                                  TextField(
-                                    controller: pan,
-                                    inputFormatters: [
-                                      const UpperCaseTextFormatter(),
-                                      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
-                                      LengthLimitingTextInputFormatter(10),
-                                    ],
-                                    decoration: const InputDecoration(labelText: 'PAN Number'),
-                                  ),
+                                  countryField,
+                                  const SizedBox(height: 10),
+                                  stateField,
+                                  const SizedBox(height: 10),
+                                  districtField,
                                   if (helperText != null) ...[
-                                    const SizedBox(height: 10),
+                                    const SizedBox(height: 6),
                                     Align(
                                       alignment: Alignment.centerLeft,
                                       child: Text(helperText, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, color: WindowsAppearance.foreground(Colors.white54))),
@@ -721,16 +758,6 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                 ],
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(child: countryField),
-                            const SizedBox(width: 12),
-                            Expanded(child: stateField),
-                            const SizedBox(width: 12),
-                            Expanded(child: districtField),
                           ],
                         ),
                         const SizedBox(height: 10),
@@ -869,6 +896,10 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                     : () async {
                         setD(() => saving = true);
                         try {
+                          final cleanMobile = mobile.text.trim();
+                          if (cleanMobile.isNotEmpty && cleanMobile.length != 10) {
+                            throw const FormatException('Mobile number must be exactly 10 digits.');
+                          }
                           final datesProblem = validateTeacherOptionalFields(email: email.text.trim(), birthDate: birth.text, joiningDate: joining.text, previous: existing);
                           if (datesProblem != null) throw FormatException(datesProblem);
                           final aadhaarText = aadhaar.text.trim();
@@ -922,6 +953,8 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                             ...?existing,
                             'salaryProfile':salaryProfile,
                             'name': name.text,
+                            if (fatherName.text.trim().isNotEmpty) 'fatherName': toUpperPersonField(fatherName.text),
+                            if (pinCode.text.trim().isNotEmpty) 'pinCode': pinCode.text.trim(),
                             if (gender.isNotEmpty) 'gender': gender,
                             'employeeId': internalEmployeeId,
                             'role': role,
@@ -934,6 +967,11 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                             'country': country.text.trim(),
                             'state': state.text.trim(),
                             'district': district.text.trim(),
+                            'basicSalary': basic.text.trim(),
+                            'incrementType': incrementType,
+                            if (incrementValue.text.trim().isNotEmpty) 'incrementValue': incrementValue.text.trim(),
+                            if (firstIncrement.text.trim().isNotEmpty) 'firstIncrementDate': firstIncrement.text.trim(),
+                            if (contractEnd.text.trim().isNotEmpty) 'contractEndDate': contractEnd.text.trim(),
                             if (religion.text.trim().isNotEmpty) 'religion': religion.text.trim(),
                             if (caste.text.trim().isNotEmpty) 'caste': caste.text.trim(),
                             if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,

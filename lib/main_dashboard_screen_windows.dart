@@ -16237,6 +16237,7 @@ class _AddTeacherScreenState
   final _districtCtrl = TextEditingController();
   final _religionCtrl = TextEditingController();
   final _casteCtrl = TextEditingController();
+  final _pinCodeCtrl = TextEditingController();
   final _aadhaarCtrl = TextEditingController();
   final _panCtrl = TextEditingController();
 
@@ -16307,6 +16308,7 @@ class _AddTeacherScreenState
     _districtCtrl.dispose();
     _religionCtrl.dispose();
     _casteCtrl.dispose();
+    _pinCodeCtrl.dispose();
     _aadhaarCtrl.dispose();
     _panCtrl.dispose();
     _classesCtrl.dispose();
@@ -16567,7 +16569,9 @@ class _AddTeacherScreenState
 
       final alreadyExists = existingTeachers.docs.any((doc) {
         final data = doc.data();
-
+        if (data['deleted'] == true || data['_syncDeleted'] == true) {
+          return false;
+        }
         return normalizeTeacherPhone(data['phone']) ==
             normalizedPhone;
       });
@@ -16624,6 +16628,7 @@ class _AddTeacherScreenState
         'country': _countryCtrl.text.trim(),
         'state': _stateCtrl.text.trim(),
         'district': _districtCtrl.text.trim(),
+        if (_pinCodeCtrl.text.trim().isNotEmpty) 'pinCode': _pinCodeCtrl.text.trim(),
         if (_religionCtrl.text.trim().isNotEmpty) 'religion': _religionCtrl.text.trim(),
         if (_casteCtrl.text.trim().isNotEmpty) 'caste': _casteCtrl.text.trim(),
         if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
@@ -16713,10 +16718,19 @@ class _AddTeacherScreenState
         'country': _countryCtrl.text.trim(),
         'state': _stateCtrl.text.trim(),
         'district': _districtCtrl.text.trim(),
+        if (_pinCodeCtrl.text.trim().isNotEmpty) 'pinCode': _pinCodeCtrl.text.trim(),
         if (_religionCtrl.text.trim().isNotEmpty) 'religion': _religionCtrl.text.trim(),
         if (_casteCtrl.text.trim().isNotEmpty) 'caste': _casteCtrl.text.trim(),
         if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
         if (panText.isNotEmpty) 'panNumber': panText,
+        'basicSalary': _salaryBasicCtrl.text.trim(),
+        'incrementType': _incrementType,
+        if (_incrementValueCtrl.text.trim().isNotEmpty)
+          'incrementValue': _incrementValueCtrl.text.trim(),
+        if (_firstIncrementCtrl.text.trim().isNotEmpty)
+          'firstIncrementDate': _firstIncrementCtrl.text.trim(),
+        if (_contractEndCtrl.text.trim().isNotEmpty)
+          'contractEndDate': _contractEndCtrl.text.trim(),
         'assignedClasses':
             _classesCtrl
                 .text
@@ -16899,10 +16913,30 @@ class _AddTeacherScreenState
                             decoration: _field('Father Name', Icons.person_outline_rounded),
                           ),
                           const SizedBox(height: 10),
-                          TextField(
-                            controller: _designationCtrl,
-                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                            decoration: _field('Designation', Icons.work_outline_rounded),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _designationCtrl,
+                                  readOnly: true,
+                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white70)),
+                                  decoration: _field('Designation', Icons.work_outline_rounded),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: _pinCodeCtrl,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(6),
+                                  ],
+                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                  decoration: _field('PIN Code', Icons.pin_drop_outlined),
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 10),
                           TextField(
@@ -16914,21 +16948,47 @@ class _AddTeacherScreenState
                           Row(
                             children: [
                               Expanded(
-                                child: TextField(
-                                  controller: _religionCtrl,
+                                child: DropdownButtonFormField<String>(
+                                  isExpanded: true,
+                                  initialValue: const ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'].contains(_religionCtrl.text.trim())
+                                      ? _religionCtrl.text.trim()
+                                      : null,
+                                  dropdownColor: WindowsAppearance.resolve(const Color(0xFF172229)),
                                   style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                                   decoration: _field('Religion', Icons.diversity_3_outlined),
+                                  items: [
+                                    for (final r in ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'])
+                                      DropdownMenuItem(value: r, child: Text(r)),
+                                  ],
+                                  onChanged: _saving ? null : (v) => setState(() => _religionCtrl.text = v ?? ''),
                                 ),
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: TextField(
-                                  controller: _casteCtrl,
+                                child: DropdownButtonFormField<String>(
+                                  isExpanded: true,
+                                  initialValue: const ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'].contains(_casteCtrl.text.trim())
+                                      ? _casteCtrl.text.trim()
+                                      : null,
+                                  dropdownColor: WindowsAppearance.resolve(const Color(0xFF172229)),
                                   style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                                   decoration: _field('Caste', Icons.badge_outlined),
+                                  items: [
+                                    for (final c in ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'])
+                                      DropdownMenuItem(value: c, child: Text(c)),
+                                  ],
+                                  onChanged: _saving ? null : (v) => setState(() => _casteCtrl.text = v ?? ''),
                                 ),
                               ),
                             ],
+                          ),
+                          const SizedBox(height: 10),
+                          WindowsDateOfBirthField(
+                            isBirthDate: false,
+                            controller: _joiningCtrl,
+                            enabled: !_saving,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Joining Date', Icons.calendar_today_outlined),
                           ),
                         ],
                       ),
@@ -16979,6 +17039,17 @@ class _AddTeacherScreenState
                             style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                             decoration: _field('Aadhaar Number', Icons.credit_card_outlined),
                           ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _panCtrl,
+                            inputFormatters: [
+                              const UpperCaseTextFormatter(),
+                              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                              LengthLimitingTextInputFormatter(10),
+                            ],
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('PAN Number', Icons.badge_outlined),
+                          ),
                         ],
                       ),
                     ),
@@ -16987,25 +17058,11 @@ class _AddTeacherScreenState
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: WindowsDateOfBirthField(
-                                  controller: _dobCtrl,
-                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                                  decoration: _field('Date of Birth', Icons.cake_outlined),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: WindowsDateOfBirthField(
-                                  isBirthDate: false,
-                                  controller: _joiningCtrl,
-                                  style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                                  decoration: _field('Joining Date', Icons.calendar_today_outlined),
-                                ),
-                              ),
-                            ],
+                          WindowsDateOfBirthField(
+                            controller: _dobCtrl,
+                            enabled: !_saving,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                            decoration: _field('Date of Birth', Icons.cake_outlined),
                           ),
                           const SizedBox(height: 10),
                           WindowsGenderDropdownField(
@@ -17021,18 +17078,13 @@ class _AddTeacherScreenState
                             decoration: _field('Assigned Classes (Example: Class 5, Class 6)', Icons.class_outlined),
                           ),
                           const SizedBox(height: 10),
-                          TextField(
-                            controller: _panCtrl,
-                            inputFormatters: [
-                              const UpperCaseTextFormatter(),
-                              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
-                              LengthLimitingTextInputFormatter(10),
-                            ],
-                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                            decoration: _field('PAN Number', Icons.badge_outlined),
-                          ),
+                          countryField,
+                          const SizedBox(height: 10),
+                          stateField,
+                          const SizedBox(height: 10),
+                          districtField,
                           if (helperText != null) ...[
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 6),
                             Align(
                               alignment: Alignment.centerLeft,
                               child: Text(helperText, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, color: WindowsAppearance.foreground(Colors.white54))),
@@ -17041,16 +17093,6 @@ class _AddTeacherScreenState
                         ],
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: countryField),
-                    const SizedBox(width: 12),
-                    Expanded(child: stateField),
-                    const SizedBox(width: 12),
-                    Expanded(child: districtField),
                   ],
                 ),
                 const SizedBox(height: 10),
