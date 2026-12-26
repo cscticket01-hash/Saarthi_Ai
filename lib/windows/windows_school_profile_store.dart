@@ -29,7 +29,7 @@ class WindowsSchoolProfileStore {
       for (final key in ['schoolName','principalName','schoolContactNo','latitude','longitude','attendanceRadiusMeters'])
         if (payload.containsKey(key)) key: payload[key],
       if (saved['managed'] == true) 'schoolId': school});
-    for (final prefix in ['logo','seal','principalSignature']) {
+    for (final prefix in ['logo','seal','principalSignature','cover']) {
       final raw = payload['${prefix}Base64'];
       if (raw is String && raw.startsWith('data:image/')) {
         profile['${prefix}Url'] = raw;

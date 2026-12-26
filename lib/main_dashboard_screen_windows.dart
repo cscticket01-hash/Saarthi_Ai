@@ -9825,7 +9825,7 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
     final fields = _schoolFields();
     if (_appliedSchoolFields != null &&
         List.generate(fields.length, (i) => fields[i] == _appliedSchoolFields![i]).every((same) => same) &&
-        _logoBytes == null && _sealBytes == null && _signatureBytes == null) {
+        _logoBytes == null && _sealBytes == null && _signatureBytes == null && _coverBytes == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('App preferences saved on this device. No school changes to sync.')));
       return;
@@ -9929,6 +9929,7 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
         _logoBytes = null;
         _sealBytes = null;
         _signatureBytes = null;
+        _coverBytes = null;
         _saving = false;
       });
 
