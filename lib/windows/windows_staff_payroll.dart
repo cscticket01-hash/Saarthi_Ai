@@ -1080,24 +1080,29 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     const labels = ['Basic salary', 'Allowances', 'Bonus', 'Overtime', 'Deductions / advance adjustment'];
     final template=await StaffPayroll.structure(_profile,person['id'].toString());
     if(!mounted)return;
-    if(old==null&&template==null){
-      setState(()=>_error='Complete Employment & Salary Structure before calculating this employee payroll.');
-      return;
-    }
     final fullWorkingDays=await StaffPayroll.loadWorkingDays(_profile,month);
     final dateProfile=old!=null&&old['salaryProfileSnapshot'] is Map
         ?Map<String,dynamic>.from(old['salaryProfileSnapshot'] as Map)
-        :template??const <String,dynamic>{};
+        :template??<String,dynamic>{
+          'joiningDate':person['joiningDate']?.toString()??'',
+        };
     final workingDays=WindowsEmploymentSalaryProfile.eligibleWorkingDays(dateProfile,fullWorkingDays);
     if(workingDays.isEmpty){
       setState(()=>_error='This employee has no eligible school working days in $month. Review joining / contract dates.');
       return;
     }
-    final effectiveBasic=template==null?0:WindowsEmploymentSalaryProfile.effectiveBasicPaise(template,month);
+    final fallbackBasic=((person['basicSalary']??person['salary']) as num?)?.toDouble()??0;
+    final effectiveBasic=template!=null
+        ?WindowsEmploymentSalaryProfile.effectiveBasicPaise(template,month)
+        :(fallbackBasic*100).round();
     final salaryDefaults=old??<String,dynamic>{
       ...?template,
-      'basicPaise':(effectiveBasic*workingDays.length/fullWorkingDays.length).round(),
-      'allowancePaise':(((template?['allowancePaise'] as num?)?.toInt()??0)*workingDays.length/fullWorkingDays.length).round(),
+      'basicPaise':fullWorkingDays.isEmpty
+          ?effectiveBasic
+          :(effectiveBasic*workingDays.length/fullWorkingDays.length).round(),
+      'allowancePaise':fullWorkingDays.isEmpty
+          ?0
+          :(((template?['allowancePaise'] as num?)?.toInt()??0)*workingDays.length/fullWorkingDays.length).round(),
     };
     final present=await StaffPayroll.verifiedAttendanceDays(_profile,person,month);
     final leave=await StaffPayroll.approvedLeave(_profile,person['id'].toString(),month);
@@ -1496,7 +1501,10 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     MaterialPageRoute(builder: (_) => StaffSalaryHistoryScreen(profile: _profile,
       staffId: row == null ? null : row['staffId']?.toString() ?? 'legacy:${row['id']}', salaryRowId: row?['id']?.toString(), teacherId: row?['teacherId']?.toString(),
       staffName: row?['name']?.toString())));
-  List<Map<String,dynamic>> get _monthRows => _rows.where((r) => r['month'] == StaffPayroll.monthKey(_month)).toList();
+  List<Map<String,dynamic>> get _monthRows => _rows.where((r) =>
+      r['deleted'] != true &&
+      r['_syncDeleted'] != true &&
+      r['month'] == StaffPayroll.monthKey(_month)).toList();
   Future<void> _output({bool csv = false, Map<String,dynamic>? row}) async {
     if (_working) return;
     setState(() => _working = true);

@@ -1906,7 +1906,6 @@ Widget _wrapWindowsAdminModule(Widget page, {WindowsAdminPage? activePage, VoidC
           return;
         }
         if (selection == _WindowsAdminDrawerAction.analytics) {
-          Navigator.of(moduleContext).popUntil((route) => route.isFirst);
           onAnalytics?.call();
           return;
         }
@@ -4755,7 +4754,11 @@ errorBuilder: (context, error, stackTrace) {
                   if (snapshot.connectionState == ConnectionState.waiting) return Center(child: CircularProgressIndicator(color: WindowsAppearance.foreground(Color(0xFF00A884)), strokeWidth: 2.5));
                   if (snapshot.hasError) return Center(child: _emptyNoticeState(icon: Icons.error_outline_rounded, title: 'Notice load nahi ho paya', subtitle: 'Internet ya Firebase check karein.'));
                   if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return Center(child: _emptyNoticeState(icon: Icons.notifications_none_rounded, title: 'Abhi koi notice nahi hai', subtitle: 'School jab notice publish karega, yahan dikhega.'));
-                  final docs = snapshot.data!.docs;
+                  final docs = snapshot.data!.docs.where((d) {
+                    final n = d.data() as Map<String, dynamic>;
+                    return n['deleted'] != true && n['_syncDeleted'] != true;
+                  }).toList();
+                  if (docs.isEmpty) return Center(child: _emptyNoticeState(icon: Icons.notifications_none_rounded, title: 'Abhi koi notice nahi hai', subtitle: 'School jab notice publish karega, yahan dikhega.'));
                   return ListView.builder(
                     padding: const EdgeInsets.only(bottom: 8),
                     itemCount: docs.length,
@@ -5409,10 +5412,14 @@ void _handleLoginBack(bool didPop) {
         return;
       }
 
-      final studentSnap = await FirebaseFirestore.instance.collection('students').get();
+      final studentSnap = await FirebaseFirestore.instance.collection('students_directory').get();
       final hasStudents = studentSnap.docs.any((d) {
         final data = d.data();
-        return data['deleted'] != true && data['isDeleted'] != true && data['archived'] != true;
+        return data['deleted'] != true &&
+            data['_syncDeleted'] != true &&
+            data['isDeleted'] != true &&
+            data['archived'] != true &&
+            data['active'] != false;
       });
       if (!hasStudents) {
         if (!mounted) return;
@@ -5488,6 +5495,7 @@ void _handleLoginBack(bool didPop) {
       _noticeTitleController.clear();
       _noticeDescController.clear();
       _noticeCategory = 'Holiday';
+      _noticeScheduledAt = null;
       _isSavingNotice = false;
     });
   }
@@ -7084,7 +7092,17 @@ Widget _buildOverviewCards() {
                   );
                 }
 
-                final docs = snapshot.data!.docs;
+                final docs = snapshot.data!.docs.where((d) {
+                  final n = d.data() as Map<String, dynamic>;
+                  return n['deleted'] != true && n['_syncDeleted'] != true;
+                }).toList();
+                if (docs.isEmpty) {
+                  return _adminEmptyState(
+                    icon: Icons.notifications_none_rounded,
+                    title: 'No notices published yet',
+                    subtitle: 'Publish your first notice from the left panel.',
+                  );
+                }
 
                 return ListView.separated(
                   padding: EdgeInsets.zero,
@@ -8591,7 +8609,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                 MaterialPageRoute<void>(
                   builder: (ctx) {
                     WindowsAppearance.watch(ctx);
-                    return const AdminAnalyticsScreen();
+                    return const WindowsAdminAccessGate(child: AdminAnalyticsScreen());
                   },
                 ),
               );
@@ -13169,7 +13187,27 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
             );
           }
 
-          final students = studentSnapshot.data?.docs ?? [];
+          final activeSchoolId = FirebaseFirestore
+                  .instance
+                  .activeProfileIdentity['schoolSyncId']
+                  ?.toString() ??
+              '';
+          final students = (studentSnapshot.data?.docs ?? []).where((doc) {
+            final d = doc.data();
+            if (d['deleted'] == true ||
+                d['_syncDeleted'] == true ||
+                d['active'] == false ||
+                d['inactive'] == true) {
+              return false;
+            }
+            final rowSchool = d['schoolId']?.toString() ?? '';
+            if (activeSchoolId.isNotEmpty &&
+                rowSchool.isNotEmpty &&
+                rowSchool != activeSchoolId) {
+              return false;
+            }
+            return true;
+          }).toList();
 
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             key: ValueKey('fees-ledger-$_selectedMonth'),
@@ -13186,6 +13224,15 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
 
               for (final doc in ledgerSnapshot.data?.docs ?? []) {
                 final raw = doc.data();
+                if (raw['deleted'] == true || raw['_syncDeleted'] == true) {
+                  continue;
+                }
+                final rowSchool = raw['schoolId']?.toString() ?? '';
+                if (activeSchoolId.isNotEmpty &&
+                    rowSchool.isNotEmpty &&
+                    rowSchool != activeSchoolId) {
+                  continue;
+                }
                 final data = <String, dynamic>{
                   ...raw,
                   '__docId': doc.id,
@@ -17622,8 +17669,12 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                             // Duplicate protection:
                             // 1, 01, 001, 0001 ko same roll maana jayega.
 
-                            // Canonical ID lookup avoids a full-class scan.
-                            final alreadyExists = (await studentRef.get()).exists;
+                            // Canonical ID lookup avoids a full-class scan; allow reuse if soft-deleted.
+                            final existingSnap = await studentRef.get();
+                            final existingData = existingSnap.data();
+                            final alreadyExists = existingSnap.exists &&
+                                existingData?['deleted'] != true &&
+                                existingData?['_syncDeleted'] != true;
 
                             if (alreadyExists) {
                               if (dialogContext.mounted) {

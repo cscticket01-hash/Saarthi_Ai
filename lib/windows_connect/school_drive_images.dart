@@ -74,9 +74,16 @@ class _SchoolNetworkImage extends StatefulWidget {
 class _SchoolNetworkImageState extends State<_SchoolNetworkImage> {
   late Future<Uint8List?> _bytes=schoolImageBytes(widget.source);
   @override
+  void didUpdateWidget(covariant _SchoolNetworkImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source != widget.source) {
+      _bytes = schoolImageBytes(widget.source);
+    }
+  }
+  @override
   Widget build(BuildContext context) => FutureBuilder<Uint8List?>(future:_bytes,builder:(context,snapshot){
     if (snapshot.connectionState == ConnectionState.done && snapshot.data != null) {
-      return Image.memory(snapshot.data!,width:widget.width,height:widget.height,fit:widget.fit,errorBuilder:widget.errorBuilder);
+      return Image.memory(snapshot.data!,width:widget.width,height:widget.height,fit:widget.fit,gaplessPlayback:true,errorBuilder:widget.errorBuilder);
     }
     if(snapshot.connectionState!=ConnectionState.done) {
       return SizedBox(width:widget.width,height:widget.height,child:const Center(

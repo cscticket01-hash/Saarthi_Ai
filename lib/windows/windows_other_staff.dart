@@ -61,6 +61,7 @@ class OtherStaffDirectory {
     return (data?['staff'] as List? ?? [])
         .whereType<Map>()
         .map((s) => Map<String, dynamic>.from(s))
+        .where((s) => s['deleted'] != true && s['_syncDeleted'] != true)
         .toList();
   }
 
@@ -138,12 +139,16 @@ class OtherStaffDirectory {
       requireSchool(profile);
       if (people.any(
             (p) =>
+                p['deleted'] != true &&
+                p['_syncDeleted'] != true &&
                 p['id'] != person['id'] &&
                 p['employeeId']?.toString().toLowerCase() ==
                     employee.toLowerCase(),
           ) ||
           teachers.docs.any(
             (d) =>
+                d.data()['deleted'] != true &&
+                d.data()['_syncDeleted'] != true &&
                 (d.data()['teacherId'] ?? d.id).toString().toLowerCase() ==
                 employee.toLowerCase(),
           ))
@@ -964,6 +969,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
   Widget build(BuildContext context) {
     final query = _staffSearchController.text.trim().toLowerCase();
     final visibleStaff = staff.where((p) {
+      if (p['deleted'] == true || p['_syncDeleted'] == true) return false;
       final status = (p['status'] ?? '').toString().trim().toLowerCase();
       if (_staffFilter == 'Active' && (p['active'] == false || status == 'on leave')) return false;
       if (_staffFilter == 'On Leave' && status != 'on leave') return false;
@@ -1048,7 +1054,10 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                 ),
                                 onPressed: () {
-                                  final rows = staff.where((p) => p['active'] != false).toList();
+                                  final rows = staff.where((p) =>
+                                      p['active'] != false &&
+                                      p['deleted'] != true &&
+                                      p['_syncDeleted'] != true).toList();
                                   WindowsBulkIdDownloader.download(
                                     context,
                                     kind: 'otherStaffId',

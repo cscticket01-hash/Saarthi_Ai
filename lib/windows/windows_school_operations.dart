@@ -161,7 +161,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
           if(!current())return;
           for(final d in directory.docs){
             final p=d.data();
-            if(p['_syncDeleted']==true||p['active']==false||p['inactive']==true)continue;
+            if(p['deleted']==true||p['_syncDeleted']==true||p['active']==false||p['inactive']==true)continue;
             final stable=p['mobileStableId']?.toString().trim()??'';
             roster.add({
               'personId':stable.isEmpty?d.id:stable,'documentId':d.id,

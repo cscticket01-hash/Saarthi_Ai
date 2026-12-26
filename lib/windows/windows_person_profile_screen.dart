@@ -614,6 +614,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     var employmentType = (_person['employmentType']?.toString().trim().isNotEmpty == true)
         ? _person['employmentType'].toString().trim()
         : 'Permanent';
+    if (employmentType == 'Contract') employmentType = 'Contractual';
     if (!const ['Permanent', 'Contractual', 'Guest'].contains(employmentType)) {
       employmentType = 'Permanent';
     }
@@ -1093,7 +1094,39 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              final cleanName = toUpperPersonField(nameCtrl.text);
+              if (cleanName.isEmpty) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Full Name is required.')),
+                );
+                return;
+              }
+              final cleanPhone = phoneCtrl.text.trim();
+              if (cleanPhone.isNotEmpty && cleanPhone.length != 10) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Mobile number must be exactly 10 digits.')),
+                );
+                return;
+              }
+              final aadhaarText = aadhaarCtrl.text.trim();
+              if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Enter a valid 12-digit Aadhaar Number.')),
+                );
+                return;
+              }
+              final panText = panCtrl.text.trim().toUpperCase();
+              if (widget.kind != WindowsPersonProfileKind.student &&
+                  panText.isNotEmpty &&
+                  !RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]$').hasMatch(panText)) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Enter a valid 10-character PAN Number (e.g. ABCDE1234F).')),
+                );
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
             child: const Text('Save Changes'),
           ),
         ],
@@ -1102,28 +1135,8 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     );
     if (saved != true || !mounted) return;
     final cleanPhone = phoneCtrl.text.trim();
-    if (cleanPhone.isNotEmpty && cleanPhone.length != 10) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Mobile number must be exactly 10 digits.')),
-      );
-      return;
-    }
     final aadhaarText = aadhaarCtrl.text.trim();
-    if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid 12-digit Aadhaar Number.')),
-      );
-      return;
-    }
     final panText = panCtrl.text.trim().toUpperCase();
-    if (widget.kind != WindowsPersonProfileKind.student &&
-        panText.isNotEmpty &&
-        !RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]$').hasMatch(panText)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid 10-character PAN Number (e.g. ABCDE1234F).')),
-      );
-      return;
-    }
     final db = FirebaseFirestore.instance;
     final cleanAddr = toTitleCaseAddress(addressCtrl.text);
     final updates = <String, dynamic>{
@@ -1136,14 +1149,16 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         'parentName': toUpperPersonField(fatherCtrl.text),
         'motherName': toUpperPersonField(motherCtrl.text),
         'hostelFacility': hostelFacility,
-        if (hostelFacility == 'Yes' && hostelRemarksCtrl.text.trim().isNotEmpty)
-          'hostelRemarks': hostelRemarksCtrl.text.trim(),
+        'hostelRemarks': hostelFacility == 'Yes' ? hostelRemarksCtrl.text.trim() : '',
         'phone': cleanPhone,
         'parentContact': cleanPhone,
         'guardianEmail': emailCtrl.text.trim().toLowerCase(),
         'parentEmail': emailCtrl.text.trim().toLowerCase(),
         'dob': dobCtrl.text.trim(),
+        'dateOfBirth': dobCtrl.text.trim(),
         'admissionDate': joiningCtrl.text.trim(),
+        'joiningDate': joiningCtrl.text.trim(),
+        'pinCode': pinCtrl.text.trim(),
       } else if (widget.kind == WindowsPersonProfileKind.teacher) ...{
         'fatherName': toUpperPersonField(fatherCtrl.text),
         'designation': toUpperPersonField(designationCtrl.text),
@@ -1169,7 +1184,6 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
       'country': countryCtrl.text.trim(),
       'district': toUpperPersonField(districtCtrl.text),
       'state': toUpperPersonField(stateCtrl.text),
-      'pinCode': pinCtrl.text.trim(),
       if (religionCtrl.text.trim().isNotEmpty) 'religion': religionCtrl.text.trim(),
       if (casteCtrl.text.trim().isNotEmpty) 'caste': casteCtrl.text.trim(),
       if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
@@ -1961,7 +1975,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         ('Basic Salary', (_person['basicSalary'] ?? _person['salary'] ?? '').toString()),
       ],
       ('Date of Birth', (_person['dateOfBirth'] ?? _person['dob'] ?? '').toString()),
-      ('Email', (_person['email'] ?? '').toString()),
+      ('Email', (_person['email'] ?? _person['guardianEmail'] ?? _person['parentEmail'] ?? '').toString()),
       ('PIN Code', (_person['pinCode'] ?? _person['pin'] ?? _person['pincode'] ?? '').toString()),
       ('Country', (_person['country'] ?? '').toString()),
       ('Religion', (_person['religion'] ?? '').toString()),
