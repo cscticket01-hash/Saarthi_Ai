@@ -130,8 +130,12 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
 
   Future<Map<String, dynamic>> _selection({bool package = false}) async {
     if (!_link.managed) {
-      final dashboard = await _session.refreshDashboard(afterSignal: true);
-      final templates = dashboard['templates'];
+      final cachedTemplates = _session.dashboard['templates'];
+      final templates = (cachedTemplates is Map &&
+              cachedTemplates['deleted'] != true &&
+              cachedTemplates['_syncDeleted'] != true)
+          ? cachedTemplates
+          : (await _session.refreshDashboard(afterSignal: true))['templates'];
       return {
         'selection':
             templates is Map &&

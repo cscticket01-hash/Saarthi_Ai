@@ -1200,7 +1200,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
 
   Uint8List? _decodeBase64Image(Object? raw) {
     final text = (raw ?? '').toString().trim();
-    if (text.isEmpty) return null;
+    if (text.isEmpty || text.startsWith('http://') || text.startsWith('https://')) {
+      return null;
+    }
     final cleaned = text.contains(',') ? text.split(',').last.trim() : text;
     try {
       final bytes = base64Decode(cleaned);
@@ -1210,6 +1212,53 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     }
   }
 
+  Widget _personAvatarCircle({
+    required double radius,
+    required Uint8List? bytes,
+    required String url,
+    required String name,
+    double fontSize = 18,
+  }) {
+    final fallback = Center(
+      child: Text(
+        name.isNotEmpty ? name[0].toUpperCase() : 'S',
+        style: TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: fontSize,
+          color: const Color(0xFF00D9A5),
+        ),
+      ),
+    );
+    Widget inner;
+    if (bytes != null) {
+      inner = Image.memory(bytes, fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback);
+    } else if (url.startsWith('http')) {
+      inner = Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback);
+    } else {
+      inner = fallback;
+    }
+    return Container(
+      width: radius * 2,
+      height: radius * 2,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0xFF00D9A5).withValues(alpha: 0.2),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: inner,
+    );
+  }
+
+  String _formattedPersonAddress(Map person) {
+    final parts = <String>[
+      (person['address'] ?? person['streetAddress'] ?? '').toString().trim(),
+      (person['district'] ?? '').toString().trim(),
+      (person['state'] ?? '').toString().trim(),
+      (person['pinCode'] ?? person['pin'] ?? person['pincode'] ?? '').toString().trim(),
+    ].where((p) => p.isNotEmpty && p != '—').toList();
+    return parts.isEmpty ? '—' : parts.join(', ');
+  }
+
   /// Loads student/staff portrait and school logo from cache or `mobile_asset`.
   Future<void> _loadDashboardMedia() async {
     final schoolMap = _data['school'] is Map
@@ -1217,8 +1266,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         : (_s.dashboard['school'] is Map
             ? _s.dashboard['school'] as Map
             : const {});
-    Uint8List? photo =
-        _personPhotoBytes ?? _decodeBase64Image(_s.person['photoBase64']);
+    Uint8List? photo = _personPhotoBytes ??
+        _decodeBase64Image(_s.person['photoBase64']) ??
+        _decodeBase64Image(_s.person['photoUrl']);
     if (photo == null && _s.dashboard['atomicPortraitBundle'] is Map) {
       try {
         photo = await _s.publishedAtomicPortrait();
@@ -1228,13 +1278,17 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         _decodeBase64Image(
           schoolMap['logoBase64'] ??
               _data['schoolLogoBase64'] ??
-              _s.dashboard['schoolLogoBase64'],
+              _s.dashboard['schoolLogoBase64'] ??
+              schoolMap['logoUrl'] ??
+              _data['schoolLogoUrl'],
         );
     Uint8List? cover = _schoolCoverBytes ??
         _decodeBase64Image(
           schoolMap['coverBase64'] ??
               _data['schoolCoverBase64'] ??
-              _s.dashboard['schoolCoverBase64'],
+              _s.dashboard['schoolCoverBase64'] ??
+              schoolMap['coverUrl'] ??
+              _data['schoolCoverUrl'],
         );
     if (mounted &&
         (photo != _personPhotoBytes ||
@@ -1303,13 +1357,20 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
 
   void _connectionChanged() {
     if (!mounted) return;
+    final nextErr = _s.connectionState == SchoolConnectionState.connectionError
+        ? _s.connectionMessage
+        : null;
+    final nextLoading =
+        _s.connectionState == SchoolConnectionState.syncing && _data.isEmpty;
+    if (_data['revision'] == _s.dashboard['revision'] &&
+        _error == nextErr &&
+        _loading == nextLoading) {
+      return;
+    }
     setState(() {
       _data = Map<String, dynamic>.from(_s.dashboard);
-      _error = _s.connectionState == SchoolConnectionState.connectionError
-          ? _s.connectionMessage
-          : null;
-      _loading =
-          _s.connectionState == SchoolConnectionState.syncing && _data.isEmpty;
+      _error = nextErr;
+      _loading = nextLoading;
     });
     if (_s.connectionState == SchoolConnectionState.connected && _page == 1)
       unawaited(_loadAttendance(refreshSummary: true));
@@ -1921,29 +1982,13 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         _card(
           Row(
             children: [
-              Builder(builder: (_) {
-                final ImageProvider? avatarImage = _personPhotoBytes != null
-                    ? MemoryImage(_personPhotoBytes!)
-                    : (photoUrl.startsWith('http')
-                        ? NetworkImage(photoUrl)
-                        : null);
-                return CircleAvatar(
-                  radius: 25,
-                  backgroundColor:
-                      const Color(0xFF00D9A5).withValues(alpha: 0.2),
-                  backgroundImage: avatarImage,
-                  child: avatarImage != null
-                      ? null
-                      : Text(
-                          name.isNotEmpty ? name[0].toUpperCase() : 'S',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 18,
-                            color: Color(0xFF00D9A5),
-                          ),
-                        ),
-                );
-              }),
+              _personAvatarCircle(
+                radius: 25,
+                bytes: _personPhotoBytes,
+                url: photoUrl,
+                name: name,
+                fontSize: 18,
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -3308,35 +3353,17 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                   children: [
                     Transform.translate(
                       offset: const Offset(0, -34),
-                      child: Builder(builder: (_) {
-                        final ImageProvider? avatarImage =
-                            _personPhotoBytes != null
-                                ? MemoryImage(_personPhotoBytes!)
-                                : (photoUrl.startsWith('http')
-                                    ? NetworkImage(photoUrl)
-                                    : null);
-                        return CircleAvatar(
-                          radius: 37,
-                          backgroundColor: const Color(0xFF041E1C),
-                          child: CircleAvatar(
-                            radius: 34,
-                            backgroundColor: const Color(0xFF00D9A5)
-                                .withValues(alpha: 0.2),
-                            backgroundImage: avatarImage,
-                            child: avatarImage != null
-                                ? null
-                                : Text(
-                                    name.isNotEmpty
-                                        ? name[0].toUpperCase()
-                                        : 'V',
-                                    style: const TextStyle(
-                                        fontSize: 26,
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(0xFF00D9A5)),
-                                  ),
-                          ),
-                        );
-                      }),
+                      child: CircleAvatar(
+                        radius: 37,
+                        backgroundColor: const Color(0xFF041E1C),
+                        child: _personAvatarCircle(
+                          radius: 34,
+                          bytes: _personPhotoBytes,
+                          url: photoUrl,
+                          name: name,
+                          fontSize: 26,
+                        ),
+                      ),
                     ),
                     Transform.translate(
                       offset: const Offset(0, -22),
@@ -3389,7 +3416,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           _fbProfileRow(Icons.cake_outlined, 'Date of Birth',
               '${person['dob'] ?? person['dateOfBirth'] ?? '—'}'),
           _fbProfileRow(Icons.location_on_outlined, 'Address',
-              '${person['address'] ?? person['streetAddress'] ?? '—'}'),
+              _formattedPersonAddress(person)),
           const Divider(height: 22),
           const Text('Registered Mobile (Max 3 edits / month)',
               style: TextStyle(fontSize: 12, color: Colors.white60)),

@@ -1055,6 +1055,10 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                     title: 'Download Other Office Staff ID Cards',
                                     rows: rows,
                                     defaultFilename: 'Other_Office_Staff_ID_Cards.pdf',
+                                    buildQr: (row) => OtherStaffDirectory.attendanceQr(
+                                      profile,
+                                      row['id']?.toString() ?? '',
+                                    ),
                                   );
                                 },
                                 icon: const Icon(Icons.badge_outlined, size: 18),
@@ -1115,6 +1119,10 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                         kind: WindowsPersonProfileKind.staff,
                                         personId: person['id']?.toString() ?? '',
                                         personData: person,
+                                        onBuildQr: () => OtherStaffDirectory.attendanceQr(
+                                          profile,
+                                          person['id']?.toString() ?? '',
+                                        ),
                                         onShowAttendanceQr: person['active'] == false
                                             ? null
                                             : () => _attendanceQr(person),

@@ -86,16 +86,24 @@ class StaffPayroll {
     final extra = await OtherStaffDirectory.load(profile);
     _sameSchool(profile);
     return [
-      for (final d in teachers.docs.where((d)=>d.data()['active']!=false&&d.data()['inactive']!=true&&d.data()['_syncDeleted']!=true)) {
+      for (final d in teachers.docs.where((d) =>
+          d.data()['deleted'] != true &&
+          d.data()['_syncDeleted'] != true &&
+          d.data()['active'] != false &&
+          d.data()['inactive'] != true)) {
         'id': 'teacher:${d.id}',
         'teacherId': (d.data()['teacherId']?.toString().trim().isNotEmpty ?? false) ? d.data()['teacherId'] : d.id,
         'employeeId': d.data()['teacherId'] ?? d.id,
         'name': d.data()['name'] ?? d.data()['teacherName'] ?? d.id,
         'role': 'Teacher', 'designation': d.data()['designation'] ?? 'Teacher',
+        'photoUrl': d.data()['photoUrl'] ?? '',
         'joiningDate':d.data()['joiningDate']??'', 'employmentType':d.data()['employmentType']??'',
         'mobileStableId': d.data()['mobileStableId'],
       },
-      for (final d in extra.where((p)=>p['active']!=false)) d,
+      for (final d in extra.where((p) =>
+          p['deleted'] != true &&
+          p['_syncDeleted'] != true &&
+          p['active'] != false)) d,
     ];
   }
   static Future<void> addStaff(String profile, String name, String role, String designation) => _serial(() async {
@@ -1920,19 +1928,28 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           ]),SizedBox(height:16),
           if(people.isEmpty) Padding(padding:EdgeInsets.all(30),child:Text('No staff found. Add teachers in Teachers and non-teaching staff in Other Staff.')),
           Container(
+            width: double.infinity,
             decoration:BoxDecoration(
               color:WindowsAppearance.background(const Color(0xFF131A26)),
               borderRadius:BorderRadius.circular(14),
               border:Border.all(color:WindowsAppearance.outline(Colors.white).withValues(alpha:0.22)),
             ),
             clipBehavior:Clip.antiAlias,
-            child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
-              showCheckboxColumn:false,
-              headingRowColor:WidgetStateProperty.all(WindowsAppearance.resolve(const Color(0xff141c2a))),
-              columnSpacing:18,dataRowMinHeight:64,dataRowMaxHeight:72,
-              columns:[for(final label in ['Staff Member','Attendance','Gross Pay','Deductions','Net Salary','Status','Action'])DataColumn(label:Text(label))],
-              rows:[for(final person in people)_tableRow(person,rows)],
-            )),
+            child:LayoutBuilder(
+              builder:(context, box)=>SingleChildScrollView(
+                scrollDirection:Axis.horizontal,
+                child:ConstrainedBox(
+                  constraints:BoxConstraints(minWidth:box.maxWidth),
+                  child:DataTable(
+                    showCheckboxColumn:false,
+                    headingRowColor:WidgetStateProperty.all(WindowsAppearance.resolve(const Color(0xff141c2a))),
+                    columnSpacing:18,dataRowMinHeight:64,dataRowMaxHeight:72,
+                    columns:[for(final label in ['Staff Member','Attendance','Gross Pay','Deductions','Net Salary','Status','Action'])DataColumn(label:Text(label))],
+                    rows:[for(final person in people)_tableRow(person,rows)],
+                  ),
+                ),
+              ),
+            ),
           ),
           for(final row in rows.where((r)=>!_staff.any((s)=>StaffPayroll._matchesEmployee(r,s))))
             Card(child:ListTile(title:Text('${row['name'] ?? row['teacherId'] ?? 'Previous staff'} • ₹${StaffPayroll.format(StaffPayroll.total(row))}'),subtitle:Text('${row['status'] ?? 'Previous record'} • Balance ₹${StaffPayroll.format(StaffPayroll.total(row)-StaffPayroll.paid(row))}'),trailing:Wrap(spacing:8,children:[

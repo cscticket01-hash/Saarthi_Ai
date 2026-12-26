@@ -145,7 +145,7 @@ class SchoolLink {
     final person = d['personId']?.toString() ?? '';
     final url = Uri.tryParse(d['googleScriptUrl']?.toString() ?? '');
     if (project == platformProjectId || !RegExp(r'^[a-z][a-z0-9-]{4,61}[a-z0-9]$').hasMatch(project) ||
-        !const ['student','teacher'].contains(role) ||
+        !const ['student', 'teacher', 'office_staff', 'other_staff'].contains(role) ||
         token.length < 20 ||
         person.isEmpty || person.length > 200 || person.contains('/') ||
         url == null ||

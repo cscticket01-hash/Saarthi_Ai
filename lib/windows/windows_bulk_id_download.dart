@@ -22,6 +22,7 @@ class WindowsBulkIdDownloader {
     required String title,
     required List<Map<String, dynamic>> rows,
     required String defaultFilename,
+    Future<String> Function(Map<String, dynamic> row)? buildQr,
   }) async {
     if (rows.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -115,7 +116,13 @@ class WindowsBulkIdDownloader {
               skipped++;
               continue;
             }
-            final rawQr = (row['qrCodeData'] ?? row['qrData'] ?? '').toString().trim();
+            var rawQr = (row['qrCodeData'] ?? row['qrData'] ?? '').toString().trim();
+            if (rawQr.isEmpty && buildQr != null) {
+              try {
+                rawQr = (await buildQr(row)).trim();
+              } catch (_) {}
+            }
+            if (cancelled || !current()) break;
             final compactQr = rawQr.isEmpty ? '' : IdCardEngine.compactQr(rawQr);
             final singlePdf = await IdCardEngine.renderLocalDownload(
               card.template,

@@ -9817,17 +9817,29 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
     return 'data:$mime;base64,${base64Encode(bytes)}';
   }
 
+  bool get _hasPendingSchoolChanges {
+    final fields = _schoolFields();
+    if (_appliedSchoolFields == null) return true;
+    final fieldsChanged = List.generate(
+      fields.length,
+      (i) => fields[i] != _appliedSchoolFields![i],
+    ).any((changed) => changed);
+    return fieldsChanged ||
+        _logoBytes != null ||
+        _sealBytes != null ||
+        _signatureBytes != null ||
+        _coverBytes != null;
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     if (FirebaseFirestore.instance.activeProfileId != _profileOrigin) return;
     // Language is already persisted by WindowsUiLanguage on this device.
     // An unchanged form must not create school/location writes or sync work.
-    final fields = _schoolFields();
-    if (_appliedSchoolFields != null &&
-        List.generate(fields.length, (i) => fields[i] == _appliedSchoolFields![i]).every((same) => same) &&
-        _logoBytes == null && _sealBytes == null && _signatureBytes == null && _coverBytes == null) {
+    if (!_hasPendingSchoolChanges) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('App preferences saved on this device. No school changes to sync.')));
+      Navigator.of(context).maybePop();
       return;
     }
 
@@ -9941,6 +9953,7 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
           ),
         ),
       );
+      Navigator.of(context).maybePop();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -10387,8 +10400,13 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen> {
                         height: 50,
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: WindowsAppearance.primary,
-                            foregroundColor: WindowsAppearance.onPrimary,
+                            backgroundColor: _hasPendingSchoolChanges
+                                ? WindowsAppearance.primary
+                                : WindowsAppearance.primary.withValues(alpha: 0.35),
+                            foregroundColor: _hasPendingSchoolChanges
+                                ? WindowsAppearance.onPrimary
+                                : WindowsAppearance.foreground(Colors.white70),
+                            elevation: _hasPendingSchoolChanges ? 3 : 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(13),
                             ),
@@ -15702,6 +15720,12 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                           title: 'Download Teacher ID Cards',
                           rows: rows,
                           defaultFilename: 'Teacher_ID_Cards.pdf',
+                          buildQr: (row) => _windowsBuildPersonQrPayload(
+                            type: 'teacher',
+                            collection: 'teachers_directory',
+                            documentId: row['id'].toString(),
+                            person: row,
+                          ),
                         );
                       },
                       icon: const Icon(Icons.badge_outlined, size: 18),
@@ -18849,6 +18873,12 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                   title: 'Download $selected ID Cards',
                   rows: rows,
                   defaultFilename: 'Student_ID_Cards_${selected.replaceAll(' ', '_')}.pdf',
+                  buildQr: (row) => _windowsBuildPersonQrPayload(
+                    type: 'student',
+                    collection: 'students_directory',
+                    documentId: row['id'].toString(),
+                    person: row,
+                  ),
                 );
               }
             },
