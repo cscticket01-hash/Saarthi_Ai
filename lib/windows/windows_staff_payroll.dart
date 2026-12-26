@@ -1,3 +1,4 @@
+import 'windows_admin_security.dart';
 import 'windows_admin_sidebar.dart';
 import 'windows_payment_confirmation.dart';
 import 'windows_employment_salary_profile.dart';
@@ -64,8 +65,17 @@ class StaffPayroll {
   }
   static Future<void> requireAdmin(String profile, String? password) async {
     _sameSchool(profile);
-    if (password == null || !await WindowsSectionLocks.verify(sectionKey: 'admin_section', password: password)) {
-      throw StateError('Admin Section password verification required. Configure it in Password Management.');
+    if (password == null || password.isEmpty) {
+      throw StateError('Admin password verification required.');
+    }
+    if (await WindowsSectionLocks.configured('admin_section')) {
+      if (!await WindowsSectionLocks.verify(sectionKey: 'admin_section', password: password)) {
+        throw StateError('Admin Section password verification required. Configure it in Password Management.');
+      }
+    } else if (await WindowsAdminSecurity.configured()) {
+      await WindowsAdminSecurity.unlock(password);
+    } else {
+      throw StateError('Configure the Admin Password in Password Management before changing financial records.');
     }
     _sameSchool(profile);
   }
@@ -1512,8 +1522,10 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
 
   Future<String?> _adminAuthorization(String action) async {
     StaffPayroll._sameSchool(_profile);
-    if (!await WindowsSectionLocks.configured('admin_section')) {
-      if(mounted) setState(() => _error = 'Configure the Admin Section password in Password Management before changing financial records.');
+    final hasAdmin = await WindowsSectionLocks.configured('admin_section') ||
+        await WindowsAdminSecurity.configured();
+    if (!hasAdmin) {
+      if(mounted) setState(() => _error = 'Configure the Admin Password in Password Management before changing financial records.');
       return null;
     }
     if(!mounted) return null;
