@@ -206,6 +206,29 @@ class WindowsSyncEngine with WidgetsBindingObserver {
             raw['syncState']=='Pending') return true;
         return {'pending', 'retry'}.contains(raw['syncState'] ?? 'pending');
       });
+  bool get _hasDueAutomaticWork {
+    final now = DateTime.now();
+    return (details.value['liveQueue'] as List? ?? const []).any((raw) {
+      if (raw is! Map || raw['schoolId'] != _activeSchoolSyncId) return false;
+      if (_activeProfileId.startsWith('central_') &&
+          raw['_queueCollection'] == '_windows_google_outbox') {
+        return false;
+      }
+      final row = Map<String, dynamic>.from(raw);
+      if (row['_queueCollection'] == '_windows_recycle_requests') {
+        return row['state'] == 'pending' ||
+            (row['state'] == 'retry' && pendingRecordBackoffDue(row, now));
+      }
+      if (row['_queueCollection'] == '_windows_document_outbox' &&
+          row['syncState'] == 'Pending') {
+        return true;
+      }
+      final state = row['syncState'] ?? 'pending';
+      if (state == 'pending') return true;
+      if (state == 'retry') return pendingRecordBackoffDue(row, now);
+      return false;
+    });
+  }
   bool get _automaticDue => automaticWindowsSyncDue(
     now: DateTime.now(),
     lastAttempt: _lastIntegrityAttempt,
@@ -1130,6 +1153,11 @@ class WindowsSyncEngine with WidgetsBindingObserver {
       final rowDeadline = DateTime.fromMillisecondsSinceEpoch(quotaDeadlines.last);
       if (_quotaRetryAt == null || rowDeadline.isAfter(_quotaRetryAt!)) _quotaRetryAt = rowDeadline;
     }
+    if (_nextRetry != null &&
+        !_nextRetry!.isAfter(DateTime.now()) &&
+        (_quotaRetryAt == null || !_quotaRetryAt!.isAfter(DateTime.now()))) {
+      _nextRetry = null;
+    }
     if (outbound.isNotEmpty &&
         outbound.every(
           (row) => !pendingRecordBackoffDue(row, DateTime.now()),
@@ -1698,6 +1726,7 @@ class WindowsSyncEngine with WidgetsBindingObserver {
           now: DateTime.now(),
           lastAttempt: _lastIntegrityAttempt,
         ),
+        dueWork: _hasDueAutomaticWork,
       ))
         return;
       recoveryDecision = null;

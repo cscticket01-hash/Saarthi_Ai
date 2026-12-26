@@ -75,8 +75,9 @@ bool canScheduleAfterSyncFailure({
   required bool localMutation,
   required bool remoteWork,
   required bool integrityDue,
+  bool dueWork = false,
 }) => recovery == null || recovery.retry ||
-    recovery.independentRecords && (localMutation || remoteWork || integrityDue);
+    recovery.independentRecords && (localMutation || remoteWork || integrityDue || dueWork);
 
 class PendingDocumentFileFailure extends FileSystemException {
   const PendingDocumentFileFailure() : super('Pending document file could not be read.');
