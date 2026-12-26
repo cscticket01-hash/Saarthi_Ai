@@ -360,15 +360,15 @@ class _WindowsManagementAccessScreenState
                               borderRadius: BorderRadius.circular(10),
                               child: schoolNetworkImage(
                                 photoUrl,
-                                width: 64,
-                                height: 74,
+                                width: 52,
+                                height: 58,
                                 fit: BoxFit.cover,
                               ),
                             )
                           else
                             Container(
-                              width: 64,
-                              height: 74,
+                              width: 52,
+                              height: 58,
                               decoration: BoxDecoration(
                                 color: Colors.white.withValues(alpha: 0.06),
                                 borderRadius: BorderRadius.circular(10),
@@ -379,6 +379,20 @@ class _WindowsManagementAccessScreenState
                                   color: Colors.white54),
                             ),
                           const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  isPrincipal
+                                      ? 'Principal photo (optional)'
+                                      : 'Member photo (optional)',
+                                  style: const TextStyle(
+                                      fontSize: 12, color: Colors.white60),
+                                ),
+                              ],
+                            ),
+                          ),
                           OutlinedButton.icon(
                             onPressed: saving
                                 ? null
@@ -406,317 +420,365 @@ class _WindowsManagementAccessScreenState
                                 ? 'Upload Photo'
                                 : 'Change Photo'),
                           ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: role,
-                              decoration: const InputDecoration(
-                                labelText: 'Role / Designation *',
-                              ),
-                              items: [
-                                for (final r in availableRoles)
-                                  DropdownMenuItem(value: r, child: Text(r)),
-                              ],
-                              onChanged: saving
-                                  ? null
-                                  : (v) {
-                                      if (v != null) setDlg(() => role = v);
-                                    },
-                            ),
-                          ),
                         ],
                       ),
                       const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: nameCtrl,
-                              inputFormatters: const [UpperCaseTextFormatter()],
-                              decoration: const InputDecoration(
-                                  labelText: 'Full Name *'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: isPrincipal
-                                ? TextField(
-                                    controller: subjectCtrl,
-                                    inputFormatters: const [
-                                      UpperCaseTextFormatter()
-                                    ],
-                                    decoration: const InputDecoration(
-                                        labelText: 'Subject / Department *'),
-                                  )
-                                : TextField(
-                                    controller: fatherCtrl,
-                                    inputFormatters: const [
-                                      UpperCaseTextFormatter()
-                                    ],
-                                    decoration: const InputDecoration(
-                                        labelText: 'Father Name'),
-                                  ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: dobCtrl,
-                              readOnly: true,
-                              onTap: () => pickDate(ctx, dobCtrl, setDlg),
-                              decoration: const InputDecoration(
-                                labelText: 'Date of Birth (Calendar)',
-                                suffixIcon: Icon(Icons.calendar_today, size: 16),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      if (isPrincipal) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: fatherCtrl,
-                                inputFormatters: const [
-                                  UpperCaseTextFormatter()
-                                ],
-                                decoration: const InputDecoration(
-                                    labelText: 'Father Name'),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextField(
-                                controller: qualCtrl,
-                                inputFormatters: const [
-                                  UpperCaseTextFormatter()
-                                ],
-                                decoration: const InputDecoration(
-                                    labelText: 'Qualification'),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: WindowsGenderDropdownField(
-                                value: gender,
-                                enabled: !saving,
-                                onChanged: (v) => setDlg(() => gender = v),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: pinCodeCtrl,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(6),
-                                ],
-                                decoration: const InputDecoration(
-                                    labelText: 'PIN Code (6 digits)'),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextField(
-                                controller: mobileCtrl,
-                                keyboardType: TextInputType.phone,
-                                inputFormatters: phoneTenDigitInputFormatters,
-                                decoration: const InputDecoration(
-                                    labelText: 'Mobile Number (10 digits) *'),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextField(
-                                controller: assignedClassesCtrl,
-                                inputFormatters: const [
-                                  UpperCaseTextFormatter()
-                                ],
-                                decoration: const InputDecoration(
-                                    labelText: 'Assigned Classes'),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                      ] else ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: pinCodeCtrl,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(6),
-                                ],
-                                decoration: const InputDecoration(
-                                    labelText: 'PIN Code (6 digits)'),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextField(
-                                controller: mobileCtrl,
-                                keyboardType: TextInputType.phone,
-                                inputFormatters: phoneTenDigitInputFormatters,
-                                decoration: const InputDecoration(
-                                    labelText: 'Mobile Number (10 digits)'),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: WindowsGenderDropdownField(
-                                value: gender,
-                                enabled: !saving,
-                                onChanged: (v) => setDlg(() => gender = v),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: addressCtrl,
-                              inputFormatters: const [UpperCaseTextFormatter()],
-                              decoration:
-                                  const InputDecoration(labelText: 'Address'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: emailCtrl,
-                              keyboardType: TextInputType.emailAddress,
-                              decoration: const InputDecoration(
-                                  labelText: 'Email Address'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: joiningCtrl,
-                              readOnly: true,
-                              onTap: () => pickDate(ctx, joiningCtrl, setDlg),
-                              decoration: const InputDecoration(
-                                labelText: 'Joining Date (Calendar)',
-                                suffixIcon: Icon(Icons.calendar_today, size: 16),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
                       IndiaAddressFields(
                         country: countryCtrl,
                         state: stateCtrl,
                         district: districtCtrl,
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              isExpanded: true,
-                              initialValue: const [
-                                'Hindu',
-                                'Muslim',
-                                'Christian',
-                                'Sikh',
-                                'Buddhist',
-                                'Jain',
-                                'Other'
-                              ].contains(religionCtrl.text.trim())
-                                  ? religionCtrl.text.trim()
-                                  : null,
-                              decoration:
-                                  const InputDecoration(labelText: 'Religion'),
-                              items: [
-                                for (final r in const [
-                                  'Hindu',
-                                  'Muslim',
-                                  'Christian',
-                                  'Sikh',
-                                  'Buddhist',
-                                  'Jain',
-                                  'Other'
-                                ])
-                                  DropdownMenuItem(value: r, child: Text(r)),
+                        builder: (countryField, stateField, districtField,
+                            helper) {
+                          final designationSplit = Expanded(
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    initialValue: role,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Designation *',
+                                    ),
+                                    items: [
+                                      for (final r in availableRoles)
+                                        DropdownMenuItem(
+                                            value: r, child: Text(r)),
+                                    ],
+                                    onChanged: saving
+                                        ? null
+                                        : (v) {
+                                            if (v != null) {
+                                              setDlg(() => role = v);
+                                            }
+                                          },
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: TextField(
+                                    controller: pinCodeCtrl,
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                      LengthLimitingTextInputFormatter(6),
+                                    ],
+                                    decoration: const InputDecoration(
+                                        labelText: 'PIN Code'),
+                                  ),
+                                ),
                               ],
-                              onChanged: saving
-                                  ? null
-                                  : (v) =>
-                                      setDlg(() => religionCtrl.text = v ?? ''),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              isExpanded: true,
-                              initialValue: const [
-                                'General',
-                                'OBC',
-                                'SC',
-                                'ST',
-                                'EWS',
-                                'Other'
-                              ].contains(casteCtrl.text.trim())
-                                  ? casteCtrl.text.trim()
-                                  : null,
-                              decoration:
-                                  const InputDecoration(labelText: 'Caste'),
-                              items: [
-                                for (final c in const [
-                                  'General',
-                                  'OBC',
-                                  'SC',
-                                  'ST',
-                                  'EWS',
-                                  'Other'
-                                ])
-                                  DropdownMenuItem(value: c, child: Text(c)),
+                          );
+                          final religionCasteSplit = Expanded(
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    initialValue: const [
+                                      'Hindu',
+                                      'Muslim',
+                                      'Christian',
+                                      'Sikh',
+                                      'Buddhist',
+                                      'Jain',
+                                      'Other'
+                                    ].contains(religionCtrl.text.trim())
+                                        ? religionCtrl.text.trim()
+                                        : null,
+                                    decoration: const InputDecoration(
+                                        labelText: 'Religion'),
+                                    items: [
+                                      for (final r in const [
+                                        'Hindu',
+                                        'Muslim',
+                                        'Christian',
+                                        'Sikh',
+                                        'Buddhist',
+                                        'Jain',
+                                        'Other'
+                                      ])
+                                        DropdownMenuItem(
+                                            value: r, child: Text(r)),
+                                    ],
+                                    onChanged: saving
+                                        ? null
+                                        : (v) => setDlg(
+                                            () => religionCtrl.text = v ?? ''),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    initialValue: const [
+                                      'General',
+                                      'OBC',
+                                      'SC',
+                                      'ST',
+                                      'EWS',
+                                      'Other'
+                                    ].contains(casteCtrl.text.trim())
+                                        ? casteCtrl.text.trim()
+                                        : null,
+                                    decoration:
+                                        const InputDecoration(labelText: 'Caste'),
+                                    items: [
+                                      for (final c in const [
+                                        'General',
+                                        'OBC',
+                                        'SC',
+                                        'ST',
+                                        'EWS',
+                                        'Other'
+                                      ])
+                                        DropdownMenuItem(
+                                            value: c, child: Text(c)),
+                                    ],
+                                    onChanged: saving
+                                        ? null
+                                        : (v) => setDlg(
+                                            () => casteCtrl.text = v ?? ''),
+                                  ),
+                                ),
                               ],
-                              onChanged: saving
-                                  ? null
-                                  : (v) =>
-                                      setDlg(() => casteCtrl.text = v ?? ''),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: aadhaarCtrl,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(12),
+                          );
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: nameCtrl,
+                                      inputFormatters: const [
+                                        UpperCaseTextFormatter()
+                                      ],
+                                      decoration: const InputDecoration(
+                                          labelText: 'Full Name *'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: isPrincipal
+                                        ? TextField(
+                                            controller: subjectCtrl,
+                                            inputFormatters: const [
+                                              UpperCaseTextFormatter()
+                                            ],
+                                            decoration: const InputDecoration(
+                                                labelText:
+                                                    'Subject / Department *'),
+                                          )
+                                        : TextField(
+                                            controller: fatherCtrl,
+                                            inputFormatters: const [
+                                              UpperCaseTextFormatter()
+                                            ],
+                                            decoration: const InputDecoration(
+                                                labelText: 'Father Name'),
+                                          ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: dobCtrl,
+                                      readOnly: true,
+                                      onTap: () => pickDate(ctx, dobCtrl, setDlg),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Date of Birth (Calendar)',
+                                        suffixIcon: Icon(Icons.calendar_today,
+                                            size: 16),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              if (isPrincipal) ...[
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: fatherCtrl,
+                                        inputFormatters: const [
+                                          UpperCaseTextFormatter()
+                                        ],
+                                        decoration: const InputDecoration(
+                                            labelText: 'Father Name'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: qualCtrl,
+                                        inputFormatters: const [
+                                          UpperCaseTextFormatter()
+                                        ],
+                                        decoration: const InputDecoration(
+                                            labelText: 'Qualification'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: WindowsGenderDropdownField(
+                                        value: gender,
+                                        enabled: !saving,
+                                        onChanged: (v) =>
+                                            setDlg(() => gender = v),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    designationSplit,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: mobileCtrl,
+                                        keyboardType: TextInputType.phone,
+                                        inputFormatters:
+                                            phoneTenDigitInputFormatters,
+                                        decoration: const InputDecoration(
+                                            labelText:
+                                                'Mobile Number (10 digits) *'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: assignedClassesCtrl,
+                                        inputFormatters: const [
+                                          UpperCaseTextFormatter()
+                                        ],
+                                        decoration: const InputDecoration(
+                                            labelText: 'Assigned Classes'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                              ] else ...[
+                                Row(
+                                  children: [
+                                    designationSplit,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: mobileCtrl,
+                                        keyboardType: TextInputType.phone,
+                                        inputFormatters:
+                                            phoneTenDigitInputFormatters,
+                                        decoration: const InputDecoration(
+                                            labelText:
+                                                'Mobile Number (10 digits)'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: WindowsGenderDropdownField(
+                                        value: gender,
+                                        enabled: !saving,
+                                        onChanged: (v) =>
+                                            setDlg(() => gender = v),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
                               ],
-                              decoration: const InputDecoration(
-                                  labelText: 'Aadhaar Number'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: panCtrl,
-                              inputFormatters: [
-                                const UpperCaseTextFormatter(),
-                                LengthLimitingTextInputFormatter(10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: addressCtrl,
+                                      inputFormatters: const [
+                                        UpperCaseTextFormatter()
+                                      ],
+                                      decoration: const InputDecoration(
+                                          labelText: 'Address'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: emailCtrl,
+                                      keyboardType: TextInputType.emailAddress,
+                                      decoration: const InputDecoration(
+                                          labelText: 'Email Address'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: countryField),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  religionCasteSplit,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: aadhaarCtrl,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly,
+                                        LengthLimitingTextInputFormatter(12),
+                                      ],
+                                      decoration: const InputDecoration(
+                                          labelText: 'Aadhaar Number'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: stateField),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: joiningCtrl,
+                                      readOnly: true,
+                                      onTap: () =>
+                                          pickDate(ctx, joiningCtrl, setDlg),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Joining Date (Calendar)',
+                                        suffixIcon: Icon(Icons.calendar_today,
+                                            size: 16),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: panCtrl,
+                                      inputFormatters: [
+                                        const UpperCaseTextFormatter(),
+                                        LengthLimitingTextInputFormatter(10),
+                                      ],
+                                      decoration: const InputDecoration(
+                                          labelText: 'PAN Number'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: districtField),
+                                ],
+                              ),
+                              if (helper != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  helper,
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.white54),
+                                ),
                               ],
-                              decoration: const InputDecoration(
-                                  labelText: 'PAN Number'),
-                            ),
-                          ),
-                        ],
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
                       Container(

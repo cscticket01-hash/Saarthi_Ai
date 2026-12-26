@@ -1024,7 +1024,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     setState(() { _month = DateTime(month.year,month.month); _selected.clear(); _rows=[]; });
     _load();
   }
-  Future<void> _load() async {
+  Future<void> _load({bool silent = false}) async {
     if(!mounted)return;
     final generation = ++_loadGeneration;
     final month = StaffPayroll.monthKey(_month);
@@ -1032,7 +1032,11 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     final previousMonth = _monthSubscription;
     _salarySubscription = null;
     _monthSubscription=null;
-    setState(() { _loading = true; _error = null; });
+    if (!silent) {
+      setState(() { _loading = true; _error = null; });
+    } else {
+      setState(() { _error = null; });
+    }
     try {
       await previous?.cancel();
       await previousMonth?.cancel();
@@ -1210,221 +1214,299 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     for (final c in [...controllers,unpaid,rate,reason]) { c.dispose(); }
   }
   Future<void> _payment(Map<String, dynamic> row) async {
-    final staffId=row['staffId']?.toString()??'';
-    final matches=_staff.where((p)=>p['id']==staffId).toList();
-    if(matches.length!=1){if(mounted)setState(()=>_error='Employee profile is unavailable. Refresh before paying salary.');return;}
-    final person=matches.single;
-    final month=row['month']?.toString()??StaffPayroll.monthKey(_month);
-    Map<String,dynamic>? structure;
-    Map<String,dynamic>? attendance= row['attendanceSnapshot'] is Map
-        ? Map<String,dynamic>.from(row['attendanceSnapshot'] as Map) : null;
-    try{
-      structure=await StaffPayroll.structure(_profile,staffId);
-      StaffPayroll._sameSchool(_profile);
-      if(attendance==null){
-        final fullWorking=await StaffPayroll.loadWorkingDays(_profile,month);
-        final working=WindowsEmploymentSalaryProfile.eligibleWorkingDays(structure??const {},fullWorking);
-        final present=await StaffPayroll.verifiedAttendanceDays(_profile,person,month);
-        final verifiedAbsent=await StaffPayroll.verifiedAbsentDays(_profile,person,month);
-        final leave=await StaffPayroll.approvedLeave(_profile,staffId,month);
-        final today=DateTime.now().toIso8601String().substring(0,10);
-        final unpaid=StaffPayroll.approvedUnpaidDays(leave,working,present,DateTime.now());
-        final paid={for(final e in leave.entries)if(e.value=='paid'&&working.contains(e.key)&&e.key.compareTo(today)<0)e.key};
-        final absent={for(final d in verifiedAbsent)if(working.contains(d)&&!present.contains(d)&&!paid.contains(d)&&!unpaid.contains(d))d};
-        final elapsed=working.where((d)=>d.compareTo(today)<=0).toSet();
-        final presentDays=present.intersection(working);
-        attendance={
-          'workingDays':working.length,'elapsedWorkingDays':elapsed.length,
-          'presentDays':presentDays.length,'verifiedAbsentDays':absent.length,
-          'approvedPaidLeaveDays':paid.length,'approvedUnpaidLeaveDays':unpaid.length,
-          'notMarkedDays':elapsed.difference(presentDays).difference(paid).difference(unpaid).difference(absent).length,
-        };
+    final staffId = row['staffId']?.toString() ?? '';
+    final matches = _staff.where((p) => p['id'] == staffId).toList();
+    if (matches.length != 1) {
+      if (mounted) {
+        setState(() => _error = 'Employee profile is unavailable. Refresh before paying salary.');
       }
-    }catch(e){
-      if(mounted)setState(()=>_error='Attendance could not be verified. Salary payment is paused: $e');
       return;
     }
-    final attendanceView=attendance??<String,dynamic>{};
-    final attendanceAdjustment=row['attendanceAdjustment'] is Map
-        ?Map<String,dynamic>.from(row['attendanceAdjustment'] as Map):<String,dynamic>{};
-    final attendanceDeduction=(attendanceAdjustment['amountPaise'] as num?)?.toInt()??0;
-    final basic=(row['basicPaise'] as num?)?.toInt()??0;
-    final fixedBasic=(row['salaryProfileSnapshot'] is Map
-          ?(row['salaryProfileSnapshot']['baseBasicPaise'] as num?)?.toInt():null)
-        ??(structure?['basicPaise'] as num?)?.toInt()??basic;
-    final calculatedBase=(basic-attendanceDeduction).clamp(0,basic).toInt();
-    final approvedBase=TextEditingController(text:StaffPayroll.format(
-      (row['approvedBasePaise'] as num?)?.toInt()??calculatedBase));
-    final amount=TextEditingController(text:StaffPayroll.format(StaffPayroll.total(row)-StaffPayroll.paid(row)));
-    final reference=TextEditingController(),reason=TextEditingController();
-    final bonusRows=<Map<String,TextEditingController>>[];
-    final allowanceRows=<Map<String,TextEditingController>>[];
-    void addRow(List<Map<String,TextEditingController>> target,{String name='',String amount='0'}) {
-      target.add({'name':TextEditingController(text:name),'amount':TextEditingController(text:amount)});
+    final person = matches.single;
+    final month = row['month']?.toString() ?? StaffPayroll.monthKey(_month);
+    Map<String, dynamic>? structure;
+    Map<String, dynamic>? attendance = row['attendanceSnapshot'] is Map
+        ? Map<String, dynamic>.from(row['attendanceSnapshot'] as Map)
+        : null;
+    try {
+      structure = await StaffPayroll.structure(_profile, staffId);
+      StaffPayroll._sameSchool(_profile);
+      if (attendance == null) {
+        final fullWorking = await StaffPayroll.loadWorkingDays(_profile, month);
+        final working = WindowsEmploymentSalaryProfile.eligibleWorkingDays(structure ?? const {}, fullWorking);
+        final present = await StaffPayroll.verifiedAttendanceDays(_profile, person, month);
+        final verifiedAbsent = await StaffPayroll.verifiedAbsentDays(_profile, person, month);
+        final leave = await StaffPayroll.approvedLeave(_profile, staffId, month);
+        final today = DateTime.now().toIso8601String().substring(0, 10);
+        final unpaid = StaffPayroll.approvedUnpaidDays(leave, working, present, DateTime.now());
+        final paid = {for (final e in leave.entries) if (e.value == 'paid' && working.contains(e.key) && e.key.compareTo(today) < 0) e.key};
+        final absent = {for (final d in verifiedAbsent) if (working.contains(d) && !present.contains(d) && !paid.contains(d) && !unpaid.contains(d)) d};
+        final elapsed = working.where((d) => d.compareTo(today) <= 0).toSet();
+        final presentDays = present.intersection(working);
+        attendance = {
+          'workingDays': working.length,
+          'elapsedWorkingDays': elapsed.length,
+          'presentDays': presentDays.length,
+          'verifiedAbsentDays': absent.length,
+          'approvedPaidLeaveDays': paid.length,
+          'approvedUnpaidLeaveDays': unpaid.length,
+          'notMarkedDays': elapsed.difference(presentDays).difference(paid).difference(unpaid).difference(absent).length,
+        };
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = 'Attendance could not be verified. Salary payment is paused: $e');
+      }
+      return;
     }
-    final storedBonuses=(row['bonusItems'] as List? ?? []).whereType<Map>().toList();
-    if(storedBonuses.isNotEmpty){
-      for(final item in storedBonuses)addRow(bonusRows,name:item['name']?.toString()??'Bonus',
-        amount:StaffPayroll.format((item['amountPaise'] as num?)?.toInt()??0));
-    }else if(((row['bonusPaise'] as num?)?.toInt()??0)>0){
-      addRow(bonusRows,name:'Existing bonus',amount:StaffPayroll.format((row['bonusPaise'] as num).toInt()));
+
+    final attendanceView = attendance ?? <String, dynamic>{};
+    final attendanceAdjustment = row['attendanceAdjustment'] is Map
+        ? Map<String, dynamic>.from(row['attendanceAdjustment'] as Map)
+        : <String, dynamic>{};
+    final attendanceDeduction = (attendanceAdjustment['amountPaise'] as num?)?.toInt() ?? 0;
+    final basic = (row['basicPaise'] as num?)?.toInt() ?? 0;
+    final recurringAllowance = (row['allowancePaise'] as num?)?.toInt() ?? 0;
+    final overtime = (row['overtimePaise'] as num?)?.toInt() ?? 0;
+    final existingOtherDed = ((row['deductionPaise'] as num?)?.toInt() ?? 0) - attendanceDeduction;
+    final baseOtherDed = existingOtherDed > 0 ? existingOtherDed : 0;
+    final absentDays = (attendanceView['verifiedAbsentDays'] as num?)?.toInt() ?? 0;
+    final workingDaysCount = (attendanceView['workingDays'] as num?)?.toInt() ?? 0;
+    final holidayDaysCount = (30 - workingDaysCount) > 0 ? (30 - workingDaysCount) : 0;
+    final dailyPaise = (basic / 30).round();
+    final fullHolidayDed = holidayDaysCount * dailyPaise;
+    final fullAbsentDed = attendanceDeduction > 0 ? attendanceDeduction : (absentDays * dailyPaise);
+
+    var payHoliday = true;
+    var waiveAbsent = attendanceDeduction == 0;
+    final bonusCtrl = TextEditingController(
+      text: ((row['bonusPaise'] as num?)?.toInt() ?? 0) > 0
+          ? StaffPayroll.format((row['bonusPaise'] as num).toInt())
+          : '0',
+    );
+    final extraDedCtrl = TextEditingController(
+      text: baseOtherDed > 0 ? StaffPayroll.format(baseOtherDed) : '0',
+    );
+    final noteCtrl = TextEditingController();
+    var saving = false;
+    String? modalError;
+    final paymentId = 'payment:${SchoolPersonIdentity.newGeneration()}';
+
+    int calcHolidayDed() => payHoliday ? 0 : fullHolidayDed;
+    int calcAbsentDed() => waiveAbsent ? 0 : fullAbsentDed;
+    int calcBonus() {
+      try { return StaffPayroll.money(bonusCtrl.text.trim().isEmpty ? '0' : bonusCtrl.text); } catch (_) { return 0; }
     }
-    final storedAllowances=(row['additionalAllowanceItems'] as List? ?? []).whereType<Map>().toList();
-    if(storedAllowances.isNotEmpty){
-      for(final item in storedAllowances)addRow(allowanceRows,name:item['name']?.toString()??'Allowance',
-        amount:StaffPayroll.format((item['amountPaise'] as num?)?.toInt()??0));
-    }else if(((row['additionalAllowancePaise'] as num?)?.toInt()??0)>0){
-      addRow(allowanceRows,name:'Existing allowance',amount:StaffPayroll.format((row['additionalAllowancePaise'] as num).toInt()));
+    int calcExtraDed() {
+      try { return StaffPayroll.money(extraDedCtrl.text.trim().isEmpty ? '0' : extraDedCtrl.text); } catch (_) { return 0; }
     }
-    var mode='Bank transfer',date=DateTime.now(),amountManuallyEdited=false;
-    final paymentId='payment:${SchoolPersonIdentity.newGeneration()}';
-    int sumRows(List<Map<String,TextEditingController>> rows){
-      var sum=0;
-      for(final item in rows)sum+=StaffPayroll.money(item['amount']!.text);
-      return sum;
+    int calcFinalNet() {
+      final raw = basic + recurringAllowance + overtime + calcBonus() - calcHolidayDed() - calcAbsentDed() - calcExtraDed();
+      return raw < 0 ? 0 : raw;
     }
-    List<Map<String,dynamic>> values(List<Map<String,TextEditingController>> rows)=>
-      [for(final item in rows)if(StaffPayroll.money(item['amount']!.text)>0)
-        {'name':item['name']!.text.trim(),'amountPaise':StaffPayroll.money(item['amount']!.text)}];
-    int finalNet(){
-      final approved=StaffPayroll.money(approvedBase.text);
-      final recurringAllowance=(row['allowancePaise'] as num?)?.toInt()??0;
-      final overtime=(row['overtimePaise'] as num?)?.toInt()??0;
-      final deduction=(row['deductionPaise'] as num?)?.toInt()??0;
-      final otherDeduction=deduction-attendanceDeduction;
-      if(otherDeduction<0)throw StateError('Saved salary deductions require review.');
-      final total=approved+recurringAllowance+sumRows(allowanceRows)+sumRows(bonusRows)+overtime-otherDeduction;
-      if(total<0)throw StateError('Deductions cannot exceed the approved salary.');
-      return total;
-    }
-    void refreshPaymentAmount(){
-      if(amountManuallyEdited)return;
-      try{amount.text=StaffPayroll.format(finalNet()-StaffPayroll.paid(row));}catch(_){}
-    }
-    final originalApproval=(row['approvedBasePaise'] as num?)?.toInt()??calculatedBase;
-    final originalBonus=jsonEncode(values(bonusRows));
-    final originalAllowance=jsonEncode(values(allowanceRows));
-    try{
-      await _editor('Record payment • ${row['name']}', (setD) => [
-        Text('Employment: ${structure?['employmentType']??row['salaryProfileSnapshot']?['employmentType']??'Legacy profile'}'),
-        Row(children:[const Text('Fixed monthly salary'),const Spacer(),Text('₹${StaffPayroll.format(fixedBasic)}')]),
-        if(basic!=fixedBasic)Row(children:[const Text('Current salary after increment / proration'),const Spacer(),Text('₹${StaffPayroll.format(basic)}')]),
-        const Divider(),
-        Row(children:[const Text('Attendance • read only',style:TextStyle(fontWeight:FontWeight.bold)),const Spacer(),const Icon(Icons.lock_outline,size:16)]),
-        Wrap(spacing:8,runSpacing:8,children:[
-          for(final item in [
-            ['Working',attendanceView['workingDays']??'—'],
-            ['Present',attendanceView['presentDays']??'—'],
-            ['Verified absent',attendanceView['verifiedAbsentDays']??'—'],
-            ['Paid leave',attendanceView['approvedPaidLeaveDays']??'—'],
-            ['Unpaid leave',attendanceView['approvedUnpaidLeaveDays']??'—'],
-            ['Not marked',attendanceView['notMarkedDays']??'—'],
-          ])
-            Chip(label:Text('${item[0]}: ${item[1]}')),
-        ]),
-        if(row['attendanceSnapshot']==null)
-          const Text('This salary row has no saved attendance snapshot. Current verified attendance is shown for review; no historical deduction has been invented.'),
-        Row(children:[const Text('Attendance deduction saved'),const Spacer(),Text('₹${StaffPayroll.format(attendanceDeduction)}')]),
-        Row(children:[const Text('Attendance-based calculated salary'),const Spacer(),Text('₹${StaffPayroll.format(calculatedBase)}',style:const TextStyle(fontWeight:FontWeight.bold))]),
-        StatefulBuilder(builder: (_, __) {
-          final isFullPay = approvedBase.text.trim() == StaffPayroll.format(basic);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: isFullPay,
-                title: const Text('Pay for School Holidays / Waive Absent Deduction (Full Pay)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                onChanged: (checked) {
-                  setD(() {
-                    approvedBase.text = StaffPayroll.format(checked == true ? basic : calculatedBase);
-                    if (checked == true && reason.text.trim().isEmpty) {
-                      reason.text = 'Full pay approved (holiday / absent deduction waived)';
-                    }
-                    refreshPaymentAmount();
-                  });
-                },
+
+    if (!mounted) return;
+    final released = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final finalNetPaise = calcFinalNet();
+          final payableNowPaise = (finalNetPaise - StaffPayroll.paid(row)) > 0
+              ? (finalNetPaise - StaffPayroll.paid(row))
+              : 0;
+          return AlertDialog(
+            backgroundColor: WindowsAppearance.background(const Color(0xFF172030)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Text(
+              'Release Salary Payment • ${row['name'] ?? ''}',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: WindowsAppearance.background(const Color(0xFF0F1622)),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          _slipRow('Monthly Salary (30 days)', '₹${StaffPayroll.format(basic)}', bold: true),
+                          _slipRow('School Holidays', '$holidayDaysCount days'),
+                          _slipRow('Personal Leave / Absent', '$absentDays days'),
+                          _slipRow('Holiday / Absent Deduction', '-₹${StaffPayroll.format(calcHolidayDed() + calcAbsentDed())}'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    CheckboxListTile(
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      value: payHoliday,
+                      title: const Text(
+                        'Pay for School Holidays (No Holiday Deduction)',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                      onChanged: saving ? null : (v) => setD(() => payHoliday = v ?? true),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      value: waiveAbsent,
+                      title: const Text(
+                        'Waive Absent Deduction (Full Pay / No Deduction)',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                      onChanged: saving ? null : (v) => setD(() => waiveAbsent = v ?? false),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: bonusCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            onChanged: (_) => setD(() {}),
+                            decoration: const InputDecoration(
+                              labelText: 'Bonus / Incentive (₹)',
+                              prefixText: '₹ ',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: extraDedCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            onChanged: (_) => setD(() {}),
+                            decoration: const InputDecoration(
+                              labelText: 'Extra Deduction (₹)',
+                              prefixText: '₹ ',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Correction / Payment Note (shown on slip & app)',
+                        hintText: 'e.g. Bonus added / Leave waived',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: WindowsAppearance.background(const Color(0xFF0F1622)),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: _slipRow(
+                        'Final Net Payable',
+                        '₹${StaffPayroll.format(payableNowPaise)}',
+                        highlight: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+                      ),
+                      child: const Text(
+                        'Are you sure you want to release this salary payment? This will generate the slip and sync to the teacher/staff app.',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFFDE68A)),
+                      ),
+                    ),
+                    if (modalError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(modalError!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving || payableNowPaise <= 0
+                    ? null
+                    : () async {
+                        setD(() {
+                          saving = true;
+                          modalError = null;
+                        });
+                        try {
+                          StaffPayroll._sameSchool(_profile);
+                          final bonusPaise = calcBonus();
+                          final totalDedPaise = calcHolidayDed() + calcAbsentDed() + calcExtraDed();
+                          final currentBonus = (row['bonusPaise'] as num?)?.toInt() ?? 0;
+                          final currentDed = (row['deductionPaise'] as num?)?.toInt() ?? 0;
+                          if (bonusPaise != currentBonus || totalDedPaise != currentDed) {
+                            await StaffPayroll.save(
+                              _profile,
+                              person,
+                              month,
+                              basic: basic,
+                              allowance: recurringAllowance,
+                              bonus: bonusPaise,
+                              overtime: overtime,
+                              deduction: totalDedPaise,
+                            );
+                          }
+                          await StaffPayroll.recordPayment(
+                            _profile,
+                            row['id'].toString(),
+                            payableNowPaise,
+                            paymentId: paymentId,
+                            date: DateTime.now(),
+                            mode: 'Bank transfer',
+                            reference: noteCtrl.text.trim(),
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx, true);
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setD(() {
+                              saving = false;
+                              modalError = '$e';
+                            });
+                          }
+                        }
+                      },
+                child: Text(saving ? 'Paying...' : 'Yes, Confirm & Pay'),
               ),
             ],
           );
-        }),
-        TextField(controller:approvedBase,keyboardType:const TextInputType.numberWithOptions(decimal:true),
-          onChanged:(_){setD((){});refreshPaymentAmount();},
-          decoration:const InputDecoration(labelText:'School approved salary (₹)',helperText:'Change only the payable base salary; attendance remains locked.')),
-        const Divider(),
-        const Text('Bonus',style:TextStyle(fontWeight:FontWeight.bold)),
-        for(var i=0;i<bonusRows.length;i++)Row(children:[
-          Expanded(flex:2,child:TextField(controller:bonusRows[i]['name'],onChanged:(_)=>setD((){}),
-            decoration:const InputDecoration(labelText:'Bonus name'))),
-          const SizedBox(width:8),
-          Expanded(child:TextField(controller:bonusRows[i]['amount'],keyboardType:const TextInputType.numberWithOptions(decimal:true),
-            onChanged:(_){setD((){});refreshPaymentAmount();},decoration:const InputDecoration(labelText:'Amount ₹'))),
-          IconButton(onPressed:()=>setD((){bonusRows.removeAt(i);refreshPaymentAmount();}),icon:const Icon(Icons.delete_outline)),
-        ]),
-        TextButton.icon(onPressed:()=>setD(()=>addRow(bonusRows,name:'Festival Bonus')),
-          icon:const Icon(Icons.add),label:const Text('Add bonus')),
-        const Divider(),
-        const Text('Additional allowance',style:TextStyle(fontWeight:FontWeight.bold)),
-        for(var i=0;i<allowanceRows.length;i++)Row(children:[
-          Expanded(flex:2,child:TextField(controller:allowanceRows[i]['name'],onChanged:(_)=>setD((){}),
-            decoration:const InputDecoration(labelText:'Allowance name'))),
-          const SizedBox(width:8),
-          Expanded(child:TextField(controller:allowanceRows[i]['amount'],keyboardType:const TextInputType.numberWithOptions(decimal:true),
-            onChanged:(_){setD((){});refreshPaymentAmount();},decoration:const InputDecoration(labelText:'Amount ₹'))),
-          IconButton(onPressed:()=>setD((){allowanceRows.removeAt(i);refreshPaymentAmount();}),icon:const Icon(Icons.delete_outline)),
-        ]),
-        TextButton.icon(onPressed:()=>setD(()=>addRow(allowanceRows,name:'Special Allowance')),
-          icon:const Icon(Icons.add),label:const Text('Add allowance')),
-        TextField(controller:reason,onChanged:(_)=>setD((){}),
-          decoration:const InputDecoration(labelText:'Reason for salary / bonus adjustment')),
-        const Divider(),
-        Builder(builder:(_){
-          try{return Text('Final approved salary: ₹${StaffPayroll.format(finalNet())}',
-            style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold));}
-          catch(_){return const Text('Final approved salary: Check salary amounts');}
-        }),
-        TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),
-          onChanged:(_){amountManuallyEdited=true;setD((){});},
-          decoration:const InputDecoration(labelText:'Amount actually paid now (₹)')),
-        DropdownButtonFormField<String>(isExpanded:true,initialValue:mode,
-          items:['Cash','Bank transfer','UPI','Cheque'].map((m)=>DropdownMenuItem(value:m,child:Text(m))).toList(),
-          onChanged:(v)=>setD(()=>mode=v??mode)),
-        TextButton.icon(icon:const Icon(Icons.event),label:Text('${date.day}/${date.month}/${date.year}'),
-          onPressed:()async{final selected=await showDatePicker(context:context,initialDate:date,firstDate:DateTime(2000),lastDate:DateTime.now());
-            if(selected!=null)setD(()=>date=DateTime(selected.year,selected.month,selected.day,date.hour,date.minute,date.second));}),
-        TextButton.icon(icon:const Icon(Icons.schedule),label:Text('Payment time: ${salaryPaymentTime(date)}'),
-          onPressed:()async{final selected=await showTimePicker(context:context,initialTime:TimeOfDay.fromDateTime(date));
-            if(selected!=null)setD(()=>date=DateTime(date.year,date.month,date.day,selected.hour,selected.minute));}),
-        TextField(controller:reference,decoration:const InputDecoration(labelText:'Payment reference / note')),
-        const Text('This records a payment already made. It does not transfer money. Attendance is never editable in this payment window.'),
-      ], () async {
-        final approved=StaffPayroll.money(approvedBase.text);
-        final bonus=values(bonusRows),allowances=values(allowanceRows);
-        final approvalChanged=approved!=originalApproval||jsonEncode(bonus)!=originalBonus||jsonEncode(allowances)!=originalAllowance;
-        if(approvalChanged){
-          if(reason.text.trim().isEmpty)throw StateError('Enter a reason for the salary or bonus adjustment.');
-          final password=await _adminAuthorization('Approve Salary / Bonus Adjustment');
-          if(password==null)throw StateError('Salary adjustment was not approved.');
-          await StaffPayroll.approveSalary(_profile,row['id'].toString(),
-            approvedBasePaise:approved,bonusItems:bonus,allowanceItems:allowances,
-            reason:reason.text,adminPassword:password);
-        }
-        await StaffPayroll.recordPayment(_profile,row['id'].toString(),StaffPayroll.money(amount.text),
-          paymentId:paymentId,date:date,mode:mode,reference:reference.text);
-      }, paymentName:row['name']?.toString()??'Staff member',
-      paymentAmount:(){
-        final value=StaffPayroll.money(amount.text);
-        final remaining=finalNet()-StaffPayroll.paid(row);
-        if(value<=0||value>remaining)throw StateError('Enter an amount within the final approved salary balance.');
-        return '₹${StaffPayroll.format(value)}';
-      });
-      if(mounted)await _load();
-    }catch(e){if(mounted)setState(()=>_error='$e');}
-    finally{
-      await Future<void>.delayed(const Duration(milliseconds:250));
-      for(final item in [...bonusRows,...allowanceRows]){item['name']!.dispose();item['amount']!.dispose();}
-      approvedBase.dispose();amount.dispose();reference.dispose();reason.dispose();
+        },
+      ),
+    );
+
+    bonusCtrl.dispose();
+    extraDedCtrl.dispose();
+    noteCtrl.dispose();
+
+    if (released == true && mounted) {
+      await _load(silent: true);
     }
   }
 
