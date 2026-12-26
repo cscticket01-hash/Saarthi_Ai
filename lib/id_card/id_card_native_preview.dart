@@ -83,13 +83,14 @@ class _NativeIdCardPreviewState extends State<NativeIdCardPreview> {
       final side = math.min(r.contentWidth, r.contentHeight);
       final pad = IdCardIdentity.isGlobalId(widget.template.id)
           ? math.max(4.0, IdCardLayout.qrPadding(qr, side))
-          : 4.0;
+          : 2.5;
       return Center(
         child: SizedBox.square(
           dimension: side,
           child: QrImageView(
             data: qr,
-            errorCorrectionLevel: QrErrorCorrectLevel.M,
+            errorCorrectionLevel: QrErrorCorrectLevel.L,
+            gapless: true,
             padding: EdgeInsets.all(pad),
             backgroundColor: Colors.white,
             eyeStyle: const QrEyeStyle(

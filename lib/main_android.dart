@@ -156,7 +156,8 @@ class _QrScannerState extends State<_QrScanner> {
   final _capture = QrAuthenticationEngine();
   final _scanner = MobileScannerController(
     formats: const [BarcodeFormat.qrCode],
-    autoZoom: false, // Respect manual 1x/2x selection; avoid automatic jumps.
+    cameraResolution: const Size(1920, 1080),
+    autoZoom: true,
   );
   bool _torchOn = false, _choosingImage = false;
   double _zoom = 1;
