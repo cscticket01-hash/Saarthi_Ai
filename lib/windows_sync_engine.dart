@@ -1633,7 +1633,12 @@ class WindowsSyncEngine with WidgetsBindingObserver {
       }
     };
 
-    await activateCurrentConnections(allowPairing: false);
+    try {
+      await activateCurrentConnections(allowPairing: false);
+    } catch (_) {
+      _initialized = false;
+      rethrow;
+    }
 
     if (_resetPaused) return;
 
@@ -1691,7 +1696,12 @@ class WindowsSyncEngine with WidgetsBindingObserver {
       // untouched and will be available again when Local Data is turned ON.
       await FirebaseFirestore.instance.resetVolatileSession();
     }
-    await activateCurrentConnections(allowPairing: false);
+    try {
+      await activateCurrentConnections(allowPairing: false);
+    } catch (_) {
+      _initialized = false;
+      rethrow;
+    }
     if (!_syncBlocked) {
       await syncNow();
     }
@@ -1790,7 +1800,12 @@ class WindowsSyncEngine with WidgetsBindingObserver {
         googleScriptUrl: cleanUrl,
         googleEmail: cleanEmail,
       );
+      try {
       await activateCurrentConnections(allowPairing: false);
+    } catch (_) {
+      _initialized = false;
+      rethrow;
+    }
       return;
     }
 
@@ -1835,7 +1850,12 @@ class WindowsSyncEngine with WidgetsBindingObserver {
   Future<void> disconnectGoogle() async {
     await WindowsExternalConnections.save(googleScriptUrl: '', googleEmail: '');
 
-    await activateCurrentConnections(allowPairing: false);
+    try {
+      await activateCurrentConnections(allowPairing: false);
+    } catch (_) {
+      _initialized = false;
+      rethrow;
+    }
 
     // Delete only in the newly active Firebase-only/unbound profile. The old
     // Drive profile remains preserved so reconnecting its link restores its

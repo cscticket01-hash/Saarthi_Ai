@@ -974,6 +974,8 @@ class CentralSchoolCloud {
     }
   }
 
+  static final Map<String, Future<String>> _googleRefreshInFlight = {};
+
   Future<String> googleToken(Map<String, dynamic> data) async {
     if ((data['googleExpiresAt'] as num? ?? 0) >
         DateTime.now().millisecondsSinceEpoch + 60000)
@@ -983,26 +985,42 @@ class CentralSchoolCloud {
       throw StateError(
         'Google permission expired. Reconnect the same school account.',
       );
-    final refreshed = await send(
-      'POST',
-      Uri.parse(GoogleAuthorization.brokerUrl).replace(path: '/oauth/refresh'),
-      body: {'refresh_token': data['googleRefreshToken']},
-    );
-    if (refreshed['access_token'] is! String || refreshed['expires_in'] is! num)
-      throw StateError('Google session refresh failed.');
-    data['googleAccessToken'] = refreshed['access_token'];
-    data['googleExpiresAt'] =
-        DateTime.now().millisecondsSinceEpoch +
-        (refreshed['expires_in'] as num).toInt() * 1000;
-    // Merge only Google session fields so a concurrent Firebase refresh is retained.
-    final latest = await saved();
-    if (latest['schoolId'] != data['schoolId'])
-      throw StateError('School connection changed. Retry.');
-    await updateSession(data['schoolId'], {
-      'googleAccessToken': data['googleAccessToken'],
-      'googleExpiresAt': data['googleExpiresAt'],
-    });
-    return data['googleAccessToken'];
+    final schoolKey = (data['schoolId']?.toString() ?? '').trim();
+    final existing = _googleRefreshInFlight[schoolKey];
+    if (existing != null) {
+      return existing;
+    }
+    final future = () async {
+      final refreshed = await send(
+        'POST',
+        Uri.parse(GoogleAuthorization.brokerUrl).replace(path: '/oauth/refresh'),
+        body: {'refresh_token': data['googleRefreshToken']},
+      );
+      if (refreshed['access_token'] is! String || refreshed['expires_in'] is! num)
+        throw StateError('Google session refresh failed.');
+      final token = refreshed['access_token'] as String;
+      final expiresAt = DateTime.now().millisecondsSinceEpoch +
+          (refreshed['expires_in'] as num).toInt() * 1000;
+      data['googleAccessToken'] = token;
+      data['googleExpiresAt'] = expiresAt;
+      // Merge only Google session fields so a concurrent Firebase refresh is retained.
+      final latest = await saved();
+      if (latest['schoolId'] != data['schoolId'])
+        throw StateError('School connection changed. Retry.');
+      await updateSession(data['schoolId'], {
+        'googleAccessToken': token,
+        'googleExpiresAt': expiresAt,
+      });
+      return token;
+    }();
+    _googleRefreshInFlight[schoolKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_googleRefreshInFlight[schoolKey], future)) {
+        _googleRefreshInFlight.remove(schoolKey);
+      }
+    }
   }
 
   Future<Map<String, dynamic>> upload(
