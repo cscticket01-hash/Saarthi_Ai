@@ -274,7 +274,7 @@ Future<Map<String, dynamic>> _prepareManagedRecord(
     };
   }
 
-  const assetPrefixes = ['photo', 'logo', 'seal', 'principalSignature'];
+  const assetPrefixes = ['photo', 'logo', 'cover', 'seal', 'principalSignature'];
   for (var i = 0; i < assetPrefixes.length; i += 2) {
     final assets = await Future.wait(
       assetPrefixes.skip(i).take(2).map(prepareImage));

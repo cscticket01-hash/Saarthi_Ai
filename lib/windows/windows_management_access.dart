@@ -6,17 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'windows_gender_ratio.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 
 import 'windows_appearance.dart';
-import 'windows_browser_print.dart';
+import '../shared/india_address_fields.dart';
 import '../windows_connect/school_drive_images.dart';
 import 'windows_document_templates.dart';
 import '../windows_local_firestore.dart';
 import 'windows_local_settings.dart';
 import 'windows_person_fields.dart';
-import 'windows_save_pdf.dart';
 import 'windows_school_image_cache.dart';
 import '../windows_sync_engine.dart';
 
@@ -44,6 +41,33 @@ class _WindowsManagementAccessScreenState
     'Trustee',
     'Committee Member',
   ];
+  static const _notAssignedRole = 'Not Assigned';
+
+  String _canonicalRole(dynamic raw) {
+    final clean = (raw ?? '').toString().trim().toLowerCase();
+    if (clean.isEmpty || clean == 'not assigned') return _notAssignedRole;
+    for (final r in _roles) {
+      if (r.toLowerCase() == clean) return r;
+    }
+    return _notAssignedRole;
+  }
+
+  List<String> _availableRolesFor(Map<String, dynamic>? existing) {
+    final existingId = existing?['id']?.toString();
+    final currentRole = _canonicalRole(existing?['designation']);
+    final taken = <String>{};
+    for (final m in _members) {
+      if (m['deleted'] == true || m['active'] == false) continue;
+      if (existingId != null && m['id']?.toString() == existingId) continue;
+      final r = _canonicalRole(m['designation']);
+      if (r != _notAssignedRole) taken.add(r);
+    }
+    return <String>[
+      for (final r in _roles)
+        if (!taken.contains(r) || r == currentRole) r,
+      _notAssignedRole,
+    ];
+  }
 
   @override
   void initState() {
@@ -117,215 +141,562 @@ class _WindowsManagementAccessScreenState
   }
 
   Future<void> _openForm([Map<String, dynamic>? existing]) async {
+    final availableRoles = _availableRolesFor(existing);
+    final initialRole = existing == null
+        ? availableRoles.first
+        : _canonicalRole(existing['designation']);
+    var role = availableRoles.contains(initialRole)
+        ? initialRole
+        : availableRoles.first;
+
     final nameCtrl =
         TextEditingController(text: existing?['name']?.toString() ?? '');
-    final mobileCtrl =
-        TextEditingController(text: existing?['mobile']?.toString() ?? '');
-    var role = existing?['designation']?.toString() ?? 'Principal';
-    if (!_roles.contains(role)) role = 'Committee Member';
+    final fatherCtrl =
+        TextEditingController(text: existing?['fatherName']?.toString() ?? '');
+    final subjectCtrl =
+        TextEditingController(text: existing?['subject']?.toString() ?? '');
+    final qualCtrl = TextEditingController(
+        text: existing?['qualification']?.toString() ?? '');
+    final mobileCtrl = TextEditingController(
+        text: (existing?['mobile'] ?? existing?['phone'] ?? '').toString());
+    final emailCtrl =
+        TextEditingController(text: existing?['email']?.toString() ?? '');
+    final dobCtrl = TextEditingController(
+        text: (existing?['dateOfBirth'] ?? existing?['dob'] ?? '').toString());
+    final joiningCtrl = TextEditingController(
+        text: existing?['joiningDate']?.toString() ?? '');
+    final empIdCtrl =
+        TextEditingController(text: existing?['employeeId']?.toString() ?? '');
+    final addressCtrl =
+        TextEditingController(text: existing?['address']?.toString() ?? '');
+    final religionCtrl =
+        TextEditingController(text: existing?['religion']?.toString() ?? '');
+    final casteCtrl =
+        TextEditingController(text: existing?['caste']?.toString() ?? '');
+    final aadhaarCtrl = TextEditingController(
+        text: (existing?['aadhaarNumber'] ?? existing?['aadharNumber'] ?? '')
+            .toString());
+    final panCtrl =
+        TextEditingController(text: existing?['panNumber']?.toString() ?? '');
+
+    final countryCtrl = TextEditingController(
+      text: (existing?['country']?.toString().trim().isNotEmpty ?? false)
+          ? existing!['country'].toString().trim()
+          : 'India',
+    );
+    final stateCtrl =
+        TextEditingController(text: existing?['state']?.toString() ?? '');
+    final districtCtrl =
+        TextEditingController(text: existing?['district']?.toString() ?? '');
     var gender = windowsNormalizeGender(existing?['gender']);
     var photoUrl = existing?['photoUrl']?.toString() ?? '';
     var saving = false;
     String? err;
 
+    Future<void> pickDate(
+      BuildContext dlgCtx,
+      TextEditingController target,
+      StateSetter setDlg,
+    ) async {
+      final now = DateTime.now();
+      final picked = await showDatePicker(
+        context: dlgCtx,
+        initialDate: DateTime(now.year - 25),
+        firstDate: DateTime(1945),
+        lastDate: now,
+      );
+      if (picked != null) {
+        setDlg(() {
+          target.text =
+              '${picked.day.toString().padLeft(2, '0')}/${picked.month.toString().padLeft(2, '0')}/${picked.year}';
+        });
+      }
+    }
+
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          title: Row(
-            children: [
-              Icon(Icons.verified_user_outlined,
-                  color: WindowsAppearance.primary, size: 22),
-              const SizedBox(width: 10),
-              Text(
-                existing == null
-                    ? 'Add Principal / Committee'
-                    : 'Edit ${existing['name'] ?? 'Member'}',
-                style: TextStyle(
-                  fontFamily: 'Segoe UI',
-                  color: WindowsAppearance.foreground(Colors.white),
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: 520,
-            child: Theme(
-              data: Theme.of(ctx).copyWith(
-                inputDecorationTheme: InputDecorationTheme(
-                  filled: true,
-                  fillColor:
-                      WindowsAppearance.background(const Color(0xFF10191F)),
-                  border:
-                      OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(
-                      color: WindowsAppearance.outline(Colors.white)
-                          .withValues(alpha: 0.22),
-                    ),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide:
-                        BorderSide(color: WindowsAppearance.primary, width: 1.5),
+        builder: (ctx, setDlg) {
+          final isPrincipal = role == 'Principal';
+          return AlertDialog(
+            backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            title: Row(
+              children: [
+                Icon(Icons.verified_user_outlined,
+                    color: WindowsAppearance.primary, size: 22),
+                const SizedBox(width: 10),
+                Text(
+                  existing == null
+                      ? (isPrincipal
+                          ? 'Add Principal (Teacher Form)'
+                          : 'Add Committee Member (Staff Form)')
+                      : 'Edit ${existing['name'] ?? 'Member'}',
+                  style: TextStyle(
+                    fontFamily: 'Segoe UI',
+                    color: WindowsAppearance.foreground(Colors.white),
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      inputFormatters: const [UpperCaseTextFormatter()],
-                      decoration: const InputDecoration(labelText: 'Full Name *'),
+              ],
+            ),
+            content: SizedBox(
+              width: 1020,
+              child: Theme(
+                data: Theme.of(ctx).copyWith(
+                  inputDecorationTheme: InputDecorationTheme(
+                    filled: true,
+                    fillColor:
+                        WindowsAppearance.background(const Color(0xFF10191F)),
+                    border:
+                        OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(
+                        color: WindowsAppearance.outline(Colors.white)
+                            .withValues(alpha: 0.22),
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      value: role,
-                      decoration:
-                          const InputDecoration(labelText: 'Role / Designation *'),
-                      items: [
-                        for (final r in _roles)
-                          DropdownMenuItem(value: r, child: Text(r)),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide:
+                          BorderSide(color: WindowsAppearance.primary, width: 1.5),
+                    ),
+                  ),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          if (photoUrl.isNotEmpty)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: schoolNetworkImage(
+                                photoUrl,
+                                width: 64,
+                                height: 74,
+                                fit: BoxFit.cover,
+                              ),
+                            )
+                          else
+                            Container(
+                              width: 64,
+                              height: 74,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.12)),
+                              ),
+                              child: const Icon(Icons.person_outline,
+                                  color: Colors.white54),
+                            ),
+                          const SizedBox(width: 12),
+                          OutlinedButton.icon(
+                            onPressed: saving
+                                ? null
+                                : () async {
+                                    final picked = await ImagePicker().pickImage(
+                                      source: ImageSource.gallery,
+                                      maxWidth: 600,
+                                      imageQuality: 80,
+                                    );
+                                    if (picked == null) return;
+                                    final bytes = await picked.readAsBytes();
+                                    if (bytes.length > 5 * 1024 * 1024) {
+                                      setDlg(() => err =
+                                          'Photo must be smaller than 5 MB.');
+                                      return;
+                                    }
+                                    setDlg(() {
+                                      photoUrl =
+                                          WindowsSchoolImageCache.dataUrl(bytes);
+                                    });
+                                  },
+                            icon: const Icon(Icons.photo_camera_outlined,
+                                size: 17),
+                            label: Text(photoUrl.isEmpty
+                                ? 'Upload Photo'
+                                : 'Change Photo'),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: role,
+                              decoration: const InputDecoration(
+                                labelText: 'Role / Designation *',
+                              ),
+                              items: [
+                                for (final r in availableRoles)
+                                  DropdownMenuItem(value: r, child: Text(r)),
+                              ],
+                              onChanged: saving
+                                  ? null
+                                  : (v) {
+                                      if (v != null) setDlg(() => role = v);
+                                    },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: nameCtrl,
+                              inputFormatters: const [UpperCaseTextFormatter()],
+                              decoration: const InputDecoration(
+                                  labelText: 'Full Name *'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: isPrincipal
+                                ? TextField(
+                                    controller: fatherCtrl,
+                                    inputFormatters: const [
+                                      UpperCaseTextFormatter()
+                                    ],
+                                    decoration: const InputDecoration(
+                                        labelText: "Father's Name"),
+                                  )
+                                : TextField(
+                                    controller: empIdCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Employee / Member ID',
+                                      hintText: 'Auto-generated if blank',
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: WindowsGenderDropdownField(
+                              value: gender,
+                              enabled: !saving,
+                              onChanged: (v) => setDlg(() => gender = v),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: mobileCtrl,
+                              keyboardType: TextInputType.phone,
+                              inputFormatters: phoneTenDigitInputFormatters,
+                              decoration: InputDecoration(
+                                labelText: isPrincipal
+                                    ? 'Phone (10 digits) *'
+                                    : 'Mobile Number (10 digits)',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: emailCtrl,
+                              keyboardType: TextInputType.emailAddress,
+                              decoration:
+                                  const InputDecoration(labelText: 'Email'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: dobCtrl,
+                              readOnly: true,
+                              onTap: () => pickDate(ctx, dobCtrl, setDlg),
+                              decoration: const InputDecoration(
+                                labelText: 'Date of Birth (DD/MM/YYYY)',
+                                suffixIcon: Icon(Icons.calendar_today, size: 16),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (isPrincipal) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: subjectCtrl,
+                                inputFormatters: const [
+                                  UpperCaseTextFormatter()
+                                ],
+                                decoration: const InputDecoration(
+                                    labelText: 'Subject'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                controller: qualCtrl,
+                                inputFormatters: const [
+                                  UpperCaseTextFormatter()
+                                ],
+                                decoration: const InputDecoration(
+                                    labelText: 'Qualification'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                controller: joiningCtrl,
+                                readOnly: true,
+                                onTap: () => pickDate(ctx, joiningCtrl, setDlg),
+                                decoration: const InputDecoration(
+                                  labelText: 'Joining Date',
+                                  suffixIcon:
+                                      Icon(Icons.calendar_today, size: 16),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: addressCtrl,
+                          inputFormatters: const [UpperCaseTextFormatter()],
+                          decoration:
+                              const InputDecoration(labelText: 'Address'),
+                        ),
+                      ] else ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: joiningCtrl,
+                                readOnly: true,
+                                onTap: () => pickDate(ctx, joiningCtrl, setDlg),
+                                decoration: const InputDecoration(
+                                  labelText: 'Joining Date',
+                                  suffixIcon:
+                                      Icon(Icons.calendar_today, size: 16),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 2,
+                              child: TextField(
+                                controller: addressCtrl,
+                                inputFormatters: const [
+                                  UpperCaseTextFormatter()
+                                ],
+                                decoration:
+                                    const InputDecoration(labelText: 'Address'),
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
-                      onChanged: saving
-                          ? null
-                          : (v) {
-                              if (v != null) setDlg(() => role = v);
-                            },
-                    ),
-                    const SizedBox(height: 10),
-                    WindowsGenderDropdownField(
-                      value: gender,
-                      enabled: !saving,
-                      onChanged: (v) => setDlg(() => gender = v),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: mobileCtrl,
-                      keyboardType: TextInputType.phone,
-                      inputFormatters: phoneTenDigitInputFormatters,
-                      decoration: const InputDecoration(
-                        labelText: 'Mobile Number (10 digits)',
+                      const SizedBox(height: 12),
+                      IndiaAddressFields(
+                        country: countryCtrl,
+                        state: stateCtrl,
+                        district: districtCtrl,
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: WindowsAppearance.primary.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(10),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: religionCtrl,
+                              inputFormatters: const [UpperCaseTextFormatter()],
+                              decoration:
+                                  const InputDecoration(labelText: 'Religion'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: casteCtrl,
+                              inputFormatters: const [UpperCaseTextFormatter()],
+                              decoration:
+                                  const InputDecoration(labelText: 'Caste'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: aadhaarCtrl,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(12),
+                              ],
+                              decoration: const InputDecoration(
+                                  labelText: 'Aadhaar Number'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: panCtrl,
+                              inputFormatters: [
+                                const UpperCaseTextFormatter(),
+                                LengthLimitingTextInputFormatter(10),
+                              ],
+                              decoration: const InputDecoration(
+                                  labelText: 'PAN Number'),
+                            ),
+                          ),
+                        ],
                       ),
-                      child: Text(
-                        role == 'Principal'
-                            ? 'Principal: QR scan se bina OTP ke mobile monitor khulega (1-device bind), aur sirf school GPS radius ke andar attendance mark hogi.'
-                            : 'Committee: QR scan opens a read-only home school monitor without OTP (1-device bound, no attendance).',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    if (photoUrl.isNotEmpty) ...[
                       const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: schoolNetworkImage(
-                          photoUrl,
-                          width: 72,
-                          height: 84,
-                          fit: BoxFit.cover,
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: WindowsAppearance.primary.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          isPrincipal
+                              ? 'Principal: Teacher form + Teacher ID template. QR scan opens Admin Monitor + Radius Attendance (no OTP).'
+                              : role == _notAssignedRole
+                                  ? 'Not Assigned: Designation abhi unassigned hai; baad me edit karke assign kar sakte hain.'
+                                  : '$role: Staff form + Staff ID template. QR scan opens read-only school monitor (no OTP).',
+                          style: const TextStyle(fontSize: 12),
                         ),
                       ),
+                      if (err != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          err!,
+                          style: const TextStyle(
+                              color: Colors.redAccent, fontSize: 12),
+                        ),
+                      ],
                     ],
-                    if (err != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        err!,
-                        style: const TextStyle(
-                            color: Colors.redAccent, fontSize: 12),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-          actions: [
-            OutlinedButton.icon(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      final picked = await ImagePicker().pickImage(
-                        source: ImageSource.gallery,
-                        maxWidth: 600,
-                        imageQuality: 80,
-                      );
-                      if (picked == null) return;
-                      final bytes = await picked.readAsBytes();
-                      if (bytes.length > 5 * 1024 * 1024) {
-                        setDlg(() => err = 'Photo must be smaller than 5 MB.');
-                        return;
-                      }
-                      setDlg(
-                        () => photoUrl = WindowsSchoolImageCache.dataUrl(bytes),
-                      );
-                    },
-              icon: const Icon(Icons.photo_camera_outlined, size: 17),
-              label: Text(photoUrl.isEmpty ? 'Upload Photo' : 'Photo Selected'),
-            ),
-            TextButton(
-              onPressed: saving ? null : () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: saving
-                  ? null
-                  : () {
-                      final cleanName = toUpperPersonField(nameCtrl.text);
-                      final cleanMobile = mobileCtrl.text.trim();
-                      if (cleanName.isEmpty) {
-                        setDlg(() => err = 'Full Name is required.');
-                        return;
-                      }
-                      if (cleanMobile.isNotEmpty && cleanMobile.length != 10) {
-                        setDlg(() =>
-                            err = 'Mobile number must be 10 digits.');
-                        return;
-                      }
-                      Navigator.pop(ctx, true);
-                    },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () {
+                        final cleanName = toUpperPersonField(nameCtrl.text);
+                        final cleanMobile = mobileCtrl.text.trim();
+                        if (cleanName.isEmpty) {
+                          setDlg(() => err = 'Full Name is required.');
+                          return;
+                        }
+                        if (isPrincipal && cleanMobile.length != 10) {
+                          setDlg(() => err =
+                              'Principal mobile number must be 10 digits.');
+                          return;
+                        }
+                        if (!isPrincipal &&
+                            cleanMobile.isNotEmpty &&
+                            cleanMobile.length != 10) {
+                          setDlg(() =>
+                              err = 'Mobile number must be 10 digits.');
+                          return;
+                        }
+                        Navigator.pop(ctx, true);
+                      },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
 
     final cleanName = toUpperPersonField(nameCtrl.text);
+    final cleanFather = toUpperPersonField(fatherCtrl.text);
+    final cleanSubject = toUpperPersonField(subjectCtrl.text);
+    final cleanQual = toUpperPersonField(qualCtrl.text);
     final cleanMobile = mobileCtrl.text.trim();
+    final cleanEmail = emailCtrl.text.trim();
+    final cleanDob = dobCtrl.text.trim();
+    final cleanJoining = joiningCtrl.text.trim();
+    final cleanEmpId = empIdCtrl.text.trim();
+    final cleanAddress = toUpperPersonField(addressCtrl.text);
+    final cleanReligion = toUpperPersonField(religionCtrl.text);
+    final cleanCaste = toUpperPersonField(casteCtrl.text);
+    final cleanAadhaar = aadhaarCtrl.text.trim();
+    final cleanPan = toUpperPersonField(panCtrl.text);
+    final cleanCountry = toUpperPersonField(countryCtrl.text);
+    final cleanState = toUpperPersonField(stateCtrl.text);
+    final cleanDistrict = toUpperPersonField(districtCtrl.text);
     nameCtrl.dispose();
+    fatherCtrl.dispose();
+    subjectCtrl.dispose();
+    qualCtrl.dispose();
     mobileCtrl.dispose();
+    emailCtrl.dispose();
+    dobCtrl.dispose();
+    joiningCtrl.dispose();
+    empIdCtrl.dispose();
+    addressCtrl.dispose();
+    religionCtrl.dispose();
+    casteCtrl.dispose();
+    aadhaarCtrl.dispose();
+    panCtrl.dispose();
+    countryCtrl.dispose();
+    stateCtrl.dispose();
+    districtCtrl.dispose();
     if (saved != true || !mounted) return;
 
     final next = _members.map((e) => Map<String, dynamic>.from(e)).toList();
     final isPrincipal = role == 'Principal';
+    final recordFields = <String, dynamic>{
+      'name': cleanName,
+      'role': isPrincipal ? 'Principal' : 'Committee',
+      'designation':
+          role == _notAssignedRole ? 'NOT ASSIGNED' : role.toUpperCase(),
+      if (gender.isNotEmpty) 'gender': gender,
+      'mobile': cleanMobile,
+      'phone': cleanMobile,
+      'email': cleanEmail,
+      'dateOfBirth': cleanDob,
+      'dob': cleanDob,
+      'joiningDate': cleanJoining,
+      'address': cleanAddress,
+      'country': cleanCountry.isNotEmpty ? cleanCountry : 'India',
+      'state': cleanState,
+      'district': cleanDistrict,
+      'religion': cleanReligion,
+      'caste': cleanCaste,
+      'aadhaarNumber': cleanAadhaar,
+      'panNumber': cleanPan,
+      'photoUrl': photoUrl,
+      if (isPrincipal) ...{
+        'fatherName': cleanFather,
+        'subject': cleanSubject,
+        'qualification': cleanQual,
+      } else ...{
+        'employeeId': cleanEmpId.isNotEmpty
+            ? cleanEmpId
+            : (existing?['employeeId']?.toString().isNotEmpty == true
+                ? existing!['employeeId']
+                : 'CMT-${DateTime.now().millisecondsSinceEpoch}'),
+      },
+      'allowGeofenceAttendance': isPrincipal,
+    };
     if (existing == null) {
       next.add({
         'id': 'MGT-${DateTime.now().millisecondsSinceEpoch}',
-        'name': cleanName,
-        'role': isPrincipal ? 'Principal' : 'Committee',
-        'designation': role.toUpperCase(),
-        if (gender.isNotEmpty) 'gender': gender,
-        'mobile': cleanMobile,
-        'photoUrl': photoUrl,
+        ...recordFields,
         'accessToken': _newToken(),
-        'allowGeofenceAttendance': isPrincipal,
         'active': true,
         'createdAt': DateTime.now().toIso8601String(),
       });
@@ -334,13 +705,7 @@ class _WindowsManagementAccessScreenState
       if (idx >= 0) {
         next[idx] = {
           ...next[idx],
-          'name': cleanName,
-          'role': isPrincipal ? 'Principal' : 'Committee',
-          'designation': role.toUpperCase(),
-          if (gender.isNotEmpty) 'gender': gender,
-          'mobile': cleanMobile,
-          'photoUrl': photoUrl,
-          'allowGeofenceAttendance': isPrincipal,
+          ...recordFields,
           'updatedAt': DateTime.now().toIso8601String(),
         };
       }
@@ -349,160 +714,43 @@ class _WindowsManagementAccessScreenState
   }
 
   Future<void> _previewIdCard(Map<String, dynamic> m) async {
-    final schoolName = FirebaseFirestore
-            .instance
-            .activeProfileIdentity['schoolName']
-            ?.toString()
-            .trim() ??
-        'Vidya Saarthi School';
+    final isPrincipal = _canonicalRole(m['designation']) == 'Principal' ||
+        m['role'] == 'Principal';
+    final templateKind = isPrincipal ? 'teacherId' : 'otherStaffId';
     final qrPayload = _buildQrPayload(m);
-    Uint8List? photoBytes;
-    final photoRaw = m['photoUrl']?.toString() ?? '';
-    if (photoRaw.startsWith('data:image/')) {
-      try {
-        photoBytes = UriData.parse(photoRaw).contentAsBytes();
-      } catch (_) {}
-    }
-
-    final doc = pw.Document();
-    const cardFormat = PdfPageFormat(85.6 * PdfPageFormat.mm, 54 * PdfPageFormat.mm);
-    doc.addPage(
-      pw.Page(
-        pageFormat: cardFormat,
-        margin: const pw.EdgeInsets.all(8),
-        build: (_) => pw.Container(
-          decoration: pw.BoxDecoration(
-            border: pw.Border.all(color: PdfColors.teal700, width: 1.4),
-            borderRadius: pw.BorderRadius.circular(6),
-          ),
-          padding: const pw.EdgeInsets.all(8),
-          child: pw.Row(
-            children: [
-              pw.Expanded(
-                child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        pw.Text(
-                          schoolName.toUpperCase(),
-                          maxLines: 2,
-                          style: pw.TextStyle(
-                            fontSize: 8.5,
-                            fontWeight: pw.FontWeight.bold,
-                            color: PdfColors.teal900,
-                          ),
-                        ),
-                        pw.SizedBox(height: 2),
-                        pw.Container(
-                          padding: const pw.EdgeInsets.symmetric(
-                              horizontal: 4, vertical: 1.5),
-                          decoration: pw.BoxDecoration(
-                            color: PdfColors.teal700,
-                            borderRadius: pw.BorderRadius.circular(3),
-                          ),
-                          child: pw.Text(
-                            m['designation']?.toString() ?? 'MANAGEMENT',
-                            style: pw.TextStyle(
-                              fontSize: 6.5,
-                              fontWeight: pw.FontWeight.bold,
-                              color: PdfColors.white,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        pw.Text(
-                          m['name']?.toString() ?? '',
-                          maxLines: 2,
-                          style: pw.TextStyle(
-                            fontSize: 10,
-                            fontWeight: pw.FontWeight.bold,
-                          ),
-                        ),
-                        if ((m['mobile']?.toString().trim() ?? '').isNotEmpty)
-                          pw.Text(
-                            'Ph: ${m['mobile']}',
-                            style: const pw.TextStyle(fontSize: 7.5),
-                          ),
-                        pw.Text(
-                          m['allowGeofenceAttendance'] == true
-                              ? 'App Monitor + Radius Attendance'
-                              : 'School Monitor Access Pass',
-                          style: const pw.TextStyle(
-                            fontSize: 6,
-                            color: PdfColors.grey700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              pw.SizedBox(width: 6),
-              pw.Column(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Container(
-                    width: 40,
-                    height: 46,
-                    decoration: pw.BoxDecoration(
-                      border: pw.Border.all(color: PdfColors.grey400),
-                      borderRadius: pw.BorderRadius.circular(4),
-                    ),
-                    child: photoBytes != null
-                        ? pw.Image(pw.MemoryImage(photoBytes), fit: pw.BoxFit.cover)
-                        : pw.Center(
-                            child: pw.Text('PHOTO',
-                                style: const pw.TextStyle(fontSize: 6)),
-                          ),
-                  ),
-                  pw.Container(
-                    padding: const pw.EdgeInsets.all(2),
-                    color: PdfColors.white,
-                    child: pw.BarcodeWidget(
-                      barcode: pw.Barcode.qrCode(),
-                      data: qrPayload,
-                      width: 42,
-                      height: 42,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    final bytes = Uint8List.fromList(await doc.save());
-    if (!mounted) return;
+    final payload = <String, dynamic>{
+      ...m,
+      'id': m['id'] ?? '',
+      'teacherId': m['id'] ?? '',
+      'contact': m['mobile'] ?? m['phone'] ?? '',
+      'phone': m['mobile'] ?? m['phone'] ?? '',
+      'rollNo': m['employeeId'] ?? m['id'] ?? '',
+      'qrData': qrPayload,
+    };
     final cleanFile =
-        '${(m['name'] ?? 'Management').toString().replaceAll(' ', '_')}_Access_Card.pdf';
-    await WindowsDocumentTemplates.preview(
+        '${(m['name'] ?? 'Management').toString().replaceAll(' ', '_')}_ID_Card.pdf';
+    final opened = await WindowsDocumentTemplates.previewNativePerson(
       context,
-      bytes,
-      title: '${m['name']} • ID Card & QR',
-      printLabel: 'Print ID Card',
-      onPrint: () async {
-        if (mounted) {
-          await WindowsBrowserPrint.open(
-            context,
-            bytes,
-            title: '${m['name']} • ID Card',
-            preserveActualSize: true,
-          );
-        }
-      },
-      onDownload: () async {
-        await WindowsSavePdf.save(bytes, cleanFile);
-      },
+      templateKind,
+      payload,
+      qr: qrPayload,
+      filename: cleanFile,
     );
+    if (opened || !mounted) return;
+    final bytes = await WindowsDocumentTemplates.selected(
+      templateKind,
+      payload,
+      qr: qrPayload,
+      previewOnly: true,
+      printOnly: true,
+    );
+    if (bytes != null && mounted) {
+      await WindowsDocumentTemplates.preview(
+        context,
+        bytes,
+        title: '${m['name']} • ID Card',
+      );
+    }
   }
 
   Future<void> _deleteMember(Map<String, dynamic> m) async {

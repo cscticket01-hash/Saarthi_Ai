@@ -84,8 +84,11 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
       engine.restore().then((_) {
         if (mounted && engine.canOpen && !routed) {
           routed = true;
-          if (previousSchool != engine.identity?['schoolId'] ||
-              previousUid != engine.identity?['uid']) widget.onAuthenticated?.call();
+          final nextSchool = engine.identity?['schoolId'];
+          final nextUid = engine.identity?['uid'];
+          if (previousSchool != nextSchool || previousUid != nextUid) {
+            widget.onAuthenticated?.call();
+          }
         }
       }),
     );
@@ -108,7 +111,7 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
 
   @override
   Widget build(BuildContext context) { WindowsAppearance.watch(context);
-    if (engine.restoring)
+    if (engine.restoring && (!engine.hasIdentity || !engine.localReady))
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (!engine.hasIdentity) {
       if (engine.error != null)

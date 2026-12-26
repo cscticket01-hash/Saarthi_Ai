@@ -1860,19 +1860,11 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
             if (v == 'close' && !_working) _toggleMonth();
             if (v == 'history') _history();
             if (v == 'csv' && !_working) _output(csv: true);
-            if (v == 'legacy' && !_working) _legacyReview();
-            if (v == 'recovery' && !_working) _recoveryVerification();
-            if (v == 'bulk' && !_working) _bulkVerification();
           },
           itemBuilder: (_) => [
             PopupMenuItem(value: 'close', enabled: !_working, child: Text(_monthClosed ? 'Reopen Month' : 'Close Month')),
             const PopupMenuItem(value: 'history', child: Text('Payment History')),
             PopupMenuItem(value: 'csv', enabled: !_working, child: const Text('Export CSV')),
-            const PopupMenuDivider(),
-            PopupMenuItem(value: 'legacy', enabled: !_working, child: const Text('Legacy Salary Review')),
-            if (WindowsPayrollRecoveryPilot.enabled)
-              PopupMenuItem(value: 'recovery', enabled: !_working, child: const Text('TEST Recovery Verification')),
-            PopupMenuItem(value: 'bulk', enabled: !_working, child: const Text('Bulk Verification')),
           ],
         ),
         IconButton(tooltip:'Refresh',onPressed:_load,icon:const Icon(Icons.refresh)),
@@ -1888,26 +1880,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           ]),SizedBox(height:16),
           if(_monthClosed) const Text('Payroll month closed • salary changes blocked • payments still allowed'),
           if(!_local) Padding(padding:EdgeInsets.all(12),child:Text('Salary changes require durable school storage. The app will enable protected storage for this school before saving; if that fails no payment is recorded.')),
-           Text('Records belong to the active school. Teacher salary appears in the teacher app after school sync.',style:TextStyle(fontFamily: 'Segoe UI', color:WindowsAppearance.foreground(Colors.white54),fontSize:12)),
           if(_error!=null) Padding(padding:const EdgeInsets.all(12),child:Text(_error!,style:TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.redAccent)))),
-          if(_contractAlerts.isNotEmpty) Card(
-            child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Row(children:[const Icon(Icons.event_busy_outlined,color:Colors.orange),const SizedBox(width:8),
-                const Text('Contract expiry reminders',style:TextStyle(fontWeight:FontWeight.bold)),
-                const Spacer(),Text('${_contractAlerts.length} due / expired')]),
-              for(final alert in _contractAlerts)
-                ListTile(dense:true,contentPadding:EdgeInsets.zero,
-                  title:Text('${alert['person']['name']} • ${alert['employmentType']}'),
-                  subtitle:Text((alert['daysLeft'] as int)<0
-                    ?'Contract expired ${-(alert['daysLeft'] as int)} days ago • ${WindowsEmploymentSalaryProfile.formatDate(alert['endDate'] as DateTime)}'
-                    :(alert['daysLeft'] as int)==0
-                      ?'Contract expires today'
-                      :'Contract expires in ${alert['daysLeft']} days • ${WindowsEmploymentSalaryProfile.formatDate(alert['endDate'] as DateTime)}'),
-                  trailing:TextButton(onPressed:_working?null:()=>_editStructure(Map<String,dynamic>.from(alert['person'] as Map)),
-                    child:const Text('Renew / Review')),
-                ),
-            ])),
-          ),
           SizedBox(height:16),
           Wrap(spacing:10,runSpacing:10,crossAxisAlignment:WrapCrossAlignment.center,children:[
             ChoiceChip(
@@ -1944,22 +1917,13 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
                     showCheckboxColumn:false,
                     headingRowColor:WidgetStateProperty.all(WindowsAppearance.resolve(const Color(0xff141c2a))),
                     columnSpacing:18,dataRowMinHeight:64,dataRowMaxHeight:72,
-                    columns:[for(final label in ['Staff Member','Attendance','Gross Pay','Deductions','Net Salary','Status','Action'])DataColumn(label:Text(label))],
+                    columns:[for(final label in ['Staff Member','Attendance (30d)','Gross Pay','Deductions','Net Salary','Status','Action'])DataColumn(label:Text(label))],
                     rows:[for(final person in people)_tableRow(person,rows)],
                   ),
                 ),
               ),
             ),
           ),
-          for(final row in rows.where((r)=>!_staff.any((s)=>StaffPayroll._matchesEmployee(r,s))))
-            Card(child:ListTile(title:Text('${row['name'] ?? row['teacherId'] ?? 'Previous staff'} • ₹${StaffPayroll.format(StaffPayroll.total(row))}'),subtitle:Text('${row['status'] ?? 'Previous record'} • Balance ₹${StaffPayroll.format(StaffPayroll.total(row)-StaffPayroll.paid(row))}'),trailing:Wrap(spacing:8,children:[
-              if(row['netPaise'] is num && StaffPayroll.paid(row)<StaffPayroll.total(row)) TextButton(onPressed:()=>_payment(row),child:Text('Record payment')),
-              if(StaffPayroll.paid(row)>0) TextButton(onPressed:()=>_correctPayment(row),child:Text('Modify payment')),
-              if(StaffPayroll.paid(row)>0) TextButton(onPressed:()=>_correctPayment(row,reverse:true),child:Text('Reverse payment')),
-              if((row['staffId']?.toString()??'').isNotEmpty)TextButton(onPressed:()=>_advance(row),child:Text('Advance ledger')),
-              IconButton(tooltip:'Payment history',icon:Icon(Icons.history),onPressed:()=>_history(row)),
-              IconButton(tooltip:'View payslip',icon:Icon(Icons.receipt_long),onPressed:_working?null:()=>_output(row:row)),
-            ]))),
         ]); })));
   }
   Widget _metric(String label,String value,Color color,IconData icon,String detail)=>SizedBox(width:265,child:Container(
@@ -2012,37 +1976,31 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
         if(isCorrected)...[const SizedBox(width:6),Chip(label:const Text('Salary Corrected',style:TextStyle(fontSize:10.5)),backgroundColor:Colors.lightBlueAccent.withValues(alpha:.18))],
       ])),
       DataCell(Row(mainAxisSize:MainAxisSize.min,children:[
-        if(row==null)TextButton(onPressed:_monthClosed?null:()=>_salary(person,null),child:const Text('Set salary'))
-        else ...[
-          if(canPay)FilledButton.tonal(onPressed:_working?null:()=>_payment(row),child:const Text('Pay Now')),
-          if(canPay)const SizedBox(width:6),
-          TextButton.icon(onPressed:_working?null:()=>_output(row:row),icon:const Icon(Icons.print_outlined,size:15),label:const Text('Print Slip')),
-        ],
-        PopupMenuButton<String>(tooltip:'Salary actions',onSelected:(action){
-          if(action=='payslip'&&row!=null)_output(row:row);
-          if(action=='edit')_salary(person,row);
-          if(action=='structure')_editStructure(person);
-          if(action=='advance')_advance(person);
-          if(action=='recovery'&&row!=null)_recovery(row);
-          if(action=='leave')_leave(person);
-          if(action=='lock'&&row!=null)_toggleSalaryLock(row);
-          if(action=='pay'&&row!=null)_payment(row);
-          if(action=='correct'&&row!=null)_correctPayment(row);
-          if(action=='reverse'&&row!=null)_correctPayment(row,reverse:true);
-          if(action=='history'&&row!=null)_history(row);
-        },itemBuilder:(_)=>[
-          if(row!=null)const PopupMenuItem(value:'payslip',child:Text('Print Payment Slip')),
-          PopupMenuItem(value:'edit',enabled:!_monthClosed&&row?['salaryLocked']!=true,child:Text(row==null?'Set salary':'Edit salary')),
-          const PopupMenuItem(value:'structure',child:Text('Salary Structure • Admin Password')),
-          const PopupMenuItem(value:'advance',child:Text('Advance / Loan Ledger • Admin Password')),
-          if(WindowsPayrollRecoveryPilot.enabled&&row!=null)PopupMenuItem(value:'recovery',enabled:!_monthClosed&&row['salaryLocked']!=true,child:const Text('TEST Advance Recovery • Admin Password')),
-          PopupMenuItem(value:'leave',enabled:!_monthClosed,child:const Text('Approve Staff Leave • Admin Password')),
-          if(row!=null)PopupMenuItem(value:'lock',child:Text(row['salaryLocked']==true?'Reopen Salary • Admin Password':'Approve & Lock Salary')),
-          if(canPay)const PopupMenuItem(value:'pay',child:Text('Pay Now')),
-          if(row!=null&&StaffPayroll.paid(row)>0)const PopupMenuItem(value:'correct',child:Text('Correction Payment • Admin Password')),
-          if(row!=null&&StaffPayroll.paid(row)>0)const PopupMenuItem(value:'reverse',child:Text('Reverse Payment • Admin Password')),
-          if(row!=null)const PopupMenuItem(value:'history',child:Text('Payment history')),
-        ]),
+        if(row==null)
+          FilledButton.tonal(
+            onPressed:_monthClosed?null:()=>_salary(person,null),
+            child:const Text('Set Salary'),
+          )
+        else if(canPay)
+          FilledButton.tonal(
+            onPressed:_working?null:()=>_payment(row),
+            child:const Text('Pay Now'),
+          )
+        else
+          OutlinedButton(
+            onPressed:_working?null:()=>_output(row:row),
+            child:const Text('View Slip'),
+          ),
+        const SizedBox(width:4),
+        IconButton(
+          tooltip:row==null?'Set Salary':(StaffPayroll.paid(row)>0?'Correction Payment':'Edit Salary'),
+          icon:const Icon(Icons.more_vert_rounded,size:19),
+          onPressed:_working||_monthClosed?null:(){
+            if(row==null){_salary(person,null);}
+            else if(StaffPayroll.paid(row)>0){_correctPayment(row);}
+            else{_salary(person,row);}
+          },
+        ),
       ])),
     ]);
   }

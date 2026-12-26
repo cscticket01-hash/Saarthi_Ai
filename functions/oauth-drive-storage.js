@@ -1022,7 +1022,7 @@ function createOAuthDriveStorage({
     }
     if (action === 'mobile_asset') {
       const profile = (await getDoc('school_config', 'school_profile_cache')) || {};
-      const map = { photo: person.photoUrl, logo: profile.logoUrl, signature: profile.principalSignatureUrl, seal: profile.sealUrl };
+      const map = { photo: person.photoUrl, logo: profile.logoUrl, cover: profile.coverUrl || profile.schoolCoverUrl, signature: profile.principalSignatureUrl, seal: profile.sealUrl };
       const url = map[request.kind];
       const match = String(url || '').match(/\/file\/d\/([A-Za-z0-9_-]+)/);
       if (!match) return { projectId: schoolId, available: false };

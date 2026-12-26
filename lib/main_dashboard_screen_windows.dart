@@ -481,21 +481,36 @@ class WindowsSectionLocks {
   }
 
   static Future<bool> enabled(String sectionKey) async {
+    final cached = await _secure.read(key: await _enabledKey(sectionKey));
     if (await _isManaged) {
-      try {
-        final res = await _securityCall({'operation': 'section-status'});
-        final sections = res['sections'];
-        if (res['success'] == true) {
-          final entry = sections is Map ? sections[sectionKey] : null;
-          final on = entry is Map && entry['configured'] == true && entry['enabled'] == true;
-          await _secure.write(key: await _enabledKey(sectionKey), value: on ? 'true' : 'false');
-          return on;
-        }
-      } catch (_) {}
+      Future<bool> refreshRemote() async {
+        try {
+          final res = await _securityCall({'operation': 'section-status'})
+              .timeout(const Duration(seconds: 2));
+          final sections = res['sections'];
+          if (res['success'] == true) {
+            final entry = sections is Map ? sections[sectionKey] : null;
+            final on = entry is Map &&
+                entry['configured'] == true &&
+                entry['enabled'] == true;
+            await _secure.write(
+              key: await _enabledKey(sectionKey),
+              value: on ? 'true' : 'false',
+            );
+            return on;
+          }
+        } catch (_) {}
+        return cached == 'true';
+      }
+
+      if (cached != null) {
+        unawaited(refreshRemote());
+        return cached == 'true';
+      }
+      return await refreshRemote();
     }
-    if (!await configured(sectionKey))return false;
-    final value=await _secure.read(key:await _enabledKey(sectionKey));
-    return value == null || value == 'true';
+    if (!await configured(sectionKey)) return false;
+    return cached == null || cached == 'true';
   }
 
   static Future<bool> verify({
@@ -1987,8 +2002,6 @@ Future<Object?> _showWindowsAdminDrawer(BuildContext context, {
     transitionBuilder: (context, animation, secondaryAnimation, child) => child,
   );
   final selection = await navigator.push(route);
-  // Finish closing the drawer before opening another route or password dialog.
-  await route.completed;
   return selection;
 }
 
@@ -5373,8 +5386,19 @@ void _handleLoginBack(bool didPop) {
     setState(() => _isSavingNotice = true);
     try {
       final cloud = await CentralSchoolCloud.saved();
-      final driveLinked = (cloud['email']?.toString().trim().isNotEmpty ?? false) &&
-          (cloud['scriptUrl']?.toString().trim().isNotEmpty ?? false);
+      final isManaged = cloud['managed'] == true;
+      final bool driveLinked;
+      if (isManaged) {
+        driveLinked = cloud['storageReady'] == true &&
+            ((cloud['googleEmail']?.toString().trim().isNotEmpty ?? false) ||
+                (cloud['email']?.toString().trim().isNotEmpty ?? false) ||
+                (cloud['scriptUrl']?.toString().trim().isNotEmpty ?? false) ||
+                cloud['storageMode']?.toString().trim() == 'oauth_drive');
+      } else {
+        final conn = await WindowsExternalConnections.load();
+        driveLinked = (conn['googleEmail']?.toString().trim().isNotEmpty ?? false) &&
+            (conn['googleScriptUrl']?.toString().trim().isNotEmpty ?? false);
+      }
       if (!driveLinked) {
         if (!mounted) return;
         setState(() => _isSavingNotice = false);
@@ -8563,7 +8587,14 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
           builder: (appearanceContext) {
             WindowsAppearance.watch(appearanceContext);
             return _wrapWindowsAdminModule(module, activePage: selection, onAnalytics: () {
-              Navigator.of(appearanceContext).popUntil((route) => route.isFirst);
+              Navigator.of(appearanceContext).pushReplacement(
+                MaterialPageRoute<void>(
+                  builder: (ctx) {
+                    WindowsAppearance.watch(ctx);
+                    return const AdminAnalyticsScreen();
+                  },
+                ),
+              );
             });
           }));
       }

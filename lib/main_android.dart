@@ -26,6 +26,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'mobile/school_session.dart';
+import 'mobile/mobile_media_cache.dart';
 import 'mobile/management_pass_session.dart';
 import 'mobile/current_id_card.dart';
 import 'mobile/attendance_history.dart';
@@ -1260,37 +1261,71 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     return parts.isEmpty ? '—' : parts.join(', ');
   }
 
-  /// Loads student/staff portrait and school logo from cache or `mobile_asset`.
+  /// Loads student/staff portrait, school logo, and school cover photo from
+  /// local memory/disk cache first, then `mobile_asset` if missing or changed.
   Future<void> _loadDashboardMedia() async {
     final schoolMap = _data['school'] is Map
         ? _data['school'] as Map
         : (_s.dashboard['school'] is Map
             ? _s.dashboard['school'] as Map
             : const {});
+    final schoolId = (_s.link?.schoolId ?? _s.link?.projectId ?? '').trim();
+    final personId = (_s.link?.personId ?? '').trim();
+    final photoKey = MobileMediaCache.scopedKey(
+      schoolId: schoolId,
+      kind: 'photo',
+      personId: personId,
+    );
+    final logoKey = MobileMediaCache.scopedKey(schoolId: schoolId, kind: 'logo');
+    final coverKey = MobileMediaCache.scopedKey(schoolId: schoolId, kind: 'cover');
+
+    final photoRev = (_s.person['photoUrl'] ?? '').toString().trim();
+    final logoRev = (schoolMap['logoUrl'] ?? _data['schoolLogoUrl'] ?? '').toString().trim();
+    final coverRev = (schoolMap['coverUrl'] ??
+            schoolMap['schoolCoverUrl'] ??
+            _data['schoolCoverUrl'] ??
+            '')
+        .toString()
+        .trim();
+
+    final cache = MobileMediaCache.instance;
     Uint8List? photo = _personPhotoBytes ??
-        _decodeBase64Image(_s.person['photoBase64']) ??
+        cache.peekMemory(photoKey) ??
+        await cache.read(photoKey, expectedRevision: photoRev);
+    Uint8List? logo = _schoolLogoBytes ??
+        cache.peekMemory(logoKey) ??
+        await cache.read(logoKey, expectedRevision: logoRev);
+    Uint8List? cover = _schoolCoverBytes ??
+        cache.peekMemory(coverKey) ??
+        await cache.read(coverKey, expectedRevision: coverRev);
+
+    photo ??= _decodeBase64Image(_s.person['photoBase64']) ??
         _decodeBase64Image(_s.person['photoUrl']);
     if (photo == null && _s.dashboard['atomicPortraitBundle'] is Map) {
       try {
         photo = await _s.publishedAtomicPortrait();
       } catch (_) {}
     }
-    Uint8List? logo = _schoolLogoBytes ??
-        _decodeBase64Image(
-          schoolMap['logoBase64'] ??
-              _data['schoolLogoBase64'] ??
-              _s.dashboard['schoolLogoBase64'] ??
-              schoolMap['logoUrl'] ??
-              _data['schoolLogoUrl'],
-        );
-    Uint8List? cover = _schoolCoverBytes ??
-        _decodeBase64Image(
-          schoolMap['coverBase64'] ??
-              _data['schoolCoverBase64'] ??
-              _s.dashboard['schoolCoverBase64'] ??
-              schoolMap['coverUrl'] ??
-              _data['schoolCoverUrl'],
-        );
+    logo ??= _decodeBase64Image(
+      schoolMap['logoBase64'] ??
+          _data['schoolLogoBase64'] ??
+          _s.dashboard['schoolLogoBase64'] ??
+          schoolMap['logoUrl'] ??
+          _data['schoolLogoUrl'],
+    );
+    cover ??= _decodeBase64Image(
+      schoolMap['coverBase64'] ??
+          _data['schoolCoverBase64'] ??
+          _s.dashboard['schoolCoverBase64'] ??
+          schoolMap['coverUrl'] ??
+          schoolMap['schoolCoverUrl'] ??
+          _data['schoolCoverUrl'],
+    );
+
+    if (photo != null) unawaited(cache.write(photoKey, photo, revision: photoRev));
+    if (logo != null) unawaited(cache.write(logoKey, logo, revision: logoRev));
+    if (cover != null) unawaited(cache.write(coverKey, cover, revision: coverRev));
+
     if (mounted &&
         (photo != _personPhotoBytes ||
             logo != _schoolLogoBytes ||
@@ -1310,18 +1345,27 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         try {
           final reply = await _s.schoolCall('mobile_asset', {'kind': 'photo'});
           photo = _decodeBase64Image(reply['base64']);
+          if (photo != null) {
+            unawaited(cache.write(photoKey, photo, revision: photoRev));
+          }
         } catch (_) {}
       }
       if (logo == null) {
         try {
           final reply = await _s.schoolCall('mobile_asset', {'kind': 'logo'});
           logo = _decodeBase64Image(reply['base64']);
+          if (logo != null) {
+            unawaited(cache.write(logoKey, logo, revision: logoRev));
+          }
         } catch (_) {}
       }
       if (cover == null) {
         try {
           final reply = await _s.schoolCall('mobile_asset', {'kind': 'cover'});
           cover = _decodeBase64Image(reply['base64']);
+          if (cover != null) {
+            unawaited(cache.write(coverKey, cover, revision: coverRev));
+          }
         } catch (_) {}
       }
       if (mounted && (photo != null || logo != null || cover != null)) {
@@ -1373,7 +1417,12 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       _error = nextErr;
       _loading = nextLoading;
     });
-    if (_s.connectionState == SchoolConnectionState.connected && _page == 1)
+    if (_s.connectionState == SchoolConnectionState.connected && _page == 1) {
+      unawaited(_load());
+    }
+    if (_personPhotoBytes == null || _schoolLogoBytes == null || _schoolCoverBytes == null) {
+      unawaited(_loadDashboardMedia());
+    }
       unawaited(_loadAttendance(refreshSummary: true));
   }
 
@@ -1408,6 +1457,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         });
       if (_page == 1) unawaited(_loadAttendance(refreshSummary: afterSignal));
       // Dashboard refresh never prefetches a school PDF for ID preview.
+      unawaited(_loadDashboardMedia());
       unawaited(_registerManagedNotifications().catchError((_) {}));
     } on SchoolAccessDenied catch (e) {
       if (mounted)
@@ -1527,14 +1577,18 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         capturedAt,
         mode,
       );
-      if (mounted)
+      if (mounted) {
+        final offlineOnly = (_s.attendancePending - _s.attendanceAccepted) > 0;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${mode == 'exit' ? 'Check-out' : 'Check-in'} saved on this device. School confirmation pending.',
+              offlineOnly
+                  ? '${mode == 'exit' ? 'Check-out' : 'Check-in'} saved offline. Will sync automatically.'
+                  : '${mode == 'exit' ? 'Checked out' : 'Checked in'} successfully.',
             ),
           ),
         );
+      }
       await _loadAttendance();
     } catch (e) {
       if (mounted)
@@ -2343,11 +2397,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _heading('Attendance', 'Your school day at a glance'),
-        if (_s.attendancePending > 0)
+        if (_s.attendancePending - _s.attendanceAccepted > 0)
           _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${_s.attendancePending} saved capture(s) awaiting school confirmation. Do not submit again.'),
-            if (_s.attendanceAccepted > 0)
-              Text('${_s.attendanceAccepted} accepted by server; final confirmation pending.'),
+            Text('${_s.attendancePending - _s.attendanceAccepted} offline capture(s) waiting to sync. Do not submit again.'),
           ])),
         if (_s.attendanceFailure.isNotEmpty)
           _card(Text(_s.attendanceFailure)),
@@ -2363,7 +2415,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           child:Row(children:[
             Icon(
               policy is Map && policy['verifiedAbsent']==true ? Icons.event_busy :
-              policy is Map && policy['recorded']==true ? Icons.verified :
+              (policy is Map && policy['recorded']==true) || _s.attendanceAccepted > 0 ? Icons.verified :
               _s.attendancePending>0 ? Icons.cloud_upload_outlined : Icons.fingerprint,
               size:32,color:Colors.tealAccent),
             const SizedBox(width:12),
@@ -2371,8 +2423,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
               const Text("Today's attendance",style:TextStyle(fontWeight:FontWeight.bold)),
               Text(
                 policy is Map && policy['verifiedAbsent']==true ? 'Verified absent by school' :
-                policy is Map && policy['recorded']==true ? 'Attendance captured for today' :
-                _s.attendancePending>0 ? 'Saved locally • confirmation pending' :
+                (policy is Map && policy['recorded']==true) || _s.attendanceAccepted > 0
+                    ? (_s.attendanceLockFor('exit').isNotEmpty ? 'Checked out for today' : 'Checked in for today') :
+                _s.attendancePending>0 ? 'Saved offline • waiting to sync' :
                 schoolOpen ? 'Ready for secure check-in' : 'School closed',
               ),
             ])),
@@ -3334,6 +3387,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                           ? Image.memory(
                               _schoolCoverBytes!,
                               fit: BoxFit.cover,
+                              gaplessPlayback: true,
                             )
                           : schoolCoverUrl.startsWith('http')
                               ? Image.network(
@@ -3725,6 +3779,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                         width: 28,
                         height: 28,
                         fit: BoxFit.cover,
+                        gaplessPlayback: true,
                       )
                     : logoUrl.startsWith('http')
                         ? Image.network(
@@ -4105,6 +4160,22 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
     );
   }
 
+  Uint8List? _decodeManagementImage(dynamic raw) {
+    final text = (raw ?? '').toString().trim();
+    if (text.isEmpty || text.startsWith('http://') || text.startsWith('https://')) {
+      return null;
+    }
+    try {
+      final clean = text.startsWith('data:image/')
+          ? text.substring(text.indexOf(',') + 1)
+          : text;
+      if (clean.isEmpty) return null;
+      return base64Decode(clean);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final pass = _session.pass;
@@ -4143,23 +4214,32 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: logoUrl.startsWith('http')
-                    ? Image.network(
-                        logoUrl,
-                        width: 28,
-                        height: 28,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const Icon(
-                          Icons.school_rounded,
-                          color: Color(0xFF00E6A8),
-                          size: 24,
-                        ),
-                      )
-                    : const Icon(
+                child: () {
+                  final logoBytes = _decodeManagementImage(
+                      _data['schoolLogoBase64'] ?? logoUrl);
+                  if (logoBytes != null) {
+                    return Image.memory(logoBytes,
+                        width: 28, height: 28, fit: BoxFit.cover);
+                  }
+                  if (logoUrl.startsWith('http')) {
+                    return Image.network(
+                      logoUrl,
+                      width: 28,
+                      height: 28,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(
                         Icons.school_rounded,
                         color: Color(0xFF00E6A8),
                         size: 24,
                       ),
+                    );
+                  }
+                  return const Icon(
+                    Icons.school_rounded,
+                    color: Color(0xFF00E6A8),
+                    size: 24,
+                  );
+                }(),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -4416,53 +4496,31 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
                               SizedBox(
                                 height: 112,
                                 width: double.infinity,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    DecoratedBox(
-                                      decoration: const BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Color(0xFF0A4D45),
-                                            Color(0xFF0E7C6B),
-                                            Color(0xFF145277)
-                                          ],
-                                        ),
-                                      ),
-                                      child: schoolCoverUrl.startsWith('http')
-                                          ? Image.network(schoolCoverUrl,
-                                              fit: BoxFit.cover)
-                                          : null,
+                                child: DecoratedBox(
+                                  decoration: const BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        Color(0xFF0A4D45),
+                                        Color(0xFF0E7C6B),
+                                        Color(0xFF145277)
+                                      ],
                                     ),
-                                    Padding(
-                                      padding: const EdgeInsets.all(12),
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          const Chip(
-                                            visualDensity: VisualDensity.compact,
-                                            backgroundColor: Color(0xCC041E1C),
-                                            label: Text('School Campus',
-                                                style: TextStyle(fontSize: 10.5)),
-                                          ),
-                                          Chip(
-                                            visualDensity: VisualDensity.compact,
-                                            label: Text(
-                                              isPrincipal
-                                                  ? 'PRINCIPAL'
-                                                  : 'COMMITTEE',
-                                              style: const TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w800),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
+                                  ),
+                                  child: () {
+                                    final coverBytes = _decodeManagementImage(
+                                        _data['schoolCoverBase64'] ?? schoolCoverUrl);
+                                    if (coverBytes != null) {
+                                      return Image.memory(coverBytes,
+                                          fit: BoxFit.cover);
+                                    }
+                                    if (schoolCoverUrl.startsWith('http')) {
+                                      return Image.network(schoolCoverUrl,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              const SizedBox.shrink());
+                                    }
+                                    return const SizedBox.shrink();
+                                  }(),
                                 ),
                               ),
                               Padding(
@@ -4476,28 +4534,72 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
                                       child: CircleAvatar(
                                         radius: 37,
                                         backgroundColor: const Color(0xFF041E1C),
-                                        child: CircleAvatar(
-                                          radius: 34,
-                                          backgroundColor: const Color(0xFF00D9A5)
-                                              .withValues(alpha: 0.2),
-                                          child: Text(
-                                            pass.name.isNotEmpty
-                                                ? pass.name[0].toUpperCase()
-                                                : 'M',
-                                            style: const TextStyle(
-                                                fontSize: 26,
-                                                fontWeight: FontWeight.w800,
-                                                color: Color(0xFF00D9A5)),
-                                          ),
-                                        ),
+                                        child: () {
+                                          final photoRaw = (_data['personPhotoBase64'] ??
+                                                  _data['personPhotoUrl'] ??
+                                                  _data['photoUrl'] ??
+                                                  '')
+                                              .toString()
+                                              .trim();
+                                          final photoBytes =
+                                              _decodeManagementImage(photoRaw);
+                                          if (photoBytes != null) {
+                                            return CircleAvatar(
+                                              radius: 34,
+                                              backgroundImage:
+                                                  MemoryImage(photoBytes),
+                                            );
+                                          }
+                                          if (photoRaw.startsWith('http')) {
+                                            return CircleAvatar(
+                                              radius: 34,
+                                              backgroundImage:
+                                                  NetworkImage(photoRaw),
+                                              onBackgroundImageError: (_, __) {},
+                                            );
+                                          }
+                                          return CircleAvatar(
+                                            radius: 34,
+                                            backgroundColor:
+                                                const Color(0xFF00D9A5)
+                                                    .withValues(alpha: 0.2),
+                                            child: Text(
+                                              pass.name.isNotEmpty
+                                                  ? pass.name[0].toUpperCase()
+                                                  : 'M',
+                                              style: const TextStyle(
+                                                  fontSize: 26,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Color(0xFF00D9A5)),
+                                            ),
+                                          );
+                                        }(),
                                       ),
                                     ),
                                     Transform.translate(
                                       offset: const Offset(0, -22),
-                                      child: Text(pass.name,
-                                          style: const TextStyle(
-                                              fontSize: 21,
-                                              fontWeight: FontWeight.w800)),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(pass.name,
+                                              style: const TextStyle(
+                                                  fontSize: 21,
+                                                  fontWeight: FontWeight.w800)),
+                                          const SizedBox(height: 6),
+                                          Chip(
+                                            visualDensity: VisualDensity.compact,
+                                            label: Text(
+                                              isPrincipal
+                                                  ? 'PRINCIPAL'
+                                                  : 'COMMITTEE',
+                                              style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ],
                                 ),
