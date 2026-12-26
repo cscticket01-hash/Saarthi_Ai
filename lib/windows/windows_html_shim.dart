@@ -111,15 +111,25 @@ class _PersistentStorage extends MapBase<String, String> {
     } catch (_) {}
   }
 
-  Timer? _saveTimer;
+  bool _saving = false;
+  bool _dirty = false;
   void _save() {
-    _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 300), () {
-      try {
-        final payload = jsonEncode(_values);
-        unawaited(_file.writeAsString(payload).catchError((_) => _file));
-      } catch (_) {}
-    });
+    _dirty = true;
+    if (_saving) return;
+    _saving = true;
+    unawaited(_flushAsync());
+  }
+
+  Future<void> _flushAsync() async {
+    try {
+      while (_dirty) {
+        _dirty = false;
+        await _file.writeAsString(jsonEncode(_values));
+      }
+    } catch (_) {
+    } finally {
+      _saving = false;
+    }
   }
 
   @override

@@ -101,7 +101,7 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
     SchoolCloudEngine.unmount(engine);
     WindowsDailyAccessGuard.uninstall(_dailyAdmissionBlocked);
     engine.removeListener(updated);
-    if (widget.engine == null) engine.dispose();
+    engine.dispose();
     WindowsSyncEngine.instance.state.removeListener(updated);
     WindowsServiceStatus.instance.removeListener(updated);
     ManagedSchoolSession.changed.removeListener(sessionChanged);
