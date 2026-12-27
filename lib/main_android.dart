@@ -1233,7 +1233,12 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     );
     Widget inner;
     if (bytes != null) {
-      inner = Image.memory(bytes, fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback);
+      inner = Image.memory(
+        bytes,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => fallback,
+      );
     } else if (url.startsWith('http')) {
       inner = Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback);
     } else {
@@ -3337,8 +3342,14 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     final schoolMap = _data['school'] is Map
         ? _data['school'] as Map
         : (_s.dashboard['school'] is Map ? _s.dashboard['school'] as Map : const {});
-    final schoolCoverUrl =
-        (schoolMap['coverUrl'] ?? schoolMap['schoolPhotoUrl'] ?? '').toString().trim();
+    final schoolCoverUrl = (schoolMap['coverUrl'] ??
+            schoolMap['schoolCoverUrl'] ??
+            schoolMap['schoolPhotoUrl'] ??
+            _data['schoolCoverUrl'] ??
+            _s.dashboard['schoolCoverUrl'] ??
+            '')
+        .toString()
+        .trim();
     final studentUid = (person['studentUid'] ?? '').toString().trim();
     final hostel = person['hostelFacility'] == true ||
             person['hostel'] == true ||
@@ -3461,12 +3472,33 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           ] else ...[
             _fbProfileRow(Icons.work_outline, 'Designation',
                 '${person['designation'] ?? (_teacher ? 'Teacher' : 'Staff')}'),
+            if ((person['fatherName']?.toString().trim() ?? '').isNotEmpty)
+              _fbProfileRow(Icons.family_restroom_outlined, "Father's Name",
+                  person['fatherName'].toString().trim()),
             if ((person['subject']?.toString().trim() ?? '').isNotEmpty)
               _fbProfileRow(Icons.menu_book_outlined, 'Subject',
                   person['subject'].toString()),
             if ((person['qualification']?.toString().trim() ?? '').isNotEmpty)
               _fbProfileRow(Icons.workspace_premium_outlined, 'Qualification',
                   person['qualification'].toString()),
+            if ((person['joiningDate']?.toString().trim() ?? '').isNotEmpty)
+              _fbProfileRow(Icons.event_available_outlined, 'Joining Date',
+                  person['joiningDate'].toString().trim()),
+            if ((person['basicSalary'] ?? person['salary'])?.toString().trim().isNotEmpty ?? false)
+              _fbProfileRow(Icons.currency_rupee_rounded, 'Fixed Monthly Salary',
+                  '₹${(person['basicSalary'] ?? person['salary']).toString().trim()} / month'),
+            if ((person['religion']?.toString().trim() ?? '').isNotEmpty)
+              _fbProfileRow(Icons.auto_awesome_outlined, 'Religion',
+                  person['religion'].toString().trim()),
+            if ((person['caste']?.toString().trim() ?? '').isNotEmpty)
+              _fbProfileRow(Icons.badge_outlined, 'Caste',
+                  person['caste'].toString().trim()),
+            if ((person['aadhaarNumber'] ?? person['aadharNumber'])?.toString().trim().isNotEmpty ?? false)
+              _fbProfileRow(Icons.credit_card_outlined, 'Aadhaar Number',
+                  (person['aadhaarNumber'] ?? person['aadharNumber']).toString().trim()),
+            if ((person['panNumber']?.toString().trim() ?? '').isNotEmpty)
+              _fbProfileRow(Icons.assignment_ind_outlined, 'PAN Number',
+                  person['panNumber'].toString().trim()),
           ],
           _fbProfileRow(Icons.cake_outlined, 'Date of Birth',
               '${person['dob'] ?? person['dateOfBirth'] ?? '—'}'),
@@ -3652,16 +3684,72 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         (r) {
           final netVal = r['amount'] ?? r['netSalary'] ?? r['paidAmount'] ??
               (r['netPaise'] is num ? ((r['netPaise'] as num) / 100).round() : 0);
+          final basicPaise = ((r['approvedBasePaise'] ?? r['basicPaise']) as num?)?.toInt();
+          final bonusPaise = (((r['allowancePaise'] as num?)?.toInt() ?? 0) +
+              ((r['additionalAllowancePaise'] as num?)?.toInt() ?? 0) +
+              ((r['bonusPaise'] as num?)?.toInt() ?? 0) +
+              ((r['overtimePaise'] as num?)?.toInt() ?? 0));
+          final dedPaise = (r['deductionPaise'] as num?)?.toInt() ?? 0;
           final paidPaise = r['paidPaise'] is num ? (r['paidPaise'] as num).toInt() : null;
           final netPaise = r['netPaise'] is num ? (r['netPaise'] as num).toInt() : null;
+          final isCorrected = (r['paymentCorrections'] as List?)?.isNotEmpty == true;
+          final lastPayment = (r['payments'] as List?)?.whereType<Map>().lastOrNull;
+          final note = (lastPayment?['reference'] ?? r['note'] ?? '').toString().trim();
           final paidText = paidPaise != null && netPaise != null && paidPaise < netPaise
-              ? ' • Paid: INR ${(paidPaise / 100).round()} • Balance: INR ${((netPaise - paidPaise) / 100).round()}'
+              ? ' • Paid: ₹${(paidPaise / 100).round()} • Balance: ₹${((netPaise - paidPaise) / 100).round()}'
               : '';
           return _card(
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text('INR $netVal'),
-              subtitle: Text('${r['month'] ?? ''} • ${r['status'] ?? 'Pending'}$paidText'),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '₹$netVal',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    if (isCorrected)
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.lightBlueAccent.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'Salary Corrected',
+                          style: TextStyle(fontSize: 10.5, color: Colors.lightBlueAccent, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    Chip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text('${r['status'] ?? 'Pending'}'),
+                    ),
+                  ],
+                ),
+                Text(
+                  '${r['month'] ?? ''}$paidText',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                ),
+                if (basicPaise != null && basicPaise > 0) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Base: ₹${(basicPaise / 100).round()}'
+                    '${bonusPaise > 0 ? ' • Bonus/Allow: +₹${(bonusPaise / 100).round()}' : ''}'
+                    '${dedPaise > 0 ? ' • Deductions: -₹${(dedPaise / 100).round()}' : ''}',
+                    style: const TextStyle(color: Colors.white60, fontSize: 12),
+                  ),
+                ],
+                if (note.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Note: $note',
+                    style: const TextStyle(color: Color(0xFF2DD4BF), fontSize: 12),
+                  ),
+                ],
+              ],
             ),
           );
         },
@@ -3902,11 +3990,28 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
   bool _loading = true;
   bool _attendanceBusy = false;
   Map<String, dynamic> _data = {};
+  Uint8List? _mgmtCoverBytes;
+  Uint8List? _mgmtPhotoBytes;
+
+  void _syncMgmtMediaCache() {
+    final schoolCoverUrl = (_data['schoolCoverUrl'] ?? '').toString().trim();
+    final nextCover = _decodeManagementImage(_data['schoolCoverBase64'] ?? schoolCoverUrl);
+    if (nextCover != null) _mgmtCoverBytes = nextCover;
+    final photoRaw = (_data['personPhotoBase64'] ??
+            _data['personPhotoUrl'] ??
+            _data['photoUrl'] ??
+            '')
+        .toString()
+        .trim();
+    final nextPhoto = _decodeManagementImage(photoRaw);
+    if (nextPhoto != null) _mgmtPhotoBytes = nextPhoto;
+  }
 
   @override
   void initState() {
     super.initState();
     _data = Map<String, dynamic>.from(_session.monitorData);
+    _syncMgmtMediaCache();
     unawaited(_refresh());
   }
 
@@ -3917,6 +4022,7 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
       if (!mounted) return;
       setState(() {
         _data = fresh;
+        _syncMgmtMediaCache();
         _loading = false;
       });
     } on ManagementPassRevokedException catch (e) {
@@ -4507,11 +4613,12 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
                                     ),
                                   ),
                                   child: () {
-                                    final coverBytes = _decodeManagementImage(
-                                        _data['schoolCoverBase64'] ?? schoolCoverUrl);
-                                    if (coverBytes != null) {
-                                      return Image.memory(coverBytes,
-                                          fit: BoxFit.cover);
+                                    if (_mgmtCoverBytes != null) {
+                                      return Image.memory(
+                                        _mgmtCoverBytes!,
+                                        fit: BoxFit.cover,
+                                        gaplessPlayback: true,
+                                      );
                                     }
                                     if (schoolCoverUrl.startsWith('http')) {
                                       return Image.network(schoolCoverUrl,
@@ -4541,13 +4648,15 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
                                                   '')
                                               .toString()
                                               .trim();
-                                          final photoBytes =
-                                              _decodeManagementImage(photoRaw);
-                                          if (photoBytes != null) {
-                                            return CircleAvatar(
-                                              radius: 34,
-                                              backgroundImage:
-                                                  MemoryImage(photoBytes),
+                                          if (_mgmtPhotoBytes != null) {
+                                            return ClipOval(
+                                              child: Image.memory(
+                                                _mgmtPhotoBytes!,
+                                                width: 68,
+                                                height: 68,
+                                                fit: BoxFit.cover,
+                                                gaplessPlayback: true,
+                                              ),
                                             );
                                           }
                                           if (photoRaw.startsWith('http')) {
@@ -4628,6 +4737,24 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
                               Text(
                                   'School: ${_session.schoolName.isNotEmpty ? _session.schoolName : pass.schoolId}',
                                   style: const TextStyle(color: Colors.white70)),
+                              if ((_data['fatherName']?.toString().trim() ?? '').isNotEmpty)
+                                Text("Father's Name: ${_data['fatherName']}",
+                                    style: const TextStyle(color: Colors.white70)),
+                              if ((_data['subject']?.toString().trim() ?? '').isNotEmpty)
+                                Text('Subject: ${_data['subject']}',
+                                    style: const TextStyle(color: Colors.white70)),
+                              if ((_data['qualification']?.toString().trim() ?? '').isNotEmpty)
+                                Text('Qualification: ${_data['qualification']}',
+                                    style: const TextStyle(color: Colors.white70)),
+                              if ((_data['joiningDate']?.toString().trim() ?? '').isNotEmpty)
+                                Text('Joining Date: ${_data['joiningDate']}',
+                                    style: const TextStyle(color: Colors.white70)),
+                              if ((_data['mobile'] ?? _data['phone'])?.toString().trim().isNotEmpty ?? false)
+                                Text('Mobile: +91 ${_data['mobile'] ?? _data['phone']}',
+                                    style: const TextStyle(color: Colors.white70)),
+                              if ((_data['address']?.toString().trim() ?? '').isNotEmpty)
+                                Text('Address: ${_data['address']}',
+                                    style: const TextStyle(color: Colors.white70)),
                             ],
                           ),
                         ),

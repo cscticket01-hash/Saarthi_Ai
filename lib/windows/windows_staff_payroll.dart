@@ -1157,7 +1157,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       setState(()=>_error='This employee has no eligible school working days in $month. Review joining / contract dates.');
       return;
     }
-    final fallbackBasic=((person['basicSalary']??person['salary']) as num?)?.toDouble()??0;
+    final fallbackBasic = double.tryParse((person['basicSalary'] ?? person['salary'])?.toString().trim() ?? '') ?? 0;
     final effectiveBasic=template!=null
         ?WindowsEmploymentSalaryProfile.effectiveBasicPaise(template,month)
         :(fallbackBasic*100).round();
@@ -1979,9 +1979,22 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
   @override
   Widget build(BuildContext context) {WindowsAppearance.watch(context);
     final rows=_monthRows;
-    final net=rows.fold<int>(0,(v,r)=>v+StaffPayroll.total(r));
+    var net=rows.fold<int>(0,(v,r)=>v+StaffPayroll.total(r));
     final paid=rows.fold<int>(0,(v,r)=>v+StaffPayroll.paid(r));
-    final deductions=rows.fold<int>(0,(v,r)=>v+((r['deductionPaise'] as num?)?.toInt() ?? 0));
+    var deductions=rows.fold<int>(0,(v,r)=>v+((r['deductionPaise'] as num?)?.toInt() ?? 0));
+    final monthKey = StaffPayroll.monthKey(_month);
+    for (final person in _staff) {
+      if (rows.any((r) => StaffPayroll._matchesEmployee(r, person))) continue;
+      final preset = _structures[person['id']?.toString() ?? ''];
+      if (preset == null) continue;
+      final raw = WindowsEmploymentSalaryProfile.effectiveBasicPaise(preset, monthKey);
+      final basic = raw > 0 ? raw : ((preset['basicPaise'] as num?)?.toInt() ?? 0);
+      if (basic <= 0) continue;
+      final allow = (preset['allowancePaise'] as num?)?.toInt() ?? 0;
+      final ded = (preset['deductionPaise'] as num?)?.toInt() ?? 0;
+      net += (basic + allow - ded) < 0 ? 0 : (basic + allow - ded);
+      deductions += ded;
+    }
     final paidCount=rows.where((r)=>StaffPayroll.paid(r)>=StaffPayroll.total(r)).length;
     final people=_staff.where((s){
       final cat = StaffPayroll.displayCategory(s);

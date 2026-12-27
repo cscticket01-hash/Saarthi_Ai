@@ -99,7 +99,9 @@ class _WindowsStoreExtraFeesScreenState
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
-      final catalog = rawItems;
+      final catalog = (!catalogDoc.exists && rawItems.isEmpty)
+          ? _defaultCatalog.map((e) => Map<String, dynamic>.from(e)).toList()
+          : rawItems;
 
       final sales = salesSnap.docs
           .map((d) => {'id': d.id, ...d.data()})
@@ -171,12 +173,30 @@ class _WindowsStoreExtraFeesScreenState
         discountPaise: _discountPaise,
       );
 
+  int? _maxStockFor(String id, String category) {
+    if (category == 'Event Fee') return null;
+    for (final item in _catalog) {
+      if (item['id']?.toString() == id && item.containsKey('stockQty')) {
+        return (item['stockQty'] as num?)?.toInt() ?? 0;
+      }
+    }
+    return null;
+  }
+
   void _addItemToCart(Map<String, dynamic> item) {
     final id = item['id']?.toString() ?? item['name']?.toString() ?? '';
     final name = item['name']?.toString() ?? 'ITEM';
     final category = item['category']?.toString() ?? 'Store Item';
     final pricePaise = WindowsCalculationEngine.parseRupeesToPaise(item['price']);
     final costPaise = WindowsCalculationEngine.parseRupeesToPaise(item['costPrice'] ?? 0);
+    final maxStock = _maxStockFor(id, category);
+    final currentQty = _cart[id]?.qty ?? 0;
+    if (maxStock != null && currentQty + 1 > maxStock) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Only $maxStock in stock for $name.')),
+      );
+      return;
+    }
     setState(() {
       final existing = _cart[id];
       if (existing != null) {
@@ -269,7 +289,7 @@ class _WindowsStoreExtraFeesScreenState
     if (!_walkInMode && _selectedStudent == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Student select karein ya "Walk-in / Without Student" ON karein.'),
+          content: Text('Select a student or turn ON "Walk-in / No Student".'),
         ),
       );
       return;
@@ -283,7 +303,7 @@ class _WindowsStoreExtraFeesScreenState
     final summary = _billSummary;
     if (summary.netPayablePaise <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Total amount ₹0 se zyada hona chahiye.')),
+        const SnackBar(content: Text('Total amount must be greater than ₹0.')),
       );
       return;
     }
@@ -292,8 +312,16 @@ class _WindowsStoreExtraFeesScreenState
     try {
       final db = FirebaseFirestore.instance;
       final now = DateTime.now();
-      final receiptNo =
-          'EXT-${now.year}${now.month.toString().padLeft(2, '0')}-${(_sales.length + 1).toString().padLeft(4, '0')}';
+      final prefix = 'EXT-${now.year}${now.month.toString().padLeft(2, '0')}-';
+      var maxSeq = 0;
+      for (final s in _sales) {
+        final rNo = s['receiptNumber']?.toString() ?? '';
+        if (rNo.startsWith(prefix)) {
+          final seq = int.tryParse(rNo.substring(prefix.length)) ?? 0;
+          if (seq > maxSeq) maxSeq = seq;
+        }
+      }
+      final receiptNo = '$prefix${(maxSeq + 1).toString().padLeft(4, '0')}';
       final paymentDate =
           '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
 
@@ -656,11 +684,56 @@ class _WindowsStoreExtraFeesScreenState
         'deleted': true,
         'deletedAt': DateTime.now().toIso8601String(),
       });
+      final saleItems = (sale['items'] as List? ?? const []).whereType<Map>();
+      final updatedCatalog = _catalog.map((e) => Map<String, dynamic>.from(e)).toList();
+      var stockRestored = false;
+      for (final line in saleItems) {
+        if (line['category']?.toString() == 'Event Fee') continue;
+        final itemId = line['id']?.toString() ?? '';
+        final qty = (line['qty'] as num?)?.toInt() ?? 0;
+        if (qty <= 0 || itemId.isEmpty) continue;
+        final idx = updatedCatalog.indexWhere((c) => c['id']?.toString() == itemId);
+        if (idx >= 0 && updatedCatalog[idx].containsKey('stockQty')) {
+          final currentStock = (updatedCatalog[idx]['stockQty'] as num?)?.toInt() ?? 0;
+          updatedCatalog[idx]['stockQty'] = currentStock + qty;
+          stockRestored = true;
+        }
+      }
+      if (stockRestored) {
+        await db
+            .collection('school_settings')
+            .doc('store_extra_fees_catalog')
+            .set({'items': updatedCatalog, 'updatedAt': DateTime.now().toIso8601String()});
+      }
     });
     try {
       WindowsSyncEngine.instance.scheduleSoon();
     } catch (_) {}
     await _loadData();
+  }
+
+  Future<void> _deleteCatalogItem(Map<String, dynamic> item) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${item['name'] ?? 'Item'}?'),
+        content: const Text('Are you sure you want to remove this item from the catalog?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (!await WindowsDeletePassword.verifyWithDialog(context) || !mounted) {
+      return;
+    }
+    final next = _catalog.where((e) => e['id'] != item['id']).toList();
+    await _saveCatalog(next);
   }
 
   @override
@@ -673,7 +746,6 @@ class _WindowsStoreExtraFeesScreenState
     final now = DateTime.now();
     final todayKey =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
 
     final todayPaise = WindowsCalculationEngine.summarizeFeeRecords(
       payments: _sales.where((s) => s['paymentDate'] == todayKey),
@@ -985,7 +1057,7 @@ class _WindowsStoreExtraFeesScreenState
                     child: _cart.isEmpty
                         ? Center(
                             child: Text(
-                              'Left side se items ya event fee tap karein.',
+                              'Tap items or event fees from the left panel.',
                               style: TextStyle(
                                 color: WindowsAppearance.foreground(Colors.white54),
                               ),
@@ -1019,7 +1091,16 @@ class _WindowsStoreExtraFeesScreenState
                                       Text('${line.qty}', style: const TextStyle(fontWeight: FontWeight.w700)),
                                       IconButton(
                                         icon: const Icon(Icons.add_circle_outline, size: 18),
-                                        onPressed: () => setState(() => line.qty++),
+                                        onPressed: () {
+                                          final maxStock = _maxStockFor(line.id, line.category);
+                                          if (maxStock != null && line.qty + 1 > maxStock) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(content: Text('Only $maxStock in stock for ${line.name}.')),
+                                            );
+                                            return;
+                                          }
+                                          setState(() => line.qty++);
+                                        },
                                       ),
                                     ],
                                   ),
@@ -1139,12 +1220,7 @@ class _WindowsStoreExtraFeesScreenState
                                 IconButton(
                                   icon: const Icon(Icons.delete_outline,
                                       size: 18, color: Colors.redAccent),
-                                  onPressed: () {
-                                    final next = _catalog
-                                        .where((e) => e['id'] != item['id'])
-                                        .toList();
-                                    _saveCatalog(next);
-                                  },
+                                  onPressed: () => _deleteCatalogItem(item),
                                 ),
                               ],
                             ),
@@ -1174,7 +1250,7 @@ class _WindowsStoreExtraFeesScreenState
                     child: _sales.isEmpty
                         ? Center(
                             child: Text(
-                              'Abhi tak koi sale/extra fee receipt nahi bani hai.',
+                              'No store or extra fee receipts recorded yet.',
                               style: TextStyle(
                                 color: WindowsAppearance.foreground(Colors.white54),
                               ),
