@@ -1,6 +1,12 @@
 'use strict';
 const {createHash, randomUUID} = require('node:crypto');
 const {createManagedSupport,SUPPORT_ACTIONS}=require('./managed-support');
+const {
+  RateLimiter,
+  createBillingOrder,
+  getBillingEntitlements,
+} = require('./payment-gateway');
+const _billingLimiter = new RateLimiter({ windowMs: 60000, maxRequests: 25 });
 const schoolPattern = /^vs-[a-f0-9]{32}$/;
 // Original Apps Script uses its existing provisioned monitor account.
 // This route grants support operations only, never a central school session.
@@ -138,6 +144,27 @@ function createSchoolCloud({auth, db, projectId, clientIds, fetchImpl = fetch, v
       return licenseStatus();
     }
     if (b.action === 'installation/status') return licenseStatus();
+    if (b.action === 'billing/catalog' || b.action === 'billing/entitlements') {
+      return { success: true, schoolId: member.schoolId, ...(await getBillingEntitlements({ db, schoolId: member.schoolId })) };
+    }
+    if (b.action === 'billing/create-order') {
+      const rl = _billingLimiter.check(member.schoolId);
+      if (!rl.allowed) deny(429, 'Too many billing requests. Please wait a moment and try again.');
+      const res = await createBillingOrder({
+        db,
+        schoolId: member.schoolId,
+        sku: b.sku,
+        idempotencyKey: b.idempotencyKey,
+      });
+      return { success: true, schoolId: member.schoolId, ...res };
+    }
+    if (b.action === 'billing/order-status') {
+      const orderId = String(b.orderId || '').trim();
+      if (!orderId.startsWith(member.schoolId + '_')) deny(403, 'Order belongs to another school.');
+      const snap = await db.doc('payment_orders/' + orderId).get();
+      if (!snap.exists) deny(404, 'Order not found.');
+      return { success: true, order: snap.data() };
+    }
     if (b.action === 'complaint/create') {
       const message = String(b.message || '').trim();
       if (message.length < 3 || message.length > 3000) deny(400,'Invalid complaint');
