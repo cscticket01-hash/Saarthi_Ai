@@ -1899,14 +1899,25 @@ Widget _wrapWindowsAdminModule(Widget page, {WindowsAdminPage? activePage, VoidC
   return Builder(
     builder: (moduleContext) => WindowsAdminDrawerScope(
       openDrawer: () async {
-        final selection = await _showWindowsAdminDrawer(moduleContext, allowAnalytics: onAnalytics != null, activePage: activePage);
+        final selection = await _showWindowsAdminDrawer(moduleContext, allowAnalytics: true, activePage: activePage);
         if (!moduleContext.mounted) return;
         if (selection == _WindowsAdminDrawerAction.logout) {
           await _windowsConfirmLogout(moduleContext);
           return;
         }
         if (selection == _WindowsAdminDrawerAction.analytics) {
-          onAnalytics?.call();
+          if (onAnalytics != null) {
+            onAnalytics();
+          } else {
+            await Navigator.of(moduleContext).pushReplacement(
+              MaterialPageRoute<void>(
+                builder: (ctx) {
+                  WindowsAppearance.watch(ctx);
+                  return const WindowsAdminAccessGate(child: AdminAnalyticsScreen());
+                },
+              ),
+            );
+          }
           return;
         }
         if (selection is! WindowsAdminPage) return;
@@ -8653,7 +8664,19 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
 
       WindowsAdminSecurity.clearPanelSession();
       await Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return _wrapWindowsAdminModule(page, activePage: activePage); }),
+        MaterialPageRoute<void>(builder: (appearanceContext) {
+          WindowsAppearance.watch(appearanceContext);
+          return _wrapWindowsAdminModule(page, activePage: activePage, onAnalytics: () {
+            Navigator.of(appearanceContext).pushReplacement(
+              MaterialPageRoute<void>(
+                builder: (ctx) {
+                  WindowsAppearance.watch(ctx);
+                  return const WindowsAdminAccessGate(child: AdminAnalyticsScreen());
+                },
+              ),
+            );
+          });
+        }),
       );
     } finally {
       _analyticsNavBusy = false;
@@ -12364,6 +12387,20 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
               ),
                   const Spacer(),
               TextButton.icon(
+                onPressed: _activeStudentId == null
+                    ? null
+                    : () => _openSpecialFeeOrDonationDialog(isDonation: false),
+                icon: const Icon(Icons.check_box_outlined, size: 15, color: Colors.orangeAccent),
+                label: const Text('Fine', style: TextStyle(fontSize: 12, color: Colors.orangeAccent)),
+              ),
+              TextButton.icon(
+                onPressed: _activeStudentId == null
+                    ? null
+                    : () => _openSpecialFeeOrDonationDialog(isDonation: true),
+                icon: const Icon(Icons.check_box_outlined, size: 15, color: Color(0xFF00C896)),
+                label: const Text('Donation', style: TextStyle(fontSize: 12, color: Color(0xFF00C896))),
+              ),
+              TextButton.icon(
                 onPressed: () async {
                   await Navigator.push(
                     context,
@@ -12430,6 +12467,18 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                   ),
                 ),
               ),
+              if (_activeFeeStudent != null && WindowsCalculationEngine.isStudentRewardActive(_activeFeeStudent!))
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Chip(
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: const Color(0xFF00A884).withValues(alpha: 0.18),
+                    label: Text(
+                      'Reward Free till ${_activeFeeStudent!['rewardFreeUntil']}',
+                      style: const TextStyle(fontSize: 10.5, color: Color(0xFF55E7D4), fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -13158,6 +13207,256 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     );
   }
 
+  Future<void> _openSpecialFeeOrDonationDialog({required bool isDonation}) async {
+    final student = _activeFeeStudent;
+    final studentId = _activeStudentId;
+    if (student == null || studentId == null) return;
+    final amountCtrl = TextEditingController();
+    final itemsCtrl = TextEditingController();
+    final remarksCtrl = TextEditingController();
+    var mode = 'Cash';
+    var saving = false;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF172030)),
+          title: Text(
+            isDonation
+                ? 'Collect Donation • ${student['name'] ?? ''}'
+                : 'Punishment / Damage Fine • ${student['name'] ?? ''}',
+          ),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: isDonation ? 'Donation Amount (₹) *' : 'Fine Amount (₹) *',
+                    prefixText: '₹ ',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (isDonation) ...[
+                  TextField(
+                    controller: itemsCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Donation Items / Received (optional)',
+                      hintText: 'e.g. Books, Fan, Cash',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: remarksCtrl,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    labelText: isDonation ? 'Donation Remarks' : 'Reason / What was broken *',
+                    hintText: isDonation
+                        ? 'Optional note'
+                        : 'e.g. Broke classroom chair during fight',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: mode,
+                  decoration: const InputDecoration(labelText: 'Payment Mode'),
+                  items: const [
+                    DropdownMenuItem(value: 'Cash', child: Text('Cash')),
+                    DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+                    DropdownMenuItem(value: 'Bank transfer', child: Text('Bank transfer')),
+                  ],
+                  onChanged: saving ? null : (v) => setDlg(() => mode = v ?? 'Cash'),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(err!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final paise = WindowsCalculationEngine.parseRupeesToPaise(amountCtrl.text);
+                      final remarks = remarksCtrl.text.trim();
+                      if (paise <= 0 && (!isDonation || itemsCtrl.text.trim().isEmpty)) {
+                        setDlg(() => err = 'Enter a valid amount.');
+                        return;
+                      }
+                      if (!isDonation && remarks.isEmpty) {
+                        setDlg(() => err = 'Remarks are required for punishment / damage fine.');
+                        return;
+                      }
+                      setDlg(() { saving = true; err = null; });
+                      try {
+                        final now = DateTime.now();
+                        final prefix = isDonation ? 'DON' : 'FINE';
+                        final receiptNo = '$prefix-${now.year}${now.month.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
+                        await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+                          await FirebaseFirestore.instance.collection('fee_payments').add({
+                            'paymentCategory': isDonation ? 'donation' : 'fine',
+                            'receiptNumber': receiptNo,
+                            'receiptNo': receiptNo,
+                            'studentId': studentId,
+                            'studentName': student['name']?.toString() ?? '',
+                            'class': student['class']?.toString() ?? '',
+                            'rollNo': student['rollNo']?.toString() ?? '',
+                            'amount': paise / 100.0,
+                            'paymentMode': mode,
+                            'paymentDate': '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+                            'monthKey': _selectedMonth,
+                            'remarks': remarks,
+                            if (isDonation) 'donationItems': itemsCtrl.text.trim(),
+                            'createdAtIso': now.toIso8601String(),
+                          });
+                        });
+                        try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                isDonation
+                                    ? 'Donation saved ($receiptNo).'
+                                    : 'Fine recorded ($receiptNo).',
+                              ),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) setDlg(() { saving = false; err = '$e'; });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    amountCtrl.dispose();
+    itemsCtrl.dispose();
+    remarksCtrl.dispose();
+  }
+
+  Future<void> _openPaidRewardDonationWindow({
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> students,
+    required Map<String, dynamic>? Function(QueryDocumentSnapshot<Map<String, dynamic>>) ledgerForStudent,
+  }) async {
+    final paidStudents = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    for (final s in students) {
+      final l = ledgerForStudent(s);
+      final exp = _toDouble(l?['expectedAmount']);
+      final pd = _toDouble(l?['totalPaid']);
+      if (exp > 0 && pd >= exp) paidStudents.add(s);
+    }
+    final paySnap = await FirebaseFirestore.instance
+        .collection('fee_payments')
+        .where('paymentCategory', isEqualTo: 'donation')
+        .get();
+    final donationsByStudent = <String, List<Map<String, dynamic>>>{};
+    for (final d in paySnap.docs) {
+      final data = d.data();
+      if (data['deleted'] == true || data['_syncDeleted'] == true) continue;
+      final sid = data['studentId']?.toString() ?? '';
+      donationsByStudent.putIfAbsent(sid, () => []).add(data);
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF172030)),
+          title: Text('Paid Students • Reward & Donation (${paidStudents.length})'),
+          content: SizedBox(
+            width: 820,
+            height: 480,
+            child: paidStudents.isEmpty
+                ? const Center(child: Text('No paid students found for this month.'))
+                : ListView.separated(
+                    itemCount: paidStudents.length,
+                    separatorBuilder: (_, __) => const Divider(color: Colors.white12),
+                    itemBuilder: (_, i) {
+                      final s = paidStudents[i];
+                      final d = s.data();
+                      final sid = s.id;
+                      final donations = donationsByStudent[sid] ?? const [];
+                      final donationText = donations.isEmpty
+                          ? 'No donation'
+                          : donations
+                              .map((dn) => '₹${dn['amount'] ?? 0} ${dn['donationItems'] ?? dn['remarks'] ?? ''}'.trim())
+                              .join(' • ');
+                      final rewardActive = WindowsCalculationEngine.isStudentRewardActive(d);
+                      final rewardUntil = d['rewardFreeUntil']?.toString() ?? '';
+                      return ListTile(
+                        title: Text(
+                          '${d['name'] ?? ''} (${d['class'] ?? ''} • Roll ${d['rollNo'] ?? ''})',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          'Donation: $donationText${rewardActive ? '\nReward Active: Free monthly fee till $rewardUntil' : ''}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: rewardActive ? const Color(0xFF55E7D4) : Colors.white70,
+                          ),
+                        ),
+                        trailing: Wrap(
+                          spacing: 6,
+                          children: [
+                            OutlinedButton(
+                              onPressed: () async {
+                                final until = WindowsCalculationEngine.computeRewardFreeUntil(1);
+                                await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+                                  await FirebaseFirestore.instance
+                                      .collection('students_directory')
+                                      .doc(sid)
+                                      .update({'rewardFreeUntil': until, 'rewardMonths': 1});
+                                });
+                                d['rewardFreeUntil'] = until;
+                                setDlg(() {});
+                              },
+                              child: const Text('+1M Reward'),
+                            ),
+                            FilledButton.tonal(
+                              onPressed: () async {
+                                final until = WindowsCalculationEngine.computeRewardFreeUntil(2);
+                                await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+                                  await FirebaseFirestore.instance
+                                      .collection('students_directory')
+                                      .doc(sid)
+                                      .update({'rewardFreeUntil': until, 'rewardMonths': 2});
+                                });
+                                d['rewardFreeUntil'] = until;
+                                setDlg(() {});
+                              },
+                              child: const Text('+2M Reward'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {WindowsAppearance.watch(context);
     if (FirebaseFirestore.instance.activeProfileId != _feesOriginProfile) {
@@ -13383,6 +13682,10 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                         _summaryCard(
                           title: 'Paid',
                           count: paidCount,
+                          onTap: () => _openPaidRewardDonationWindow(
+                            students: filtered,
+                            ledgerForStudent: ledgerForStudent,
+                          ),
                           icon: Icons.check_circle_rounded,
                           color: WindowsAppearance.foreground(const Color(0xFF00A884)),
                         ),

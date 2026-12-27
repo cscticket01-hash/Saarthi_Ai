@@ -2089,6 +2089,95 @@ class _WindowsSupportScreenState extends State<WindowsSupportScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: FirebaseFirestore.instance.collection('student_complaints').snapshots(),
+                builder: (context, snap) {
+                  final docs = (snap.data?.docs ?? const [])
+                      .where((d) => d.data()['deleted'] != true)
+                      .toList();
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 20),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Student Complaints Inbox (${docs.length})',
+                            style: const TextStyle(fontFamily: 'Segoe UI', fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 8),
+                          if (docs.isEmpty)
+                            const Text('No student complaints received yet.')
+                          else
+                            for (final d in docs.take(25)) ...[
+                              Builder(builder: (context) {
+                                final data = d.data();
+                                final reply = data['reply']?.toString().trim() ?? '';
+                                return ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(
+                                    '${data['studentName'] ?? 'Student'} • Class ${data['studentClass'] ?? '-'} • Roll ${data['studentRoll'] ?? '-'}',
+                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                                  ),
+                                  subtitle: Text(
+                                    '${data['message'] ?? ''}${reply.isNotEmpty ? '\nReply: $reply' : ''}',
+                                  ),
+                                  trailing: FilledButton.tonal(
+                                    onPressed: () async {
+                                      final ctrl = TextEditingController(text: reply);
+                                      final saved = await showDialog<bool>(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          title: Text('Reply to ${data['studentName'] ?? 'Student'}'),
+                                          content: SizedBox(
+                                            width: 420,
+                                            child: TextField(
+                                              controller: ctrl,
+                                              maxLines: 3,
+                                              decoration: const InputDecoration(
+                                                labelText: 'Reply message *',
+                                                border: OutlineInputBorder(),
+                                              ),
+                                            ),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () => Navigator.pop(ctx, false),
+                                              child: const Text('Cancel'),
+                                            ),
+                                            FilledButton(
+                                              onPressed: () => Navigator.pop(ctx, true),
+                                              child: const Text('Send Reply'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      final text = ctrl.text.trim();
+                                      ctrl.dispose();
+                                      if (saved == true && text.isNotEmpty) {
+                                        await FirebaseFirestore.instance
+                                            .collection('student_complaints')
+                                            .doc(d.id)
+                                            .set({
+                                          'reply': text,
+                                          'status': 'replied',
+                                          'repliedAt': DateTime.now().toIso8601String(),
+                                        }, SetOptions(merge: true));
+                                      }
+                                    },
+                                    child: Text(reply.isEmpty ? 'Reply' : 'Edit Reply'),
+                                  ),
+                                );
+                              }),
+                              const Divider(height: 8),
+                            ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
               const Text(
                 'Contact the developer',
                 style: TextStyle(fontFamily: 'Segoe UI', fontSize: 25, fontWeight: FontWeight.bold),

@@ -183,15 +183,6 @@ class _MobileAppUpdateScreenState extends State<MobileAppUpdateScreen> {
                           fontSize: 13.5,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: togglePause,
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                          minimumSize: const Size(0, 26),
-                        ),
-                        child: Text(paused ? 'Resume' : 'Pause', style: const TextStyle(fontSize: 11.5)),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 10),

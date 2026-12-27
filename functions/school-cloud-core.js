@@ -179,7 +179,7 @@ function createSchoolCloud({auth, db, projectId, clientIds, fetchImpl = fetch, v
     }
 
     if (b.action === 'profile/initialize') {
-      const allowed = new Set(['schoolName','principalName','logoUrl','logoFileId','sealUrl','sealFileId','principalSignatureUrl','principalSignatureFileId']);
+      const allowed = new Set(['schoolName','principalName','logoUrl','logoFileId','sealUrl','sealFileId','principalSignatureUrl','principalSignatureFileId','coverUrl','coverFileId','schoolCoverUrl','schoolCoverFileId']);
       if (!b.profile || Object.keys(b.profile).some(k=>!allowed.has(k)) ||
           Object.values(b.profile).some(v=>typeof v !== 'string' || v.length > 500 || v.startsWith('data:'))) deny(400,'Invalid initial school profile');
       const ref = db.doc('schools/' + member.schoolId + '/school_config/school_profile_cache');

@@ -137,6 +137,62 @@ class WindowsCalculationEngine {
     );
   }
 
+  /// Computes ISO date (YYYY-MM-DD) for 1-2+ free rewarded months from [from].
+  static String computeRewardFreeUntil(int extraMonths, {DateTime? from}) {
+    final base = from ?? DateTime.now();
+    final safeMonths = extraMonths < 1 ? 1 : extraMonths;
+    final target = DateTime(base.year, base.month + safeMonths, base.day);
+    return '${target.year}-${target.month.toString().padLeft(2, '0')}-${target.day.toString().padLeft(2, '0')}';
+  }
+
+  /// Returns true while a student's free-month reward period is still active.
+  static bool isStudentRewardActive(Map<String, dynamic> record, {DateTime? now}) {
+    final raw = record['rewardFreeUntil']?.toString().trim() ?? '';
+    if (raw.isEmpty) return false;
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return false;
+    final d = now ?? DateTime.now();
+    final today = DateTime(d.year, d.month, d.day);
+    final endDay = DateTime(parsed.year, parsed.month, parsed.day);
+    return !today.isAfter(endDay);
+  }
+
+  /// Breaks down fee payments by category (regular, store_extra, fine, donation).
+  static FeeCategoryBreakdown summarizeFeeCategories(
+    Iterable<Map<String, dynamic>> payments,
+  ) {
+    var regularPaise = 0;
+    var storeExtraPaise = 0;
+    var finePaise = 0;
+    var donationPaise = 0;
+    for (final p in payments) {
+      if (p['deleted'] == true || p['_syncDeleted'] == true || p['cancelled'] == true) {
+        continue;
+      }
+      final paise = parseRupeesToPaise(
+        p['amount'] ?? p['installmentAmount'] ?? p['paidAmount'] ?? p['totalPaid'],
+      );
+      if (paise <= 0) continue;
+      final cat = (p['paymentCategory'] ?? 'regular').toString().toLowerCase().trim();
+      if (cat == 'store_extra') {
+        storeExtraPaise += paise;
+      } else if (cat == 'fine') {
+        finePaise += paise;
+      } else if (cat == 'donation') {
+        donationPaise += paise;
+      } else {
+        regularPaise += paise;
+      }
+    }
+    return FeeCategoryBreakdown(
+      regularPaise: regularPaise,
+      storeExtraPaise: storeExtraPaise,
+      finePaise: finePaise,
+      donationPaise: donationPaise,
+      totalPaise: regularPaise + storeExtraPaise + finePaise + donationPaise,
+    );
+  }
+
   /// Computes net payable salary from basic, allowance, bonus, and deduction.
   static SalaryCalculation calculateSalary({
     int basicPaise = 0,
@@ -636,4 +692,20 @@ class SchoolAuditSummary {
   final int pendingDuesPaise;
   final int closingStockUnits;
   final int closingStockValuePaise;
+}
+
+class FeeCategoryBreakdown {
+  const FeeCategoryBreakdown({
+    required this.regularPaise,
+    required this.storeExtraPaise,
+    required this.finePaise,
+    required this.donationPaise,
+    required this.totalPaise,
+  });
+
+  final int regularPaise;
+  final int storeExtraPaise;
+  final int finePaise;
+  final int donationPaise;
+  final int totalPaise;
 }

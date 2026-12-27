@@ -1120,6 +1120,11 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
   Uint8List? _schoolLogoBytes;
   Uint8List? _schoolCoverBytes;
   bool _mediaLoading = false;
+  final TextEditingController _studentComplaintCtrl = TextEditingController();
+  bool _complaintBusy = false;
+  String? _complaintError;
+  String? _complaintSuccess;
+  List<Map<String, dynamic>> _localSubmittedComplaints = [];
   Map<String, dynamic>? _attendanceSummary;
   String? _attendanceSummaryError;
   bool _attendanceSummaryLoading = false;
@@ -1396,6 +1401,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
     _history.removeListener(_attendanceChanged);
     _history.dispose();
     _profileMobileController.dispose();
+    _studentComplaintCtrl.dispose();
     _s.connectionChanges.removeListener(_connectionChanged);
     super.dispose();
   }
@@ -3633,7 +3639,173 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
           trailing: const Icon(Icons.chevron_right),
           onTap: _complaint,
         )),
+        if (isStudent) _buildStudentComplaintBox(person) else if (_teacher) _buildTeacherComplaintsReadOnlyBox(),
       ],
+    );
+  }
+
+  Widget _buildStudentComplaintBox(Map person) {
+    final today = _day(DateTime.now());
+    final serverList = _list(_data['studentComplaints']);
+    final all = <Map<String, dynamic>>[
+      ..._localSubmittedComplaints,
+      ...serverList.where((s) => !_localSubmittedComplaints.any((l) => l['id'] == s['id'])),
+    ];
+    final todayCount = all.where((c) => (c['date'] ?? c['createdAt'] ?? '').toString().startsWith(today)).length;
+    final remaining = (5 - todayCount).clamp(0, 5);
+    return _card(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.feedback_outlined, color: Color(0xFF55E7D4), size: 20),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Student Complaint Box',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+              ),
+              Text(
+                '$todayCount / 5 today',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: remaining == 0 ? Colors.orangeAccent : const Color(0xFF55E7D4),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _studentComplaintCtrl,
+            enabled: !_complaintBusy && remaining > 0,
+            maxLines: 3,
+            maxLength: 500,
+            decoration: InputDecoration(
+              hintText: remaining > 0
+                  ? 'Write your complaint for the school...'
+                  : 'Daily limit of 5 complaints reached. Try tomorrow.',
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: (_complaintBusy || remaining <= 0)
+                  ? null
+                  : () async {
+                      final text = _studentComplaintCtrl.text.trim();
+                      if (text.length < 3) {
+                        setState(() {
+                          _complaintError = 'Please write at least 3 characters.';
+                          _complaintSuccess = null;
+                        });
+                        return;
+                      }
+                      setState(() {
+                        _complaintBusy = true;
+                        _complaintError = null;
+                        _complaintSuccess = null;
+                      });
+                      try {
+                        final id = 'cmp_${DateTime.now().millisecondsSinceEpoch}';
+                        await _s.platformCall('complaint/create', {
+                          'complaintId': id,
+                          'message': '[${person['name'] ?? 'Student'} | Class ${person['class'] ?? ''} | Roll ${person['rollNo'] ?? ''}] $text',
+                          'studentName': person['name']?.toString() ?? '',
+                          'studentClass': person['class']?.toString() ?? '',
+                          'studentRoll': person['rollNo']?.toString() ?? '',
+                          'version': SchoolSession.version,
+                          'deviceId': _s.deviceId,
+                        });
+                        if (!mounted) return;
+                        _studentComplaintCtrl.clear();
+                        setState(() {
+                          _localSubmittedComplaints.insert(0, {
+                            'id': id,
+                            'message': text,
+                            'date': today,
+                            'status': 'Sent',
+                          });
+                          _complaintSuccess = 'Complaint sent to school (${todayCount + 1}/5 today).';
+                        });
+                      } catch (e) {
+                        if (mounted) setState(() => _complaintError = '$e');
+                      } finally {
+                        if (mounted) setState(() => _complaintBusy = false);
+                      }
+                    },
+              icon: const Icon(Icons.send_rounded, size: 17),
+              label: Text(_complaintBusy ? 'Sending...' : 'Send Complaint'),
+            ),
+          ),
+          if (_complaintError != null) ...[
+            const SizedBox(height: 6),
+            Text(_complaintError!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+          ],
+          if (_complaintSuccess != null) ...[
+            const SizedBox(height: 6),
+            Text(_complaintSuccess!, style: const TextStyle(color: Color(0xFF55E7D4), fontSize: 12)),
+          ],
+          if (all.isNotEmpty) ...[
+            const Divider(height: 20),
+            const Text('Your Complaints (Read Only)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white70)),
+            const SizedBox(height: 6),
+            for (final c in all.take(10))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(c['message']?.toString() ?? '', style: const TextStyle(fontSize: 13)),
+                    if ((c['reply']?.toString().trim() ?? '').isNotEmpty)
+                      Text('School Reply: ${c['reply']}', style: const TextStyle(fontSize: 12, color: Color(0xFF55E7D4))),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTeacherComplaintsReadOnlyBox() {
+    final complaints = _list(_data['studentComplaints']);
+    return _card(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.inbox_outlined, color: Color(0xFF55E7D4), size: 20),
+              SizedBox(width: 8),
+              Text(
+                'Student Complaints (Read Only)',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (complaints.isEmpty)
+            const Text('No student complaints received yet.', style: TextStyle(color: Colors.white60, fontSize: 12.5))
+          else
+            for (final c in complaints.take(20)) ...[
+              Text(
+                '${c['studentName'] ?? 'Student'} (Class ${c['studentClass'] ?? '-'} • Roll ${c['studentRoll'] ?? '-'})',
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              const SizedBox(height: 2),
+              Text(c['message']?.toString() ?? '', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+              if ((c['reply']?.toString().trim() ?? '').isNotEmpty)
+                Text('School Reply: ${c['reply']}', style: const TextStyle(color: Color(0xFF55E7D4), fontSize: 12)),
+              const Divider(color: Colors.white12),
+            ],
+        ],
+      ),
     );
   }
 
@@ -3952,13 +4124,31 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
             )))
           : RefreshIndicator(
               onRefresh: () => _load(afterSignal: true),
-              child: ListView(
-                padding: const EdgeInsets.all(20),
+              child: Column(
                 children: [
-                  if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 16),
-                    child: Text(_error!, style: const TextStyle(color: Colors.orangeAccent))),
-                  if (_loading && _data.isEmpty) const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('Loading school information…')),
-                  pages[_page](),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      child: Text(_error!, style: const TextStyle(color: Colors.orangeAccent)),
+                    ),
+                  if (_loading && _data.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      child: Text('Loading school information…'),
+                    ),
+                  Expanded(
+                    child: IndexedStack(
+                      index: _page.clamp(0, pages.length - 1),
+                      children: [
+                        for (final buildPage in pages)
+                          SingleChildScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.all(20),
+                            child: buildPage(),
+                          ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -3966,8 +4156,9 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
         selectedIndex: _page,
         onDestinationSelected: (i) {
           setState(() => _page = i);
-          if (i == 1) unawaited(_loadAttendance(refreshSummary: true));
-          if (i == noticeIndex) unawaited(_load(afterSignal: true));
+          if (i == 1 && _attendanceSummary == null) {
+            unawaited(_loadAttendance(refreshSummary: true));
+          }
         },
         destinations: destinations,
       ),
@@ -4759,6 +4950,46 @@ class _ManagementMonitorScreenState extends State<_ManagementMonitorScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
+                        if (isPrincipal) ...[
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.12)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Student Complaints (Read Only)',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700)),
+                                const SizedBox(height: 8),
+                                if ((_data['studentComplaints'] as List? ?? const []).isEmpty)
+                                  const Text(
+                                      'No student complaints received yet.',
+                                      style: TextStyle(color: Colors.white60))
+                                else
+                                  for (final c in (_data['studentComplaints'] as List).whereType<Map>().take(20)) ...[
+                                    Text(
+                                      '${c['studentName'] ?? 'Student'} (Class ${c['studentClass'] ?? '-'} • Roll ${c['studentRoll'] ?? '-'})',
+                                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(c['message']?.toString() ?? '',
+                                        style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                                    if ((c['reply']?.toString().trim() ?? '').isNotEmpty)
+                                      Text('School Reply: ${c['reply']}',
+                                          style: const TextStyle(color: Color(0xFF55E7D4), fontSize: 12)),
+                                    const Divider(color: Colors.white12),
+                                  ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
                         if (isPrincipal)
                           Container(
                             padding: const EdgeInsets.all(16),
