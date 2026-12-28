@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../shared/app_resilience.dart';
 import 'windows_local_settings.dart';
 
 /// Shared verification gate for delete actions across the Windows app.
@@ -8,6 +9,7 @@ import 'windows_local_settings.dart';
 class WindowsDeletePassword {
   WindowsDeletePassword._();
 
+  static final AccountBackoffGuard _backoff = AccountBackoffGuard(freeAttempts: 3);
   static Future<bool> Function()? isDeleteLockEnabled;
   static Future<bool> Function(String password)? verifyDeleteLock;
 
@@ -57,6 +59,11 @@ class WindowsDeletePassword {
           builder: (ctx, setDlg) {
             Future<void> submit() async {
               if (checking) return;
+              final wait = _backoff.remainingWaitSeconds(label);
+              if (wait > 0) {
+                setDlg(() => passErr = 'Too many wrong attempts. Wait ${wait}s.');
+                return;
+              }
               setDlg(() {
                 checking = true;
                 passErr = null;
@@ -65,11 +72,15 @@ class WindowsDeletePassword {
                 final ok = await verify(passCtrl.text);
                 if (!ctx.mounted) return;
                 if (ok) {
+                  _backoff.recordSuccess(label);
                   Navigator.pop(ctx, true);
                 } else {
+                  final cooldown = _backoff.recordFailure(label);
                   setDlg(() {
                     checking = false;
-                    passErr = 'Galat password.';
+                    passErr = cooldown > 0
+                        ? 'Incorrect password. Wait ${cooldown}s before retrying.'
+                        : 'Incorrect password.';
                   });
                 }
               } catch (_) {

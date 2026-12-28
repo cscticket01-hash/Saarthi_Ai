@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'shared/app_resilience.dart';
 
 
 // ============================================================
@@ -3232,11 +3233,13 @@ void _handleLoginBack(bool didPop) {
               child: StreamBuilder<QuerySnapshot>(
                 stream: FirebaseFirestore.instance.collection('school_notices').orderBy('timestamp', descending: true).snapshots(),
                 builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: Color(0xFF00A884), strokeWidth: 2.5));
-                  if (snapshot.hasError) return Center(child: _emptyNoticeState(icon: Icons.error_outline_rounded, title: 'Notice load nahi ho paya', subtitle: 'Internet ya Firebase check karein.'));
-                  if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return Center(child: _emptyNoticeState(icon: Icons.notifications_none_rounded, title: 'Abhi koi notice nahi hai', subtitle: 'School jab notice publish karega, yahan dikhega.'));
-                  final docs = snapshot.data!.docs;
-                  return ListView.builder(
+                  if (snapshot.hasError) return Center(child: _emptyNoticeState(icon: Icons.error_outline_rounded, title: 'Could not load notices', subtitle: 'Please check your internet or Firebase connection.'));
+                  final waiting = snapshot.connectionState == ConnectionState.waiting;
+                  if (!waiting && (!snapshot.hasData || snapshot.data!.docs.isEmpty)) return Center(child: _emptyNoticeState(icon: Icons.notifications_none_rounded, title: 'No notices yet', subtitle: 'Notices published by your school will appear here.'));
+                  final docs = snapshot.data?.docs ?? const [];
+                  return SkeletonHandoff(
+                    loading: waiting,
+                    child: ListView.builder(
                     padding: const EdgeInsets.only(bottom: 8),
                     itemCount: docs.length,
                     itemBuilder: (context, index) {
@@ -3248,6 +3251,7 @@ void _handleLoginBack(bool didPop) {
                         date: _formatTimestamp(notice['timestamp']),
                       );
                     },
+                  ),
                   );
                 },
               ),

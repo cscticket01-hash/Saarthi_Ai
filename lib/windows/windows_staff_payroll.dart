@@ -2067,7 +2067,9 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
                       InkWell(
                         borderRadius: BorderRadius.circular(7),
                         onTap: () => setState(() => _role = tab.$1),
-                        child: Container(
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(7),

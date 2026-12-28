@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import '../lib/shared/app_resilience.dart';
 import '../lib/windows/windows_calculation_engine.dart';
 
 void main() {
@@ -133,6 +134,18 @@ void main() {
         ),
         isNull,
       );
+    });
+
+    test('AccountBackoffGuard applies exponential backoff after 3 failures without permanent lock', () {
+      final guard = AccountBackoffGuard(freeAttempts: 3);
+      final t0 = DateTime(2026, 12, 29, 10, 0, 0);
+      expect(guard.recordFailure('pin', now: t0), 0);
+      expect(guard.recordFailure('pin', now: t0), 0);
+      expect(guard.recordFailure('pin', now: t0), 5);
+      expect(guard.remainingWaitSeconds('pin', now: t0.add(const Duration(seconds: 2))), greaterThan(0));
+      expect(guard.recordFailure('pin', now: t0.add(const Duration(seconds: 6))), 15);
+      guard.recordSuccess('pin');
+      expect(guard.remainingWaitSeconds('pin', now: t0.add(const Duration(seconds: 7))), 0);
     });
   });
 }

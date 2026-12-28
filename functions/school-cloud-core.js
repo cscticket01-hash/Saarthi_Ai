@@ -84,6 +84,16 @@ function createSchoolCloud({auth, db, projectId, clientIds, fetchImpl = fetch, v
       return {...result,delivered:true};
     }
     const member = await authorizeSchool(auth, db, token, b.schoolId);
+    const rateKey = `${member.schoolId}:${member.uid}`;
+    const nowMs = Date.now();
+    const buckets = (handle._buckets = handle._buckets || new Map());
+    const bucket = buckets.get(rateKey) || {tokens: 30, updatedAt: nowMs};
+    const elapsedMin = (nowMs - bucket.updatedAt) / 60000;
+    bucket.tokens = Math.min(30, bucket.tokens + elapsedMin * 30);
+    bucket.updatedAt = nowMs;
+    if (bucket.tokens < 1) deny(429, 'Too many requests; please wait a moment');
+    bucket.tokens -= 1;
+    buckets.set(rateKey, bucket);
     if(typeof b.action==='string'&&b.action.startsWith('support/')&&SUPPORT_ACTIONS.includes('managed/'+b.action))return createManagedSupport({db,now:Date.now,fail:deny})('managed/'+b.action,b,member);
     if (b.action === 'setup/diagnostic') {
       if(Object.keys(b).some(k=>!['action','schoolId','stage','httpStatus','reason'].includes(k)) ||
