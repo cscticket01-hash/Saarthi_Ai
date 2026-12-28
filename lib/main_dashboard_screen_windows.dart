@@ -755,6 +755,31 @@ class _WindowsDeviceManagementSectionGateState extends State<WindowsDeviceManage
   }
 }
 
+const String _windowsFeeBillingCycleModeKey =
+    'vidya_saarthi_windows_fee_billing_cycle_mode_v1';
+
+class WindowsFeeBillingCycleSettings {
+  WindowsFeeBillingCycleSettings._();
+
+  static const WindowsSecureStorage _secure = WindowsSecureStorage();
+
+  static Future<String> load() async {
+    try {
+      final raw = await _secure.read(key: _windowsFeeBillingCycleModeKey);
+      return WindowsCalculationEngine.normalizeBillingCycleMode(raw);
+    } catch (_) {
+      return WindowsCalculationEngine.billingModeCalendarMonth;
+    }
+  }
+
+  static Future<void> save(String mode) async {
+    await _secure.write(
+      key: _windowsFeeBillingCycleModeKey,
+      value: WindowsCalculationEngine.normalizeBillingCycleMode(mode),
+    );
+  }
+}
+
 const String _windowsAcademicYearRolloverMonthKey =
     'vidya_saarthi_windows_academic_year_rollover_month_v1';
 
@@ -7739,6 +7764,7 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
   final Map<String, int> _chartMonths = {};
   late int _selectedYear;
   int _academicYearRolloverMonth = 1;
+  String _feeBillingCycleMode = WindowsCalculationEngine.billingModeCalendarMonth;
   bool _loading = true;
   String? _error;
   _AdminAnalyticsData? _data;
@@ -10582,6 +10608,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
   String? _linkedScriptUrl;
   bool _isLoading = false;
   int _academicYearRolloverMonth = 1;
+  String _feeBillingCycleMode = WindowsCalculationEngine.billingModeCalendarMonth;
   bool _academicYearSettingsLoading = true;
 
   bool _uidSettingsLoading = true;
@@ -10622,11 +10649,37 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
 
   Future<void> _loadAcademicYearSettings() async {
     final month = await WindowsAcademicYearSettings.load();
+    final billingMode = await WindowsFeeBillingCycleSettings.load();
     if (!mounted) return;
     setState(() {
       _academicYearRolloverMonth = month;
+      _feeBillingCycleMode = billingMode;
       _academicYearSettingsLoading = false;
     });
+  }
+
+  Future<void> _saveFeeBillingCycleMode(String mode) async {
+    if (_academicYearSettingsLoading) return;
+    try {
+      final normalized = WindowsCalculationEngine.normalizeBillingCycleMode(mode);
+      await WindowsFeeBillingCycleSettings.save(normalized);
+      if (!mounted) return;
+      setState(() => _feeBillingCycleMode = normalized);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
+          content: const Text('Monthly fee billing cycle updated.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: WindowsAppearance.background(Colors.redAccent),
+          content: Text('Billing cycle save error: $e'),
+        ),
+      );
+    }
   }
 
   Future<void> _saveAcademicYearRolloverMonth(int month) async {
@@ -10640,7 +10693,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
         SnackBar(
           backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
           content: Text(
-            'Academic year ab ${month == 1 ? 'January' : 'April'} se change hoga.',
+            'Academic year will now change from ${month == 1 ? 'January' : 'April'}.',
           ),
         ),
       );
@@ -11296,6 +11349,8 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
       year: WindowsAcademicYearSettings.format(DateTime.now(), _academicYearRolloverMonth),
       month: _academicYearRolloverMonth, loadingYear: _academicYearSettingsLoading,
       onMonthChanged: _saveAcademicYearRolloverMonth,
+      billingCycleMode: _feeBillingCycleMode,
+      onBillingCycleChanged: _saveFeeBillingCycleMode,
       onDevices: _openDevices,
       onSchool: () async {
         await Navigator.push(context, MaterialPageRoute(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  const SchoolSettingsScreen(); }));
@@ -11494,8 +11549,23 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
   }
 
   final TextEditingController _nameSearchController = TextEditingController();
-  final TextEditingController _rollSearchController = TextEditingController();
   final TextEditingController _receivedAmountController = TextEditingController();
+  final TextEditingController _referenceController = TextEditingController();
+  final TextEditingController _inlineFineAmountController = TextEditingController();
+  final TextEditingController _inlineFineReasonController = TextEditingController();
+  final TextEditingController _partialRemarksController = TextEditingController();
+  final TextEditingController _partialNextDateController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  double _previousDueAmount = 0.0;
+  List<String> _previousDueMonths = const [];
+  bool _includePreviousDue = false;
+  bool _fineDirectoryMode = false;
+  bool _inlineFineChecked = false;
+  bool _penaltyOnlyMode = false;
+  bool _partialPaymentMode = false;
+  bool _fineSummaryLoaded = false;
+  Map<String, int> _unpaidMonthsCountByStudent = {};
+  Set<String> _donationStudentIds = {};
 
   final List<String> _classes = [
     'All Classes',
@@ -11565,9 +11635,104 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
   @override
   void dispose() {
     _nameSearchController.dispose();
-    _rollSearchController.dispose();
     _receivedAmountController.dispose();
+    _referenceController.dispose();
+    _inlineFineAmountController.dispose();
+    _inlineFineReasonController.dispose();
+    _partialRemarksController.dispose();
+    _partialNextDateController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  double get _inlineFineAmount => _inlineFineChecked
+      ? (double.tryParse(_inlineFineAmountController.text.trim()) ?? 0.0)
+      : 0.0;
+
+  void _syncReceivedAmountWithSelection() {
+    final configuredTotal = _activeFeeAmounts.values
+        .where((v) => v > 0)
+        .fold<double>(0.0, (a, b) => a + b);
+    final calc = WindowsCalculationEngine.calculateFeeCollectionState(
+      currentMonthExpectedPaise: (_toDouble(_activeLedger?['expectedAmount']) * 100).round(),
+      currentMonthPaidPaise: (_toDouble(_activeLedger?['totalPaid']) * 100).round(),
+      selectedFeeHeadsPaise: (_selectedFeesTotal * 100).round(),
+      configuredMonthlyPaise: (configuredTotal * 100).round(),
+      previousDuePaise: (_previousDueAmount * 100).round(),
+      includePreviousDue: _includePreviousDue,
+      penaltyChecked: _inlineFineChecked,
+      penaltyAmountPaise: (_inlineFineAmount * 100).round(),
+      penaltyOnlyMode: _penaltyOnlyMode,
+      hasSelectedFeeHeads: _selectedFeeHeads.isNotEmpty,
+    );
+    final suggested = calc.suggestedReceivedPaise / 100.0;
+    _receivedAmountController.text = suggested > 0 ? suggested.toStringAsFixed(2) : '';
+  }
+
+  Future<void> _loadFineDirectorySummary(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> students,
+  ) async {
+    try {
+      final billingMode = await WindowsFeeBillingCycleSettings.load();
+      final sessionStartMonth = await WindowsAcademicYearSettings.load();
+      final ledgerSnap = await FirebaseFirestore.instance.collection('fee_ledger').get();
+      final paidMonthsByStudent = <String, Set<String>>{};
+      final partialByStudent = <String, Map<String, int>>{};
+      for (final doc in ledgerSnap.docs) {
+        final d = doc.data();
+        if (d['_syncDeleted'] == true || d['deleted'] == true) continue;
+        final sid = d['studentId']?.toString() ?? '';
+        final m = d['month']?.toString() ?? '';
+        if (sid.isEmpty || m.isEmpty) continue;
+        final expPaise = (_toDouble(d['expectedAmount']) * 100).round();
+        final pdPaise = (_toDouble(d['totalPaid']) * 100).round();
+        if (expPaise > 0 && pdPaise >= expPaise) {
+          paidMonthsByStudent.putIfAbsent(sid, () => <String>{}).add(m);
+        } else if (expPaise > pdPaise) {
+          partialByStudent.putIfAbsent(sid, () => <String, int>{})[m] = expPaise - pdPaise;
+        }
+      }
+      final counts = <String, int>{};
+      for (final sDoc in students) {
+        final s = sDoc.data();
+        final paidSet = paidMonthsByStudent[sDoc.id] ?? const <String>{};
+        final partialMap = partialByStudent[sDoc.id] ?? const <String, int>{};
+        final adm = WindowsCalculationEngine.parseFlexibleDate(
+          s['admissionDate'] ??
+              s['joiningDate'] ??
+              s['feeAdmissionMonth'] ??
+              s['createdAtIso'] ??
+              s['createdAt'],
+        );
+        final prevSummary = WindowsCalculationEngine.calculatePreviousDue(
+          monthlyFeePaise: 100,
+          targetMonth: _selectedMonth,
+          billingMode: billingMode,
+          sessionStartMonth: sessionStartMonth,
+          admissionDate: adm,
+          paidMonths: paidSet,
+          partialRemainingPaiseByMonth: partialMap,
+        );
+        final currentMonthDue = paidSet.contains(_selectedMonth) ? 0 : 1;
+        counts[sDoc.id] = prevSummary.dueMonths + currentMonthDue;
+      }
+      final paySnap = await FirebaseFirestore.instance.collection('fee_payments').get();
+      final donIds = <String>{};
+      for (final doc in paySnap.docs) {
+        final d = doc.data();
+        if (d['_syncDeleted'] == true || d['voided'] == true) continue;
+        if (d['paymentCategory']?.toString() == 'donation') {
+          final sid = d['studentId']?.toString() ?? '';
+          if (sid.isNotEmpty) donIds.add(sid);
+        }
+      }
+      if (mounted && FirebaseFirestore.instance.activeProfileId == _feesOriginProfile) {
+        setState(() {
+          _unpaidMonthsCountByStudent = counts;
+          _donationStudentIds = donIds;
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadFeesBranding() async {
@@ -11708,25 +11873,25 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
     bool selected = false,
   }) {
     final card = Container(
-      width: 185,
-      padding: const EdgeInsets.all(16),
+      width: 168,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: WindowsAppearance.background(const Color(0xFF172229)),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: color.withOpacity(selected ? 0.85 : 0.30), width: selected ? 1.5 : 1),
       ),
       child: Row(
         children: [
           Container(
-            width: 42,
-            height: 42,
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
               color: color.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(icon, color: WindowsAppearance.foreground(color)),
+            child: Icon(icon, size: 20, color: WindowsAppearance.foreground(color)),
           ),
-          const SizedBox(width: 11),
+          const SizedBox(width: 10),
           Expanded(child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -11734,13 +11899,13 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
                 '$count',
                 style:  TextStyle(fontFamily: 'Segoe UI', 
                   color: WindowsAppearance.foreground(Colors.white),
-                  fontSize: 22,
+                  fontSize: 19,
                   fontWeight: FontWeight.w800,
                 ),
               ),
               Text(
                 title,
-                style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54), fontSize: 11),
+                style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54), fontSize: 10.5),
               ),
             ],
           )),
@@ -11888,6 +12053,17 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     _selectedFeeHeads = <String>{};
     _activeLedger = null;
     _receivedAmountController.clear();
+    _referenceController.clear();
+    _inlineFineChecked = false;
+    _penaltyOnlyMode = false;
+    _partialPaymentMode = false;
+    _inlineFineAmountController.clear();
+    _inlineFineReasonController.clear();
+    _partialRemarksController.clear();
+    _partialNextDateController.clear();
+    _previousDueAmount = 0.0;
+    _previousDueMonths = const [];
+    _includePreviousDue = false;
     _paymentMode = 'Cash';
   }
 
@@ -11896,7 +12072,6 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
       _resetActiveSelection();
       _selectedClass = 'All Classes';
       _nameSearchController.clear();
-      _rollSearchController.clear();
     });
   }
 
@@ -11905,6 +12080,10 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     Map<String, dynamic>? ledger,
   ) async {
     if (_isSavingPayment || !_localLedgerReady) return;
+    if (_activeStudentId == studentDoc.id) {
+      setState(_resetActiveSelection);
+      return;
+    }
     if (ledger?['__feeConflict'] == true) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('An older fee record needs identity review in History. Payment not collected.'),
@@ -11924,7 +12103,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: WindowsAppearance.background(Colors.redAccent),
-          content: Text('Student class missing hai.'),
+          content: const Text('Student class is missing.'),
         ),
       );
       return;
@@ -11946,6 +12125,10 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
       _selectedFeeHeads = {};
       _activeLedger = ledger;
       _receivedAmountController.clear();
+      _referenceController.clear();
+      _previousDueAmount = 0.0;
+      _previousDueMonths = const [];
+      _includePreviousDue = false;
       _paymentMode = ledger?['paymentMode']?.toString() ?? 'Cash';
     });
     try {
@@ -11956,6 +12139,62 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
       final fees = Map<String, double>.from(settings['fees'] as Map);
       final configuredFrequencies = Map<String, String>.from(
           settings['feeFrequencies'] as Map? ?? {});
+      var prevDueTotal = 0.0;
+      var prevMonths = <String>[];
+      try {
+        final billingMode = await WindowsFeeBillingCycleSettings.load();
+        final sessionStartMonth = await WindowsAcademicYearSettings.load();
+        final prevSnap = await FirebaseFirestore.instance
+            .collection('fee_ledger')
+            .where('studentId', isEqualTo: studentDoc.id)
+            .get();
+        final paidMonths = <String>{};
+        final partialRemainingPaise = <String, int>{};
+        for (final doc in prevSnap.docs) {
+          final row = doc.data();
+          if (row['_syncDeleted'] == true || row['deleted'] == true) continue;
+          final m = row['month']?.toString() ?? '';
+          if (m.isEmpty) continue;
+          final expPaise = (_toDouble(row['expectedAmount']) * 100).round();
+          final pdPaise = (_toDouble(row['totalPaid']) * 100).round();
+          if (expPaise > 0 && pdPaise >= expPaise) {
+            paidMonths.add(m);
+          } else if (expPaise > pdPaise) {
+            partialRemainingPaise[m] = expPaise - pdPaise;
+          }
+        }
+        var monthlyFeePaise = 0;
+        for (final entry in fees.entries) {
+          final freq = configuredFrequencies[entry.key] ?? 'monthly';
+          if (freq == 'monthly' && entry.value > 0) {
+            monthlyFeePaise += (entry.value * 100).round();
+          }
+        }
+        if (monthlyFeePaise <= 0) {
+          for (final v in fees.values) {
+            if (v > 0) monthlyFeePaise += (v * 100).round();
+          }
+        }
+        final admissionDate = WindowsCalculationEngine.parseFlexibleDate(
+          student['admissionDate'] ??
+              student['joiningDate'] ??
+              student['feeAdmissionMonth'] ??
+              student['createdAtIso'] ??
+              student['createdAt'],
+        );
+        final summary = WindowsCalculationEngine.calculatePreviousDue(
+          monthlyFeePaise: monthlyFeePaise,
+          targetMonth: _selectedMonth,
+          billingMode: billingMode,
+          sessionStartMonth: sessionStartMonth,
+          admissionDate: admissionDate,
+          paidMonths: paidMonths,
+          partialRemainingPaiseByMonth: partialRemainingPaise,
+        );
+        prevDueTotal = summary.previousDuePaise / 100.0;
+        prevMonths = summary.dueMonthLabels;
+      } catch (_) {}
+      if (!current()) return;
       final storedFrequencies = ledger?['feeFrequencies'];
       final activeFrequencies = _toDouble(ledger?['expectedAmount']) > 0
           ? storedFrequencies is Map
@@ -11974,11 +12213,13 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
           _activeFeeSettingsReady = false;
           _activeFeeSettingsMessage =
               settings['scheduleConfigured'] == true
-                ? 'Is month ke liye koi scheduled fee due nahi. Annual fee sirf session rollover month mein, one-time fee sirf verified admission month mein payable hai.'
-                : '$studentClass ke liye fee amount Settings me save nahi hai. Pehle Payment Collection Settings complete karein.';
+                ? 'No scheduled fee is due for this month. Annual fees apply only in the rollover month, and one-time fees apply only in the admission month.'
+                : 'Fee structure for $studentClass is not saved in Settings. Please configure Payment Collection Settings first.';
           _activeFeeAmounts = fees;
           _activeFeeFrequencies = configuredFrequencies;
           _selectedFeeHeads = <String>{};
+          _previousDueAmount = prevDueTotal;
+          _previousDueMonths = prevMonths;
         });
         return;
       }
@@ -12006,6 +12247,8 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
         _activeFeeFrequencies = activeFrequencies;
         _selectedFeeHeads = selected;
         _activeLedger = ledger;
+        _previousDueAmount = prevDueTotal;
+        _previousDueMonths = prevMonths;
         _paymentMode = ledger?['paymentMode']?.toString() ?? 'Cash';
 
         // Existing partial payment me remaining amount suggest hoga.
@@ -12070,15 +12313,283 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
         : '';
     final oldExpected = _toDouble(ledger?['expectedAmount']);
     final oldPaid = _toDouble(ledger?['totalPaid']);
+    final alreadyPaid = oldExpected > 0 && oldPaid >= oldExpected;
+    final fineActive = _inlineFineChecked;
+    final fineAmount = _inlineFineAmount;
+    final fineReason = _inlineFineReasonController.text.trim();
+    final prevDueIncluded = (_includePreviousDue && _previousDueAmount > 0 && !_penaltyOnlyMode && !alreadyPaid)
+        ? _previousDueAmount
+        : 0.0;
+    final prevDueOnlyMode = !alreadyPaid && !_penaltyOnlyMode && _selectedFeeHeads.isEmpty && prevDueIncluded > 0;
+    final fineOnlyMode = !prevDueOnlyMode && fineActive && (alreadyPaid || _selectedFeeHeads.isEmpty || _penaltyOnlyMode);
+
+    if (fineActive) {
+      if (!fineAmount.isFinite || fineAmount <= 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: WindowsAppearance.background(Colors.orangeAccent),
+            content: const Text('Please enter a valid Penalty amount (> ₹0).'),
+          ),
+        );
+        return;
+      }
+      if (fineReason.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: WindowsAppearance.background(Colors.orangeAccent),
+            content: const Text('Please enter the reason / remarks for the Penalty.'),
+          ),
+        );
+        return;
+      }
+    }
+
+    final partialMode = _partialPaymentMode && !fineOnlyMode;
+    final partialRemarks = _partialRemarksController.text.trim();
+    final partialNextDate = _partialNextDateController.text.trim();
+    final expectedForValidation = oldExpected > 0 ? oldExpected : _selectedFeesTotal;
+    final remainingBeforeValidation = (expectedForValidation - oldPaid).clamp(0.0, double.infinity).toDouble();
+    final requiredTotalPaise = ((((prevDueOnlyMode ? 0.0 : remainingBeforeValidation) + prevDueIncluded + (fineActive ? fineAmount : 0.0)) * 100)).round();
+    final enteredTotalPaise = WindowsCalculationEngine.parseRupeesToPaise(_receivedAmountController.text);
+
+    if (!fineOnlyMode) {
+      final errMsg = WindowsCalculationEngine.validateFeePaymentInput(
+        requiredAmountPaise: requiredTotalPaise,
+        enteredAmountPaise: enteredTotalPaise,
+        partialEnabled: partialMode,
+        penaltyOnly: false,
+        partialRemarks: partialRemarks,
+        nextPaymentDateIso: partialNextDate,
+      );
+      if (errMsg != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: WindowsAppearance.background(Colors.redAccent),
+            content: Text(errMsg),
+          ),
+        );
+        return;
+      }
+    }
+
+    if (prevDueOnlyMode) {
+      final totalCollect = enteredTotalPaise / 100.0;
+      final confirmed = await confirmSchoolPayment(
+        context,
+        name: studentName,
+        collecting: true,
+        amount: _money(totalCollect),
+      );
+      if (!confirmed || !mounted) return;
+      final now = DateTime.now();
+      final prevReceiptNo =
+          'PREV-${now.year}${now.month.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
+      final prevSnap = await FirebaseFirestore.instance
+          .collection('fee_ledger')
+          .where('studentId', isEqualTo: studentDoc.id)
+          .get();
+      final existingByMonth = <String, DocumentReference<Map<String, dynamic>>>{};
+      final existingExpected = <String, double>{};
+      final existingPaid = <String, double>{};
+      for (final doc in prevSnap.docs) {
+        final row = doc.data();
+        if (row['_syncDeleted'] == true || row['deleted'] == true) continue;
+        final m = row['month']?.toString() ?? '';
+        if (m.isNotEmpty) {
+          existingByMonth[m] = doc.reference;
+          existingExpected[m] = _toDouble(row['expectedAmount']);
+          existingPaid[m] = _toDouble(row['totalPaid']);
+        }
+      }
+      final perMonthFallback = _previousDueMonths.isNotEmpty
+          ? (prevDueIncluded / _previousDueMonths.length)
+          : prevDueIncluded;
+      var toAllocate = (totalCollect - (fineActive ? fineAmount : 0.0)).clamp(0.0, prevDueIncluded);
+      await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+        for (final m in _previousDueMonths) {
+          if (toAllocate <= 0.001) break;
+          final ref = existingByMonth[m];
+          final exp = existingExpected[m] ?? perMonthFallback;
+          final oldPd = existingPaid[m] ?? 0.0;
+          final rem = (exp - oldPd).clamp(0.0, exp);
+          final payHere = toAllocate >= rem ? rem : toAllocate;
+          final newPaid = oldPd + payHere;
+          final newBal = (exp - newPaid).clamp(0.0, exp);
+          final newStatus = newBal <= 0.01 ? 'PAID' : 'PARTIAL';
+          toAllocate -= payHere;
+          if (ref != null) {
+            await ref.update({
+              'totalPaid': newPaid,
+              'balance': newBal,
+              'status': newStatus,
+            });
+          } else {
+            await FirebaseFirestore.instance.collection('fee_ledger').add({
+              'studentId': studentDoc.id,
+              'studentName': studentName,
+              'class': studentClass,
+              'rollNo': roll,
+              'month': m,
+              'expectedAmount': exp,
+              'totalPaid': newPaid,
+              'balance': newBal,
+              'status': newStatus,
+              'paymentMode': originMode,
+              'lastReceiptNo': prevReceiptNo,
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          }
+        }
+        await FirebaseFirestore.instance.collection('fee_payments').add({
+          'paymentCategory': 'previous_due',
+          'receiptNumber': prevReceiptNo,
+          'receiptNo': prevReceiptNo,
+          'studentId': studentDoc.id,
+          'studentName': studentName,
+          'class': studentClass,
+          'rollNo': roll,
+          'amount': totalCollect - (fineActive ? fineAmount : 0.0),
+          'paymentMode': originMode,
+          if (originMode != 'Cash' && _referenceController.text.trim().isNotEmpty)
+            'referenceNo': _referenceController.text.trim(),
+          if (partialMode) 'partialPayment': true,
+          if (partialMode) 'partialRemarks': partialRemarks,
+          if (partialMode) 'nextPaymentDate': partialNextDate,
+          'paymentDate':
+              '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+          'monthKey': originMonth,
+          'remarks': partialMode
+              ? 'Partial Previous Due ($partialRemarks • Next: $partialNextDate)'
+              : 'Previous Due (${_previousDueMonths.join(', ')})',
+          'createdAtIso': now.toIso8601String(),
+        });
+        if (partialMode && partialNextDate.isNotEmpty) {
+          final remAfter = ((requiredTotalPaise - enteredTotalPaise) / 100.0).clamp(0.0, double.infinity);
+          await FirebaseFirestore.instance.collection('scheduled_notifications').add({
+            'schoolId': FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'],
+            'studentId': studentDoc.id,
+            'studentName': studentName,
+            'class': studentClass,
+            'rollNo': roll,
+            'type': 'fee_partial_due_reminder',
+            'dueDate': partialNextDate,
+            'remainingAmount': remAfter,
+            'remarks': partialRemarks,
+            'title': 'Fee Due Reminder',
+            'body': 'Remaining fee ${_money(remAfter)} is due on $partialNextDate. Note: $partialRemarks',
+            'status': 'pending',
+            'createdAtIso': now.toIso8601String(),
+          });
+        }
+        if (fineActive && fineAmount > 0) {
+          final fineReceiptNo =
+              'FINE-${now.year}${now.month.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
+          await FirebaseFirestore.instance.collection('fee_payments').add({
+            'paymentCategory': 'fine',
+            'receiptNumber': fineReceiptNo,
+            'receiptNo': fineReceiptNo,
+            'studentId': studentDoc.id,
+            'studentName': studentName,
+            'class': studentClass,
+            'rollNo': roll,
+            'amount': fineAmount,
+            'paymentMode': originMode,
+            if (originMode != 'Cash' && _referenceController.text.trim().isNotEmpty)
+              'referenceNo': _referenceController.text.trim(),
+            'paymentDate':
+                '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+            'monthKey': originMonth,
+            'remarks': fineReason,
+            'createdAtIso': now.toIso8601String(),
+          });
+        }
+      });
+      try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
+      if (!mounted || FirebaseFirestore.instance.activeProfileId != originProfile) return;
+      setState(() {
+        _previousDueAmount = 0.0;
+        _previousDueMonths = const [];
+        _includePreviousDue = false;
+        _partialPaymentMode = false;
+        _partialRemarksController.clear();
+        _partialNextDateController.clear();
+        _inlineFineChecked = false;
+        _inlineFineAmountController.clear();
+        _inlineFineReasonController.clear();
+        _referenceController.clear();
+        _unpaidMonthsCountByStudent[studentDoc.id] = 1;
+        _syncReceivedAmountWithSelection();
+        _isSavingPayment = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
+          content: Text('Previous due collected ($prevReceiptNo). Current month remains due.'),
+        ),
+      );
+      return;
+    }
+
+    if (fineOnlyMode) {
+      final confirmed = await confirmSchoolPayment(
+        context,
+        name: studentName,
+        collecting: true,
+        amount: _money(fineAmount),
+      );
+      if (!confirmed || !mounted) return;
+      final now = DateTime.now();
+      final fineReceiptNo =
+          'FINE-${now.year}${now.month.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
+      await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+        await FirebaseFirestore.instance.collection('fee_payments').add({
+          'paymentCategory': 'fine',
+          'receiptNumber': fineReceiptNo,
+          'receiptNo': fineReceiptNo,
+          'studentId': studentDoc.id,
+          'studentName': studentName,
+          'class': studentClass,
+          'rollNo': roll,
+          'amount': fineAmount,
+          'paymentMode': originMode,
+          if (originMode != 'Cash' && _referenceController.text.trim().isNotEmpty)
+            'referenceNo': _referenceController.text.trim(),
+          'paymentDate':
+              '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+          'monthKey': originMonth,
+          'remarks': fineReason,
+          'createdAtIso': now.toIso8601String(),
+        });
+      });
+      try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
+      if (!mounted || FirebaseFirestore.instance.activeProfileId != originProfile) return;
+      setState(() {
+        _inlineFineChecked = false;
+        _inlineFineAmountController.clear();
+        _inlineFineReasonController.clear();
+        _referenceController.clear();
+        _syncReceivedAmountWithSelection();
+        _isSavingPayment = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
+          content: Text('Fine collected ($fineReceiptNo). Monthly fee status unchanged.'),
+        ),
+      );
+      return;
+    }
+
     final expected = oldExpected > 0 ? oldExpected : _selectedFeesTotal;
-    final amount = double.tryParse(_receivedAmountController.text.trim()) ?? 0.0;
+    final rawReceived = double.tryParse(_receivedAmountController.text.trim()) ?? 0.0;
+    final amount = rawReceived - (fineActive ? fineAmount : 0.0) - prevDueIncluded;
     final remainingBefore = (expected - oldPaid).clamp(0, double.infinity).toDouble();
 
     if (_selectedFeeHeads.isEmpty || expected <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: WindowsAppearance.background(Colors.orangeAccent),
-          content: Text('Kam se kam ek fee item tick karein aur fee amount set karein.'),
+          content: const Text('Please select at least one fee item and ensure the fee amount is set.'),
         ),
       );
       return;
@@ -12088,7 +12599,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: WindowsAppearance.background(Colors.orangeAccent),
-          content: Text('Amount 1 se ${_money(remainingBefore)} ke beech hona chahiye.'),
+          content: Text('Amount must be between ₹1 and ${_money(remainingBefore)}.'),
         ),
       );
       return;
@@ -12176,6 +12687,11 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
       'balance': balance,
       'status': status,
       'paymentMode': originMode,
+      if (originMode != 'Cash' && _referenceController.text.trim().isNotEmpty)
+        'referenceNo': _referenceController.text.trim(),
+      if (partialMode) 'partialPayment': true,
+      if (partialMode) 'partialRemarks': partialRemarks,
+      if (partialMode) 'nextPaymentDate': partialNextDate,
       'schoolName': _schoolName(schoolProfile),
     'schoolAddress': schoolProfile['address']?.toString() ?? '',
       'principalName': _principalName(schoolProfile),
@@ -12261,6 +12777,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
         };
         _receivedAmountController.text =
             balance > 0 ? balance.toStringAsFixed(2) : '';
+        _referenceController.clear();
         _isSavingPayment = false;
       });
 
@@ -12275,6 +12792,124 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
           mounted &&
           FirebaseFirestore.instance.activeProfileId == originProfile) {
         await WindowsFeeReceiptPreview.open(context, savedPayment);
+      }
+      if (fineActive && fineAmount > 0 && fineReason.isNotEmpty) {
+        final fineReceiptNo =
+            'FINE-${now.year}${now.month.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
+        await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+          await FirebaseFirestore.instance.collection('fee_payments').add({
+            'paymentCategory': 'fine',
+            'receiptNumber': fineReceiptNo,
+            'receiptNo': fineReceiptNo,
+            'studentId': studentDoc.id,
+            'studentName': studentName,
+            'class': studentClass,
+            'rollNo': roll,
+            'amount': fineAmount,
+            'paymentMode': originMode,
+            if (originMode != 'Cash' && _referenceController.text.trim().isNotEmpty)
+              'referenceNo': _referenceController.text.trim(),
+            'paymentDate':
+                '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+            'monthKey': originMonth,
+            'remarks': fineReason,
+            'createdAtIso': now.toIso8601String(),
+          });
+        });
+        if (mounted) {
+          setState(() {
+            _inlineFineChecked = false;
+            _inlineFineAmountController.clear();
+            _inlineFineReasonController.clear();
+          });
+        }
+      }
+      if (prevDueIncluded > 0) {
+        try {
+          final prevSnap = await FirebaseFirestore.instance
+              .collection('fee_ledger')
+              .where('studentId', isEqualTo: studentDoc.id)
+              .get();
+          final existingByMonth = <String, DocumentReference<Map<String, dynamic>>>{};
+          final existingExpected = <String, double>{};
+          for (final doc in prevSnap.docs) {
+            final row = doc.data();
+            if (row['_syncDeleted'] == true || row['deleted'] == true) continue;
+            final m = row['month']?.toString() ?? '';
+            if (m.isNotEmpty) {
+              existingByMonth[m] = doc.reference;
+              existingExpected[m] = _toDouble(row['expectedAmount']);
+            }
+          }
+          await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+            for (final m in _previousDueMonths) {
+              final ref = existingByMonth[m];
+              if (ref != null) {
+                final exp = existingExpected[m] ?? expected;
+                await ref.update({
+                  'totalPaid': exp,
+                  'balance': 0.0,
+                  'status': 'PAID',
+                });
+              } else {
+                await FirebaseFirestore.instance.collection('fee_ledger').add({
+                  'studentId': studentDoc.id,
+                  'personId': personId,
+                  'feeIdentity': feeIdentity,
+                  'studentName': studentName,
+                  'class': studentClass,
+                  'rollNo': roll,
+                  'month': m,
+                  'expectedAmount': expected,
+                  'totalPaid': expected,
+                  'balance': 0.0,
+                  'status': 'PAID',
+                  'paymentMode': originMode,
+                  'lastReceiptNo': receiptNo,
+                  'updatedAt': FieldValue.serverTimestamp(),
+                });
+              }
+            }
+          });
+        } catch (_) {}
+        if (mounted) {
+          setState(() {
+            _previousDueAmount = 0.0;
+            _previousDueMonths = const [];
+            _includePreviousDue = false;
+          });
+        }
+      }
+      if (partialMode && partialNextDate.isNotEmpty && balance > 0) {
+        try {
+          await FirebaseFirestore.instance.collection('scheduled_notifications').add({
+            'schoolId': FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'],
+            'studentId': studentDoc.id,
+            'studentName': studentName,
+            'class': studentClass,
+            'rollNo': roll,
+            'type': 'fee_partial_due_reminder',
+            'dueDate': partialNextDate,
+            'remainingAmount': balance,
+            'remarks': partialRemarks,
+            'title': 'Fee Due Reminder',
+            'body': 'Remaining fee ${_money(balance)} is due on $partialNextDate. Note: $partialRemarks',
+            'status': 'pending',
+            'createdAtIso': now.toIso8601String(),
+          });
+        } catch (_) {}
+      }
+      if (mounted) {
+        setState(() {
+          _partialPaymentMode = false;
+          _partialRemarksController.clear();
+          _partialNextDateController.clear();
+        });
+      }
+      if (_fineDirectoryMode && mounted) {
+        setState(() {
+          _unpaidMonthsCountByStudent[studentDoc.id] = 0;
+        });
       }
 
     } catch (e) {
@@ -12386,65 +13021,141 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                 style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 15, fontWeight: FontWeight.w800),
               ),
                   const Spacer(),
-              TextButton.icon(
-                onPressed: _activeStudentId == null
-                    ? null
-                    : () => _openSpecialFeeOrDonationDialog(isDonation: false),
-                icon: const Icon(Icons.check_box_outlined, size: 15, color: Colors.orangeAccent),
-                label: const Text('Fine', style: TextStyle(fontSize: 12, color: Colors.orangeAccent)),
-              ),
-              TextButton.icon(
-                onPressed: _activeStudentId == null
-                    ? null
-                    : () => _openSpecialFeeOrDonationDialog(isDonation: true),
-                icon: const Icon(Icons.check_box_outlined, size: 15, color: Color(0xFF00C896)),
-                label: const Text('Donation', style: TextStyle(fontSize: 12, color: Color(0xFF00C896))),
-              ),
-              TextButton.icon(
-                onPressed: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return  const FeeCollectionSettingsScreen(); }),
-                  );
-                  if (!mounted || _activeStudentId == null) return;
-                  final currentClass = _activeStudentClass ?? '';
-                  final currentStudent = _activeStudentId;
-                  try {
-                    final updated = await _getClassFeeSettings(currentClass, student: _activeFeeStudent);
-                    if (!mounted || currentStudent != _activeStudentId || currentClass != _activeStudentClass) return;
-                    final refreshedFrequencies = Map<String, String>.from(
-                        updated['feeFrequencies'] as Map? ?? {});
-                    final savedFrequencies = _activeLedger?['feeFrequencies'];
-                    final refreshedActiveFrequencies = _toDouble(_activeLedger?['expectedAmount']) > 0
-                        ? savedFrequencies is Map
-                            ? Map<String, String>.from(savedFrequencies)
-                            : {for (final head in (_activeLedger?['feeItems'] as Map? ?? {}).keys)
-                                head.toString(): 'monthly'}
-                        : refreshedFrequencies;
+              PopupMenuButton<String>(
+                tooltip: 'Fee Structure Options',
+                icon: Icon(Icons.more_vert_rounded, color: WindowsAppearance.primary, size: 20),
+                onSelected: (value) async {
+                  if (value == 'fine_only') {
                     setState(() {
-                      _activeFeeAmounts = Map<String, double>.from(updated['fees'] as Map);
-                      _activeFeeFrequencies = refreshedActiveFrequencies;
-                      _activeFeeSettingsReady = updated['configured'] == true || _toDouble(_activeLedger?['expectedAmount']) > 0;
-                      if (_toDouble(_activeLedger?['expectedAmount']) > 0 && _activeLedger?['feeItems'] is Map) {
-                        _activeFeeAmounts = Map<String, dynamic>.from(_activeLedger!['feeItems']).map((key, value) => MapEntry(key, _toDouble(value)));
-                      }
-                      if (_toDouble(_activeLedger?['expectedAmount']) <= 0) {
+                      final next = !_penaltyOnlyMode;
+                      _penaltyOnlyMode = next;
+                      if (next) {
+                        _inlineFineChecked = true;
                         _selectedFeeHeads.clear();
-                        _receivedAmountController.clear();
+                      } else {
+                        _inlineFineChecked = _fineDirectoryMode;
+                        _selectedFeeHeads = Set<String>.from(configuredHeads);
                       }
+                      _syncReceivedAmountWithSelection();
                     });
-                  } catch (error) {
-                    if (!mounted) return;
-                    setState(() {
-                      _activeFeeSettingsReady = false;
-                      _activeFeeSettingsMessage = 'Reload fee settings before collecting payment.';
-                      _selectedFeeHeads.clear();
-                    });
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fee settings load error: $error')));
+                    return;
+                  }
+                  if (value == 'donation') {
+                    await _openSpecialFeeOrDonationDialog(isDonation: true);
+                    if (_activeStudentId != null) {
+                      _loadFineDirectorySummary(const []);
+                    }
+                    return;
+                  }
+                  if (value == 'settings') {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return const FeeCollectionSettingsScreen(); }),
+                    );
+                    if (!mounted || _activeStudentId == null) return;
+                    final currentClass = _activeStudentClass ?? '';
+                    final currentStudent = _activeStudentId;
+                    try {
+                      final updated = await _getClassFeeSettings(currentClass, student: _activeFeeStudent);
+                      if (!mounted || currentStudent != _activeStudentId || currentClass != _activeStudentClass) return;
+                      final refreshedFrequencies = Map<String, String>.from(
+                          updated['feeFrequencies'] as Map? ?? {});
+                      final savedFrequencies = _activeLedger?['feeFrequencies'];
+                      final refreshedActiveFrequencies = _toDouble(_activeLedger?['expectedAmount']) > 0
+                          ? savedFrequencies is Map
+                              ? Map<String, String>.from(savedFrequencies)
+                              : {for (final head in (_activeLedger?['feeItems'] as Map? ?? {}).keys)
+                                  head.toString(): 'monthly'}
+                          : refreshedFrequencies;
+                      setState(() {
+                        _activeFeeAmounts = Map<String, double>.from(updated['fees'] as Map);
+                        _activeFeeFrequencies = refreshedActiveFrequencies;
+                        _activeFeeSettingsReady = updated['configured'] == true || _toDouble(_activeLedger?['expectedAmount']) > 0;
+                        if (_toDouble(_activeLedger?['expectedAmount']) > 0 && _activeLedger?['feeItems'] is Map) {
+                          _activeFeeAmounts = Map<String, dynamic>.from(_activeLedger!['feeItems']).map((key, value) => MapEntry(key, _toDouble(value)));
+                        }
+                        if (_toDouble(_activeLedger?['expectedAmount']) <= 0) {
+                          _selectedFeeHeads.clear();
+                          _receivedAmountController.clear();
+                        }
+                      });
+                    } catch (error) {
+                      if (!mounted) return;
+                      setState(() {
+                        _activeFeeSettingsReady = false;
+                        _activeFeeSettingsMessage = 'Reload fee settings before collecting payment.';
+                        _selectedFeeHeads.clear();
+                      });
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Fee settings load error: $error')));
+                    }
                   }
                 },
-                icon: const Icon(Icons.settings_rounded, size: 16),
-                label: const Text('Settings'),
+                itemBuilder: (_) {
+                  final fineOnlyActive = _penaltyOnlyMode || (studentSelected && alreadyPaid);
+                  final donationAdded = _activeStudentId != null && _donationStudentIds.contains(_activeStudentId);
+                  return [
+                  PopupMenuItem<String>(
+                    value: 'fine_only',
+                    enabled: _activeStudentId != null && !alreadyPaid,
+                    child: Row(
+                      children: [
+                        IgnorePointer(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: Checkbox(
+                              value: fineOnlyActive,
+                              activeColor: const Color(0xFFFF6B8B),
+                              checkColor: Colors.white,
+                              visualDensity: VisualDensity.compact,
+                              onChanged: (_) {},
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.gavel_rounded, size: 16, color: Color(0xFFFF8FA3)),
+                        const SizedBox(width: 6),
+                        const Text('Penalty Only'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'donation',
+                    enabled: _activeStudentId != null,
+                    child: Row(
+                      children: [
+                        IgnorePointer(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: Checkbox(
+                              value: donationAdded,
+                              activeColor: const Color(0xFF00D9A5),
+                              checkColor: Colors.black,
+                              visualDensity: VisualDensity.compact,
+                              onChanged: (_) {},
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(Icons.volunteer_activism_outlined, size: 16, color: Color(0xFF00D9A5)),
+                        const SizedBox(width: 6),
+                        const Text('Donation'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: 'settings',
+                    child: Row(
+                      children: [
+                        Icon(Icons.settings_rounded, size: 17),
+                        SizedBox(width: 8),
+                        Text('Settings'),
+                      ],
+                    ),
+                  ),
+                ];
+                },
               ),
                 ],
               ),
@@ -12455,9 +13166,9 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                 child: Text(
                   studentSelected
                       ? settingsReady
-                          ? 'Settings me fixed amount wale fee heads. Tick karke payment select karein.'
-                          : 'Is class ka fee structure Settings me configure nahi hai.'
-                      : 'Student select hone tak amounts ₹0 rahenge.',
+                          ? 'Configured fee heads. Tick to select payment.'
+                          : 'Fee structure for this class is not configured in Settings.'
+                      : 'Amounts remain ₹0 until a student is selected.',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontFamily: 'Segoe UI', 
                     color: settingsReady || !studentSelected
@@ -12479,45 +13190,115 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                     ),
                   ),
                 ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 30,
-                    height: 30,
-                    child: Checkbox(
-                      value: allSelected,
-                      activeColor: WindowsAppearance.primary,
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onChanged: canSelectAll
-                          ? (value) {
-                              setState(() {
-                                if (value == true) {
-                                  _selectedFeeHeads =
-                                      Set<String>.from(configuredHeads);
-                                } else {
-                                  _selectedFeeHeads.clear();
-                                }
+              if (!(_penaltyOnlyMode || (studentSelected && alreadyPaid)))
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (studentSelected && _previousDueAmount > 0)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: _isSavingPayment
+                            ? null
+                            : () {
+                                setState(() {
+                                  _includePreviousDue = !_includePreviousDue;
+                                  _syncReceivedAmountWithSelection();
+                                });
+                              },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: WindowsAppearance.background(
+                              _includePreviousDue
+                                  ? const Color(0xFF1A2A24)
+                                  : const Color(0xFF142028),
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: _includePreviousDue
+                                  ? const Color(0xFF00D9A5).withOpacity(0.65)
+                                  : Colors.amberAccent.withOpacity(0.28),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 16,
+                                height: 16,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: _includePreviousDue
+                                      ? const Color(0xFF00D9A5)
+                                      : Colors.transparent,
+                                  border: Border.all(
+                                    color: _includePreviousDue
+                                        ? const Color(0xFF00D9A5)
+                                        : Colors.amberAccent,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: _includePreviousDue
+                                    ? const Icon(Icons.check_rounded, size: 11, color: Colors.black)
+                                    : null,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Previous Due (${_previousDueMonths.join(', ')}) • ${_money(_previousDueAmount)}',
+                                style: TextStyle(
+                                  fontFamily: 'Segoe UI',
+                                  color: WindowsAppearance.foreground(
+                                    _includePreviousDue ? const Color(0xFF00D9A5) : Colors.amberAccent,
+                                  ),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: Checkbox(
+                            value: allSelected,
+                            activeColor: WindowsAppearance.primary,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            onChanged: canSelectAll
+                                ? (value) {
+                                    setState(() {
+                                      if (value == true) {
+                                        _selectedFeeHeads =
+                                            Set<String>.from(configuredHeads);
+                                      } else {
+                                        _selectedFeeHeads.clear();
+                                      }
 
-                                final total = _selectedFeesTotal;
-                                _receivedAmountController.text =
-                                    total > 0 ? total.toStringAsFixed(2) : '';
-                              });
-                            }
-                          : null,
+                                      _syncReceivedAmountWithSelection();
+                                    });
+                                  }
+                                : null,
+                          ),
+                        ),
+                        Text(
+                          'Select All',
+                          style: TextStyle(fontFamily: 'Segoe UI', 
+                            color: canSelectAll ? WindowsAppearance.foreground(Colors.white70) : WindowsAppearance.foreground(Colors.white30),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  Text(
-                    'Select All',
-                    style: TextStyle(fontFamily: 'Segoe UI', 
-                      color: canSelectAll ? WindowsAppearance.foreground(Colors.white70) : WindowsAppearance.foreground(Colors.white30),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
                 ],
               ),
             ],
@@ -12533,7 +13314,141 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                 icon: const Icon(Icons.event_available_rounded),
                 label: const Text('Authorize one-time fee admission month'),
               )),
+          if (studentSelected && (_fineDirectoryMode || _inlineFineChecked || _penaltyOnlyMode))
+            Container(
+              margin: const EdgeInsets.only(top: 6, bottom: 8),
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF281522), Color(0xFF131B24)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFFFF6B8B).withOpacity(_inlineFineChecked ? 0.65 : 0.32),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: studentSelected && !_isSavingPayment
+                            ? () {
+                                setState(() {
+                                  _inlineFineChecked = !_inlineFineChecked;
+                                  _syncReceivedAmountWithSelection();
+                                });
+                              }
+                            : null,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(7),
+                            color: _inlineFineChecked
+                                ? const Color(0xFFFF6B8B)
+                                : Colors.transparent,
+                            border: Border.all(
+                              color: const Color(0xFFFF6B8B),
+                              width: 1.5,
+                            ),
+                          ),
+                          child: _inlineFineChecked
+                              ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: 9),
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFF6B8B).withOpacity(0.16),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: const Icon(Icons.gavel_rounded, size: 14, color: Color(0xFFFF8FA3)),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          alreadyPaid
+                              ? 'Penalty (Fee Already Paid)'
+                              : 'Penalty',
+                          style: TextStyle(
+                            fontFamily: 'Segoe UI',
+                            color: WindowsAppearance.foreground(const Color(0xFFFF8FA3)),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_inlineFineChecked && studentSelected) ...[
+                    const SizedBox(height: 9),
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 115,
+                          child: TextField(
+                            controller: _inlineFineAmountController,
+                            enabled: !_isSavingPayment,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 12),
+                            decoration: _inputDecoration('Penalty (₹) *', Icons.currency_rupee_rounded),
+                            onChanged: (_) => setState(_syncReceivedAmountWithSelection),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _inlineFineReasonController,
+                            enabled: !_isSavingPayment,
+                            style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 12),
+                            decoration: _inputDecoration('Reason / What broke *', Icons.edit_note_rounded),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
           const SizedBox(height: 8),
+          if (studentSelected && (alreadyPaid || _penaltyOnlyMode))
+            Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      alreadyPaid ? Icons.check_circle_outline_rounded : Icons.gavel_rounded,
+                      size: 34,
+                      color: WindowsAppearance.foreground(
+                        alreadyPaid ? const Color(0xFF00D9A5) : const Color(0xFFFF8FA3),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      alreadyPaid
+                          ? 'Monthly fee is already paid.'
+                          : 'Penalty Only mode is active.',
+                      style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Use the Penalty box above to collect a penalty.',
+                      style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54), fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else ...[
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
@@ -12586,9 +13501,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                                     } else {
                                       _selectedFeeHeads.remove(head);
                                     }
-                                    final total = _selectedFeesTotal;
-                                    _receivedAmountController.text =
-                                        total > 0 ? total.toStringAsFixed(2) : '';
+                                    _syncReceivedAmountWithSelection();
                                   });
                                 }
                               : null,
@@ -12632,6 +13545,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
               },
             ),
           ),
+          ],
         ],
       ),
     );
@@ -12648,12 +13562,52 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     required QueryDocumentSnapshot<Map<String, dynamic>>? studentDoc,
   }) {
     final hasReceipt = _sessionReceiptPaymentId != null && _sessionReceiptStudentId == studentDoc?.id;
-    final canCollect = studentSelected &&
+    final fineActive = _inlineFineChecked;
+    final configuredTotal = _activeFeeAmounts.values
+        .where((v) => v > 0)
+        .fold<double>(0.0, (a, b) => a + b);
+    final enteredPaise = WindowsCalculationEngine.parseRupeesToPaise(_receivedAmountController.text);
+    final calc = WindowsCalculationEngine.calculateFeeCollectionState(
+      currentMonthExpectedPaise: (expected * 100).round(),
+      currentMonthPaidPaise: (paid * 100).round(),
+      selectedFeeHeadsPaise: (_selectedFeesTotal * 100).round(),
+      configuredMonthlyPaise: (configuredTotal * 100).round(),
+      previousDuePaise: (_previousDueAmount * 100).round(),
+      includePreviousDue: _includePreviousDue,
+      penaltyChecked: _inlineFineChecked,
+      penaltyAmountPaise: (_inlineFineAmount * 100).round(),
+      penaltyOnlyMode: _penaltyOnlyMode,
+      hasSelectedFeeHeads: _selectedFeeHeads.isNotEmpty,
+      enteredReceivedPaise: enteredPaise,
+    );
+    final prevDueOnlyMode = studentSelected && calc.isPreviousDueOnly;
+    final fineOnlyMode = studentSelected && calc.isPenaltyOnly;
+    final displayTotal = calc.totalBilledPaise / 100.0;
+    final liveRemaining = calc.liveRemainingPaise / 100.0;
+    final canTogglePartial = studentSelected && settingsReady && !alreadyPaid && !fineOnlyMode && !_isSavingPayment;
+    final partialActive = canTogglePartial && _partialPaymentMode;
+    final paymentValidationError = (studentSelected && settingsReady && !alreadyPaid && !fineOnlyMode && calc.suggestedReceivedPaise > 0)
+        ? WindowsCalculationEngine.validateFeePaymentInput(
+            requiredAmountPaise: calc.suggestedReceivedPaise,
+            enteredAmountPaise: enteredPaise,
+            partialEnabled: partialActive,
+            penaltyOnly: false,
+            partialRemarks: _partialRemarksController.text,
+            nextPaymentDateIso: _partialNextDateController.text,
+          )
+        : null;
+    final fineReady = fineActive &&
+        _inlineFineAmount > 0 &&
+        _inlineFineReasonController.text.trim().isNotEmpty;
+    final feeReady = studentSelected &&
         settingsReady &&
         !alreadyPaid &&
-        _selectedFeeHeads.isNotEmpty &&
-        expected > 0 &&
-        !_isSavingPayment;
+        (_selectedFeeHeads.isNotEmpty || prevDueOnlyMode) &&
+        (prevDueOnlyMode || expected > 0) &&
+        paymentValidationError == null &&
+        (!fineActive || fineReady);
+    final canCollect = !_isSavingPayment && (fineOnlyMode ? fineReady : feeReady);
+    final paymentModeEnabled = studentSelected && (!alreadyPaid || fineActive);
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -12686,31 +13640,149 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
             children: [
               _amountSummaryBox(
                 label: 'Total Fee',
-                amount: studentSelected ? expected : 0,
-                color: WindowsAppearance.foreground(const Color(0xFF00D9A5)),
-              ),
-              const SizedBox(width: 8),
-              _amountSummaryBox(
-                label: 'Amount Paid',
-                amount: studentSelected ? paid : 0,
+                amount: studentSelected ? displayTotal : 0,
                 color: WindowsAppearance.foreground(const Color(0xFF00D9A5)),
               ),
               const SizedBox(width: 8),
               _amountSummaryBox(
                 label: 'Remaining Due',
-                amount: studentSelected ? remaining : 0,
-                color: WindowsAppearance.foreground(remaining > 0 ? Colors.redAccent : const Color(0xFF00D9A5)),
+                amount: studentSelected ? liveRemaining : 0,
+                color: WindowsAppearance.foreground(liveRemaining > 0 ? Colors.redAccent : const Color(0xFF00D9A5)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: canTogglePartial
+                      ? () {
+                          setState(() {
+                            _partialPaymentMode = !_partialPaymentMode;
+                            if (!_partialPaymentMode) {
+                              _partialRemarksController.clear();
+                              _partialNextDateController.clear();
+                              _syncReceivedAmountWithSelection();
+                            }
+                          });
+                        }
+                      : null,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+                    decoration: BoxDecoration(
+                      color: WindowsAppearance.background(
+                        partialActive ? const Color(0xFF14312B) : const Color(0xFF14242C),
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: partialActive
+                            ? const Color(0xFF00D9A5)
+                            : WindowsAppearance.outline(Colors.white12),
+                        width: partialActive ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(
+                          partialActive ? Icons.check_circle_rounded : Icons.timelapse_rounded,
+                          size: 22,
+                          color: partialActive
+                              ? const Color(0xFF00D9A5)
+                              : WindowsAppearance.foreground(canTogglePartial ? Colors.white70 : Colors.white24),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          'Partial Payment',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'Segoe UI',
+                            color: partialActive
+                                ? const Color(0xFF00D9A5)
+                                : WindowsAppearance.foreground(canTogglePartial ? Colors.white70 : Colors.white30),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 14),
           TextField(
             controller: _receivedAmountController,
-            enabled: studentSelected && settingsReady && !alreadyPaid && !_isSavingPayment,
+            enabled: studentSelected && !fineOnlyMode && settingsReady && !alreadyPaid && !_isSavingPayment,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontWeight: FontWeight.w700),
-            decoration: _inputDecoration('Received Amount (Partial/Full)', Icons.currency_rupee_rounded),
+            decoration: _inputDecoration(
+              partialActive ? 'Partial Amount (Min ₹100)' : 'Received Amount (Exact)',
+              Icons.currency_rupee_rounded,
+            ),
+            onChanged: (_) => setState(() {}),
           ),
+          if (!partialActive && paymentValidationError != null && enteredPaise > 0) ...[
+            const SizedBox(height: 5),
+            Text(
+              paymentValidationError,
+              style: const TextStyle(
+                fontFamily: 'Segoe UI',
+                color: Colors.redAccent,
+                fontSize: 11,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ],
+          if (partialActive) ...[
+            if (enteredPaise > 0 && (enteredPaise < 10000 || enteredPaise > calc.suggestedReceivedPaise)) ...[
+              const SizedBox(height: 5),
+              Text(
+                enteredPaise < 10000
+                    ? 'Minimum partial payment is ₹100.'
+                    : 'Amount cannot exceed ${_money(calc.suggestedReceivedPaise / 100.0)}.',
+                style: const TextStyle(
+                  fontFamily: 'Segoe UI',
+                  color: Colors.redAccent,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextField(
+              controller: _partialRemarksController,
+              enabled: !_isSavingPayment,
+              style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 12),
+              decoration: _inputDecoration('Remarks (Why partial payment?) *', Icons.edit_note_rounded),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _partialNextDateController,
+              readOnly: true,
+              enabled: !_isSavingPayment,
+              style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 12),
+              decoration: _inputDecoration('Next Payment Date *', Icons.event_available_rounded),
+              onTap: _isSavingPayment
+                  ? null
+                  : () async {
+                      final now = DateTime.now();
+                      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: tomorrow,
+                        firstDate: tomorrow,
+                        lastDate: DateTime(now.year + 1, now.month, now.day),
+                      );
+                      if (picked != null && mounted) {
+                        setState(() {
+                          _partialNextDateController.text =
+                              '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                        });
+                      }
+                    },
+            ),
+          ],
           const SizedBox(height: 14),
            Text(
             'Payment Mode',
@@ -12719,15 +13791,24 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
           const SizedBox(height: 8),
           Row(
             children: [
-              Expanded(child: _paymentModeButton('Cash', Icons.payments_rounded, studentSelected && !alreadyPaid)),
+              Expanded(child: _paymentModeButton('Cash', Icons.payments_rounded, paymentModeEnabled)),
               const SizedBox(width: 8),
-              Expanded(child: _paymentModeButton('UPI', Icons.qr_code_rounded, studentSelected && !alreadyPaid)),
+              Expanded(child: _paymentModeButton('UPI', Icons.qr_code_rounded, paymentModeEnabled)),
               const SizedBox(width: 8),
-              Expanded(child: _paymentModeButton('Bank Transfer', Icons.account_balance_rounded, studentSelected && !alreadyPaid)),
+              Expanded(child: _paymentModeButton('Bank Transfer', Icons.account_balance_rounded, paymentModeEnabled)),
             ],
           ),
+          if (studentSelected && _paymentMode != 'Cash' && (!alreadyPaid || fineActive)) ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _referenceController,
+              enabled: !_isSavingPayment,
+              style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 12),
+              decoration: _inputDecoration('UTR / Reference No (optional)', Icons.tag_rounded),
+            ),
+          ],
           const Spacer(),
-          if (studentSelected && !settingsReady)
+          if (studentSelected && !settingsReady && !fineOnlyMode)
             Container(
               width: double.infinity,
               margin: const EdgeInsets.only(bottom: 10),
@@ -12737,7 +13818,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                 borderRadius: BorderRadius.circular(9),
               ),
               child: Text(
-                _activeFeeSettingsMessage ?? 'Fixed fee structure Settings me save karein.',
+                _activeFeeSettingsMessage ?? 'Save the fixed fee structure in Settings.',
                 style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.orangeAccent), fontSize: 10.5),
               ),
             ),
@@ -12751,14 +13832,40 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                 borderRadius: BorderRadius.circular(9),
               ),
               child: Text(
-                '✓ ${_monthName(_selectedMonth)} ka payment complete hai. Next month collection automatically unlock hoga.',
+                '✓ Payment for ${_monthName(_selectedMonth)} is complete. Next month collection will unlock automatically.',
                 style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Color(0xFF00D9A5)), fontSize: 10.5, fontWeight: FontWeight.w700),
               ),
             ),
-          if (hasReceipt) Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text('Receipt ${ledger?['lastReceiptNo'] ?? ''}'),
-          ),
+          if (hasReceipt)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Receipt ${ledger?['lastReceiptNo'] ?? ''}',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Segoe UI',
+                        color: WindowsAppearance.foreground(Colors.white70),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _previewLastReceipt(ledger),
+                    icon: const Icon(Icons.print_rounded, size: 15),
+                    label: const Text('Print Receipt', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
@@ -12775,13 +13882,24 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2, color: WindowsAppearance.foreground(Colors.white)),
                     )
-                  : Icon(alreadyPaid ? Icons.lock_rounded : Icons.check_circle_rounded, color: null),
+                  : Icon(
+                      alreadyPaid && !fineActive
+                          ? Icons.lock_rounded
+                          : (fineActive ? Icons.gavel_rounded : Icons.check_circle_rounded),
+                      color: null,
+                    ),
               label: Text(
-                alreadyPaid
+                alreadyPaid && !fineActive
                     ? 'PAID - LOCKED'
                     : _isSavingPayment
                         ? 'Saving...'
-                        : 'Collect Payment',
+                        : prevDueOnlyMode
+                            ? (fineActive ? 'Collect Prev Due + Penalty' : 'Collect Previous Due')
+                            : fineOnlyMode
+                                ? 'Collect Penalty'
+                                : fineActive
+                                    ? 'Collect Fee + Penalty'
+                                    : 'Collect Payment',
                 style:  TextStyle(fontFamily: 'Segoe UI', color: null, fontWeight: FontWeight.w800),
               ),
             ),
@@ -12874,7 +13992,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      studentSelected ? name : 'Student select karein',
+                      studentSelected ? name : 'Select Student',
                       style: TextStyle(fontFamily: 'Segoe UI', 
                         color: studentSelected ? WindowsAppearance.resolve(Colors.white) : WindowsAppearance.foreground(Colors.white54),
                         fontSize: 17,
@@ -12885,7 +14003,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                     Text(
                       studentSelected
                           ? '$studentClass  •  Roll No: $roll  •  Month: ${_monthName(_selectedMonth)}'
-                          : 'Left panel se unpaid student select karein, ya search use karein.',
+                          : 'Select an unpaid student from the left panel, or use search.',
                       style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white38), fontSize: 10.5),
                     ),
                     if (feeStudentUid.isNotEmpty) ...[
@@ -12996,6 +14114,19 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     final studentClass = student['class']?.toString() ?? '';
     final roll = student['rollNo']?.toString() ?? '';
     final selected = _activeStudentId == studentDoc.id;
+    final exp = _toDouble(ledger?['expectedAmount']);
+    final pd = _toDouble(ledger?['totalPaid']);
+    final rowStatus = _feeStatus(exp, pd);
+    final rawDue = _unpaidMonthsCountByStudent[studentDoc.id];
+    final dueMonths = rowStatus == 'PAID'
+        ? (rawDue != null ? (rawDue > 0 ? rawDue - 1 : 0) : 0)
+        : (rawDue ?? 1);
+    final hasDonation = _donationStudentIds.contains(studentDoc.id);
+    final statusColor = rowStatus == 'PAID'
+        ? const Color(0xFF00D9A5)
+        : rowStatus == 'PARTIAL'
+            ? Colors.orangeAccent
+            : Colors.redAccent;
     return InkWell(
       key: ValueKey('fees-student-${studentDoc.id}'),
       borderRadius: BorderRadius.circular(11),
@@ -13033,6 +14164,52 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                       fontFamily: 'Segoe UI',
                       color: WindowsAppearance.foreground(Colors.white54),
                       fontSize: 10)),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 3,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: statusColor.withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          rowStatus == 'PARTIAL' ? 'PARTIAL' : rowStatus,
+                          style: TextStyle(fontFamily: 'Segoe UI', color: statusColor, fontSize: 9, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: (dueMonths > 0 ? Colors.amberAccent : Colors.white24).withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          dueMonths > 0 ? '${dueMonths}M Due' : '0 Due',
+                          style: TextStyle(
+                            fontFamily: 'Segoe UI',
+                            color: dueMonths > 0 ? Colors.amberAccent : WindowsAppearance.foreground(Colors.white54),
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (hasDonation)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF00D9A5).withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            'DONATION',
+                            style: TextStyle(fontFamily: 'Segoe UI', color: Color(0xFF55E7D4), fontSize: 9, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -13051,10 +14228,19 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
   Widget _unpaidStudentPanel(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> unpaid,
     List<QueryDocumentSnapshot<Map<String, dynamic>>> partial,
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> allFiltered,
     Map<String, dynamic>? Function(QueryDocumentSnapshot<Map<String, dynamic>>)
         ledgerForStudent,
   ) {
-    final visible = _showPartialStudents ? partial : unpaid;
+    final visible = _fineDirectoryMode
+        ? allFiltered
+        : (_showPartialStudents ? partial : unpaid);
+    if (_localLedgerReady && !_fineSummaryLoaded && allFiltered.isNotEmpty) {
+      _fineSummaryLoaded = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadFineDirectorySummary(allFiltered);
+      });
+    }
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -13070,18 +14256,70 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
               color: WindowsAppearance.foreground(const Color(0xFF38A8FF)),
               size: 20),
             const SizedBox(width: 8),
-            Expanded(child: Text(_showPartialStudents
-                ? 'Partially Paid (${partial.length})'
-                : 'Available Students (${unpaid.length})',
+            Expanded(child: Text(_fineDirectoryMode
+                ? 'All Students • Fine (${allFiltered.length})'
+                : (_showPartialStudents
+                    ? 'Partially Paid (${partial.length})'
+                    : 'Available Students (${unpaid.length})'),
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontFamily: 'Segoe UI',
                 color: WindowsAppearance.foreground(Colors.white),
                 fontSize: 14, fontWeight: FontWeight.w800))),
+            const SizedBox(width: 6),
+            PopupMenuButton<String>(
+              tooltip: 'Student List Options',
+              icon: Icon(
+                Icons.more_vert_rounded,
+                size: 20,
+                color: _fineDirectoryMode ? const Color(0xFFFF6B8B) : WindowsAppearance.primary,
+              ),
+              onSelected: _isSavingPayment
+                  ? null
+                  : (value) {
+                      if (value == 'fine_mode') {
+                        final next = !_fineDirectoryMode;
+                        setState(() {
+                          _fineDirectoryMode = next;
+                          _inlineFineChecked = next;
+                          _syncReceivedAmountWithSelection();
+                        });
+                        if (next) _loadFineDirectorySummary(allFiltered);
+                      }
+                    },
+              itemBuilder: (_) => [
+                PopupMenuItem<String>(
+                  value: 'fine_mode',
+                  child: Row(
+                    children: [
+                      IgnorePointer(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: Checkbox(
+                            value: _fineDirectoryMode,
+                            activeColor: const Color(0xFFFF6B8B),
+                            checkColor: Colors.white,
+                            visualDensity: VisualDensity.compact,
+                            onChanged: (_) {},
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(Icons.gavel_rounded, size: 16, color: Color(0xFFFF8FA3)),
+                      const SizedBox(width: 6),
+                      const Text('Penalty'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ]),
           const SizedBox(height: 6),
-          Text(_showPartialStudents
-              ? 'Remaining balance wale students; collect next installment.'
-              : 'Jinhone is month abhi koi payment nahi diya.',
+          Text(_fineDirectoryMode
+              ? 'All Paid, Unpaid, Partial & Donation students shown. Select to apply Fine.'
+              : (_showPartialStudents
+                  ? 'Students with remaining balance; collect next installment.'
+                  : 'Students who have not made any payment this month.'),
             maxLines: 2, overflow: TextOverflow.ellipsis,
             style: TextStyle(fontFamily: 'Segoe UI',
               color: WindowsAppearance.foreground(Colors.white54),
@@ -13374,84 +14612,93 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
       donationsByStudent.putIfAbsent(sid, () => []).add(data);
     }
     if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: WindowsAppearance.background(const Color(0xFF172030)),
-          title: Text('Paid Students • Reward & Donation (${paidStudents.length})'),
-          content: SizedBox(
-            width: 820,
-            height: 480,
-            child: paidStudents.isEmpty
-                ? const Center(child: Text('No paid students found for this month.'))
-                : ListView.separated(
-                    itemCount: paidStudents.length,
-                    separatorBuilder: (_, __) => const Divider(color: Colors.white12),
-                    itemBuilder: (_, i) {
-                      final s = paidStudents[i];
-                      final d = s.data();
-                      final sid = s.id;
-                      final donations = donationsByStudent[sid] ?? const [];
-                      final donationText = donations.isEmpty
-                          ? 'No donation'
-                          : donations
-                              .map((dn) => '₹${dn['amount'] ?? 0} ${dn['donationItems'] ?? dn['remarks'] ?? ''}'.trim())
-                              .join(' • ');
-                      final rewardActive = WindowsCalculationEngine.isStudentRewardActive(d);
-                      final rewardUntil = d['rewardFreeUntil']?.toString() ?? '';
-                      return ListTile(
-                        title: Text(
-                          '${d['name'] ?? ''} (${d['class'] ?? ''} • Roll ${d['rollNo'] ?? ''})',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          'Donation: $donationText${rewardActive ? '\nReward Active: Free monthly fee till $rewardUntil' : ''}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: rewardActive ? const Color(0xFF55E7D4) : Colors.white70,
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (pageCtx) => StatefulBuilder(
+          builder: (pageCtx, setDlg) => Scaffold(
+            backgroundColor: WindowsAppearance.background(const Color(0xFF0B141A)),
+            appBar: AppBar(
+              backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
+              title: Text('Paid Students • Reward & Donation (${paidStudents.length})'),
+            ),
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: paidStudents.isEmpty
+                  ? const Center(child: Text('No paid students found for this month.'))
+                  : ListView.separated(
+                      itemCount: paidStudents.length,
+                      separatorBuilder: (_, __) => const Divider(color: Colors.white12),
+                      itemBuilder: (_, i) {
+                        final s = paidStudents[i];
+                        final d = s.data();
+                        final sid = s.id;
+                        final donations = donationsByStudent[sid] ?? const [];
+                        final donationText = donations.isEmpty
+                            ? 'No donation'
+                            : donations
+                                .map((dn) => '₹${dn['amount'] ?? 0} ${dn['donationItems'] ?? dn['remarks'] ?? ''}'.trim())
+                                .join(' • ');
+                        final rewardActive = WindowsCalculationEngine.isStudentRewardActive(d);
+                        final rewardUntil = d['rewardFreeUntil']?.toString() ?? '';
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: WindowsAppearance.background(const Color(0xFF172229)),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: WindowsAppearance.outline(Colors.white10)),
                           ),
-                        ),
-                        trailing: Wrap(
-                          spacing: 6,
-                          children: [
-                            OutlinedButton(
-                              onPressed: () async {
-                                final until = WindowsCalculationEngine.computeRewardFreeUntil(1);
-                                await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
-                                  await FirebaseFirestore.instance
-                                      .collection('students_directory')
-                                      .doc(sid)
-                                      .update({'rewardFreeUntil': until, 'rewardMonths': 1});
-                                });
-                                d['rewardFreeUntil'] = until;
-                                setDlg(() {});
-                              },
-                              child: const Text('+1M Reward'),
+                          child: ListTile(
+                            title: Text(
+                              '${d['name'] ?? ''} (${d['class'] ?? ''} • Roll ${d['rollNo'] ?? ''})',
+                              style: const TextStyle(fontWeight: FontWeight.w700),
                             ),
-                            FilledButton.tonal(
-                              onPressed: () async {
-                                final until = WindowsCalculationEngine.computeRewardFreeUntil(2);
-                                await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
-                                  await FirebaseFirestore.instance
-                                      .collection('students_directory')
-                                      .doc(sid)
-                                      .update({'rewardFreeUntil': until, 'rewardMonths': 2});
-                                });
-                                d['rewardFreeUntil'] = until;
-                                setDlg(() {});
-                              },
-                              child: const Text('+2M Reward'),
+                            subtitle: Text(
+                              'Donation: $donationText${rewardActive ? '\nReward Active: Free monthly fee till $rewardUntil' : ''}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: rewardActive ? const Color(0xFF55E7D4) : Colors.white70,
+                              ),
                             ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                            trailing: Wrap(
+                              spacing: 6,
+                              children: [
+                                OutlinedButton(
+                                  onPressed: () async {
+                                    final until = WindowsCalculationEngine.computeRewardFreeUntil(1);
+                                    await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+                                      await FirebaseFirestore.instance
+                                          .collection('students_directory')
+                                          .doc(sid)
+                                          .update({'rewardFreeUntil': until, 'rewardMonths': 1});
+                                    });
+                                    d['rewardFreeUntil'] = until;
+                                    setDlg(() {});
+                                  },
+                                  child: const Text('+1M Reward'),
+                                ),
+                                FilledButton.tonal(
+                                  onPressed: () async {
+                                    final until = WindowsCalculationEngine.computeRewardFreeUntil(2);
+                                    await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+                                      await FirebaseFirestore.instance
+                                          .collection('students_directory')
+                                          .doc(sid)
+                                          .update({'rewardFreeUntil': until, 'rewardMonths': 2});
+                                    });
+                                    d['rewardFreeUntil'] = until;
+                                    setDlg(() {});
+                                  },
+                                  child: const Text('+2M Reward'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-          ],
         ),
       ),
     );
@@ -13465,6 +14712,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
 
     return WindowsOfflineAssistantOverlay(
       currentPage: 'Fees Collection',
+      showFloatingButton: false,
       child: Scaffold(
       backgroundColor: WindowsAppearance.background(const Color(0xFF0B141A)),
       appBar: AppBar(
@@ -13473,6 +14721,10 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
         leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
         leading: windowsAdminLeadingButton(context),
         title: const Text('Fees Collection'),
+        actions: const [
+          WindowsOfflineAssistantButton(currentPage: 'Fees Collection'),
+          SizedBox(width: 8),
+        ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: _studentsStream,
@@ -13589,9 +14841,8 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                 return older.isEmpty ? null : {'__feeConflict': true};
               }
 
-              final nameQuery = _nameSearchController.text.trim().toLowerCase();
-              final rollQuery = _rollSearchController.text.trim().toLowerCase();
-              final searchStarted = nameQuery.isNotEmpty || rollQuery.isNotEmpty;
+              final searchQuery = _nameSearchController.text.trim().toLowerCase();
+              final searchStarted = searchQuery.isNotEmpty;
 
               final filtered = students.where((doc) {
                 final data = doc.data();
@@ -13600,9 +14851,8 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                 final roll = data['rollNo']?.toString().toLowerCase() ?? '';
 
                 final classOk = _selectedClass == 'All Classes' || cls == _selectedClass;
-                final nameOk = nameQuery.isEmpty || name.contains(nameQuery);
-                final rollOk = rollQuery.isEmpty || roll.contains(rollQuery);
-                return classOk && nameOk && rollOk;
+                final queryOk = searchQuery.isEmpty || name.contains(searchQuery) || roll.contains(searchQuery);
+                return classOk && queryOk;
               }).toList();
 
               filtered.sort((a, b) {
@@ -13665,8 +14915,33 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                   : <QueryDocumentSnapshot<Map<String, dynamic>>>[];
 
 
-              return Padding(
-                padding: const EdgeInsets.all(12),
+              final canQuickCollect = activeStudentDoc != null &&
+                  !_isSavingPayment &&
+                  _localLedgerReady &&
+                  ((_inlineFineChecked &&
+                          _inlineFineAmount > 0 &&
+                          _inlineFineReasonController.text.trim().isNotEmpty &&
+                          (_selectedFeeHeads.isEmpty ||
+                              (_toDouble(activeLedger?['expectedAmount']) > 0 &&
+                                  _toDouble(activeLedger?['totalPaid']) >= _toDouble(activeLedger?['expectedAmount'])))) ||
+                      (_activeFeeSettingsReady &&
+                          (_selectedFeeHeads.isNotEmpty || (_includePreviousDue && _previousDueAmount > 0 && !_penaltyOnlyMode)) &&
+                          (_toDouble(activeLedger?['expectedAmount']) <= 0 ||
+                              _toDouble(activeLedger?['totalPaid']) < _toDouble(activeLedger?['expectedAmount']))));
+
+              return CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
+                    _searchFocusNode.requestFocus();
+                  },
+                  const SingleActivator(LogicalKeyboardKey.enter, control: true): () {
+                    if (canQuickCollect && activeStudentDoc != null) {
+                      _collectPayment(activeStudentDoc, activeLedger);
+                    }
+                  },
+                },
+                child: Padding(
+                padding: const EdgeInsets.all(10),
                 child: Column(
                   children: [
                     Wrap(
@@ -13708,7 +14983,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                         Material(
                           color: WindowsAppearance.background(Colors.transparent),
                           child: InkWell(
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: BorderRadius.circular(14),
                             onTap: () {
                               Navigator.push(
                                 context,
@@ -13719,11 +14994,11 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                               );
                             },
                             child: Container(
-                              width: 185,
-                              padding: const EdgeInsets.all(16),
+                              width: 168,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                               decoration: BoxDecoration(
                                 color: WindowsAppearance.background(const Color(0xFF172229)),
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
                                   color: WindowsAppearance.outline(const Color(0xFFB388FF))
                                       .withOpacity(0.32),
@@ -13732,19 +15007,20 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                               child: Row(
                                 children: [
                                   Container(
-                                    width: 42,
-                                    height: 42,
+                                    width: 36,
+                                    height: 36,
                                     decoration: BoxDecoration(
                                       color: WindowsAppearance.background(const Color(0xFFB388FF))
                                           .withOpacity(0.12),
-                                      borderRadius: BorderRadius.circular(12),
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Icon(
                                       Icons.history_rounded,
+                                      size: 20,
                                       color: WindowsAppearance.foreground(Color(0xFFB388FF)),
                                     ),
                                   ),
-                                  const SizedBox(width: 11),
+                                  const SizedBox(width: 10),
                                    Expanded(
                                     child: Column(
                                       crossAxisAlignment:
@@ -13754,7 +15030,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                                           'History',
                                           style: TextStyle(fontFamily: 'Segoe UI', 
                                             color: WindowsAppearance.foreground(Colors.white),
-                                            fontSize: 17,
+                                            fontSize: 15.5,
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),
@@ -13762,7 +15038,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                                           'Transactions',
                                           style: TextStyle(fontFamily: 'Segoe UI', 
                                             color: WindowsAppearance.foreground(Colors.white54),
-                                            fontSize: 11,
+                                            fontSize: 10.5,
                                           ),
                                         ),
                                       ],
@@ -13775,7 +15051,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
@@ -13847,7 +15123,6 @@ child: Row(
               _selectedClass = value;
               _resetActiveSelection();
               _nameSearchController.clear();
-              _rollSearchController.clear();
             });
           }
         },
@@ -13857,44 +15132,21 @@ child: Row(
     const SizedBox(width: 10),
 
     Expanded(
-      flex: 3,
+      flex: 4,
       child: TextField(
-        key: const ValueKey('fees-name-search'),
+        key: const ValueKey('fees-smart-search'),
+        focusNode: _searchFocusNode,
         enabled: !_isSavingPayment,
         controller: _nameSearchController,
         style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
         decoration: _inputDecoration(
-          'Student Name',
+          'Search Student Name or Roll No (Ctrl+F)',
           Icons.person_search_rounded,
         ),
         onChanged: (_) {
           setState(() {
             _resetActiveSelection();
             _selectedClass = 'All Classes';
-            _rollSearchController.clear();
-          });
-        },
-      ),
-    ),
-
-    const SizedBox(width: 10),
-
-    Expanded(
-      flex: 2,
-      child: TextField(
-        key: const ValueKey('fees-roll-search'),
-        enabled: !_isSavingPayment,
-        controller: _rollSearchController,
-        style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-        decoration: _inputDecoration(
-          'Roll No',
-          Icons.numbers_rounded,
-        ),
-        onChanged: (_) {
-          setState(() {
-            _resetActiveSelection();
-            _selectedClass = 'All Classes';
-            _nameSearchController.clear();
           });
         },
       ),
@@ -13902,16 +15154,17 @@ child: Row(
   ],
 ),
 ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Expanded(
                       child: _mainPaymentPanel(
                         activeStudentDoc, activeLedger,
                         unpaidStudentPanel: _unpaidStudentPanel(
-                          unpaidStudents, partialStudents, ledgerForStudent),
+                          unpaidStudents, partialStudents, filtered, ledgerForStudent),
                       ),
                     ),
                   ],
                 ),
+              ),
               );
             },
           );
@@ -23285,7 +24538,7 @@ class _FeeTransactionHistoryScreenState
 
   List<String> get _months {
     final values = _payments
-        .map((e) => e['month']?.toString() ?? '')
+        .map((e) => (e['month'] ?? e['monthKey'])?.toString() ?? '')
         .where((e) => e.isNotEmpty)
         .toSet()
         .toList()
@@ -23300,8 +24553,8 @@ class _FeeTransactionHistoryScreenState
           p['studentClass']?.toString() != _classFilter) {
         return false;
       }
-      if (_monthFilter != 'All Months' &&
-          p['month']?.toString() != _monthFilter) {
+      final rowMonth = (p['month'] ?? p['monthKey'])?.toString() ?? '';
+      if (_monthFilter != 'All Months' && rowMonth != _monthFilter) {
         return false;
       }
       if (q.isEmpty) return true;
@@ -23311,10 +24564,92 @@ class _FeeTransactionHistoryScreenState
         p['rollNo'],
         p['studentClass'],
         p['paymentMode'],
+        p['paymentCategory'],
+        p['remarks'],
+        p['referenceNo'],
         p['status'],
       ].join(' ').toLowerCase();
       return haystack.contains(q);
     }).toList();
+  }
+
+  Future<void> _voidTransaction(Map<String, dynamic> p) async {
+    final paymentId = p['paymentId']?.toString() ?? '';
+    if (paymentId.isEmpty || p['voided'] == true) return;
+    if (!await WindowsDeletePassword.verifyWithDialog(context) || !mounted) return;
+    final amount = _n(p['installmentAmount'] ?? p['amount']);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+        title: const Text('Void Transaction?'),
+        content: Text(
+          'Reverse receipt ${p['receiptNo'] ?? ''} (${_money(amount)}) for ${p['studentName'] ?? 'Student'}? This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Void Entry'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+        await FirebaseFirestore.instance
+            .collection('fee_payments')
+            .doc(paymentId)
+            .update({
+          'voided': true,
+          'voidedAtIso': DateTime.now().toIso8601String(),
+        });
+        final category = p['paymentCategory']?.toString() ?? '';
+        if (category != 'fine' && category != 'donation') {
+          final studentId = p['studentId']?.toString() ?? '';
+          final month = p['month']?.toString() ?? '';
+          if (studentId.isNotEmpty && month.isNotEmpty) {
+            final ledgers = await FirebaseFirestore.instance
+                .collection('fee_ledger')
+                .where('studentId', isEqualTo: studentId)
+                .where('month', isEqualTo: month)
+                .get();
+            for (final doc in ledgers.docs) {
+              final d = doc.data();
+              final expected = _n(d['expectedAmount']);
+              final oldPaid = _n(d['totalPaid']);
+              final nextPaid = (oldPaid - amount).clamp(0.0, double.infinity).toDouble();
+              final nextBalance = (expected - nextPaid).clamp(0.0, double.infinity).toDouble();
+              final nextStatus = nextPaid <= 0
+                  ? 'DUE'
+                  : (nextBalance <= 0.01 ? 'PAID' : 'PARTIAL');
+              await doc.reference.update({
+                'totalPaid': nextPaid,
+                'balance': nextBalance,
+                'status': nextStatus,
+              });
+            }
+          }
+        }
+      });
+      try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Transaction voided.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Void failed: $e')),
+        );
+      }
+    }
   }
 
   Widget _metric(
@@ -23357,15 +24692,16 @@ class _FeeTransactionHistoryScreenState
       return const Scaffold(body: Center(child: Text('School changed. Reopen history.')));
     }
     final data = _filtered;
-    final total = data.fold<double>(
-        0, (sum, p) => sum + _n(p['installmentAmount']));
+    final activeData = data.where((p) => p['voided'] != true).toList();
+    final total = activeData.fold<double>(
+        0, (sum, p) => sum + _n(p['installmentAmount'] ?? p['amount']));
 
-    double byMode(String mode) => data
+    double byMode(String mode) => activeData
         .where((p) =>
             p['paymentMode']?.toString().toLowerCase() ==
             mode.toLowerCase())
         .fold<double>(
-            0, (sum, p) => sum + _n(p['installmentAmount']));
+            0, (sum, p) => sum + _n(p['installmentAmount'] ?? p['amount']));
 
     return Scaffold(
       backgroundColor: WindowsAppearance.background(const Color(0xFF0B141A)),
@@ -23505,20 +24841,46 @@ class _FeeTransactionHistoryScreenState
                       if (data.isEmpty)
                          Padding(
                           padding: EdgeInsets.all(30),
-                          child: Text(_localReadComplete ? 'Matching transaction nahi mila.' : 'Reading saved history...',
+                          child: Text(_localReadComplete ? 'No matching transaction found.' : 'Reading saved history...',
                               style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white54))),
                         )
                       else
                         ...data.take(_visibleLimit).map((p) {
                           final status = p['status']?.toString() ?? '';
+                          final category = p['paymentCategory']?.toString() ?? '';
+                          final isVoided = p['voided'] == true;
+                          final isFine = category == 'fine';
+                          final isDonation = category == 'donation';
                           final paid = status == 'PAID';
+                          final badgeColor = isVoided
+                              ? Colors.redAccent
+                              : isFine
+                                  ? Colors.amberAccent
+                                  : isDonation
+                                      ? const Color(0xFF00D9A5)
+                                      : (paid ? const Color(0xFF00A884) : Colors.orangeAccent);
+                          final badgeLabel = isVoided
+                              ? 'VOIDED'
+                              : isFine
+                                  ? 'PENALTY'
+                                  : isDonation
+                                      ? 'DONATION'
+                                      : (status.isEmpty ? 'FEE' : status);
+                          final rowMonth = (p['month'] ?? p['monthKey'])?.toString() ?? '';
+                          final rowAmount = _n(p['installmentAmount'] ?? p['amount']);
+                          final remarks = p['remarks']?.toString().trim() ?? '';
+                          final refNo = p['referenceNo']?.toString().trim() ?? '';
                           return Container(
                             margin: const EdgeInsets.only(bottom: 9),
                             padding: const EdgeInsets.all(13),
                             decoration: BoxDecoration(
                               color: WindowsAppearance.background(const Color(0xFF172229)),
                               borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: WindowsAppearance.outline(Colors.white10)),
+                              border: Border.all(
+                                color: isVoided
+                                    ? Colors.redAccent.withOpacity(0.35)
+                                    : WindowsAppearance.outline(Colors.white10),
+                              ),
                             ),
                             child: Row(
                               children: [
@@ -23535,20 +24897,30 @@ class _FeeTransactionHistoryScreenState
                                             'Student',
                                         style:  TextStyle(fontFamily: 'Segoe UI', 
                                             color: WindowsAppearance.foreground(Colors.white),
+                                            decoration: isVoided ? TextDecoration.lineThrough : null,
                                             fontWeight: FontWeight.w800),
                                       ),
                                       Text(
-                                        '${p['studentClass'] ?? ''} • Roll ${p['rollNo'] ?? ''} • ${p['month'] ?? ''}',
+                                        '${p['studentClass'] ?? ''} • Roll ${p['rollNo'] ?? ''}${rowMonth.isNotEmpty ? ' • $rowMonth' : ''}',
                                         style:  TextStyle(fontFamily: 'Segoe UI', 
                                             color: WindowsAppearance.foreground(Colors.white54),
                                             fontSize: 10),
                                       ),
                                       Text(
-                                        'Receipt ${p['receiptNo'] ?? ''} • ${p['dateText'] ?? ''} ${p['timeText'] ?? ''} • ${p['paymentMode'] ?? ''}',
+                                        'Receipt ${p['receiptNo'] ?? ''} • ${p['dateText'] ?? p['paymentDate'] ?? ''} ${p['timeText'] ?? ''} • ${p['paymentMode'] ?? ''}${refNo.isNotEmpty ? ' • Ref: $refNo' : ''}',
                                         style:  TextStyle(fontFamily: 'Segoe UI', 
                                             color: WindowsAppearance.foreground(Colors.white30),
                                             fontSize: 9.5),
                                       ),
+                                      if (remarks.isNotEmpty)
+                                        Text(
+                                          'Note: $remarks',
+                                          style: TextStyle(
+                                            fontFamily: 'Segoe UI',
+                                            color: WindowsAppearance.foreground(Colors.amberAccent.withOpacity(0.85)),
+                                            fontSize: 9.5,
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),
@@ -23556,18 +24928,13 @@ class _FeeTransactionHistoryScreenState
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 8, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: (paid
-                                            ? const Color(0xFF00A884)
-                                            : Colors.orangeAccent)
-                                        .withOpacity(.1),
+                                    color: badgeColor.withOpacity(.12),
                                     borderRadius: BorderRadius.circular(20),
                                   ),
                                   child: Text(
-                                    status.isEmpty ? 'PAYMENT' : status,
+                                    badgeLabel,
                                     style: TextStyle(fontFamily: 'Segoe UI', 
-                                      color: paid
-                                          ? const Color(0xFF00D9A5)
-                                          : Colors.orangeAccent,
+                                      color: badgeColor,
                                       fontSize: 9,
                                       fontWeight: FontWeight.w800,
                                     ),
@@ -23578,18 +24945,30 @@ class _FeeTransactionHistoryScreenState
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
                                     Text(
-                                      _money(p['installmentAmount']),
+                                      _money(rowAmount),
                                       style: TextStyle(fontFamily: 'Segoe UI', 
-                                          color: WindowsAppearance.foreground(Color(0xFF00D9A5)),
+                                          color: WindowsAppearance.foreground(isVoided ? Colors.white38 : Color(0xFF00D9A5)),
+                                          decoration: isVoided ? TextDecoration.lineThrough : null,
                                           fontSize: 16,
                                           fontWeight: FontWeight.w900),
                                     ),
-                                    TextButton.icon(
-                                      onPressed: () => WindowsFeeReceiptPreview.open(context, p),
-                                      icon: const Icon(
-                                          Icons.picture_as_pdf_rounded,
-                                          size: 15),
-                                      label: const Text('Receipt'),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        TextButton.icon(
+                                          onPressed: () => WindowsFeeReceiptPreview.open(context, p),
+                                          icon: const Icon(
+                                              Icons.picture_as_pdf_rounded,
+                                              size: 15),
+                                          label: const Text('Receipt'),
+                                        ),
+                                        if (!isVoided)
+                                          IconButton(
+                                            tooltip: 'Void / Reverse Transaction',
+                                            onPressed: () => _voidTransaction(p),
+                                            icon: const Icon(Icons.undo_rounded, size: 17, color: Colors.redAccent),
+                                          ),
+                                      ],
                                     ),
                                   ],
                                 ),
@@ -23636,6 +25015,7 @@ class _ExamCenterScreenState extends State<ExamCenterScreen> {
   bool _detectingLocation = false;
   String? _error;
   int _academicYearRolloverMonth = 1;
+  String _feeBillingCycleMode = WindowsCalculationEngine.billingModeCalendarMonth;
   String _sessionFilter = '';
   String _classFilter = '';
   String _selectedPromotionExamId = '';

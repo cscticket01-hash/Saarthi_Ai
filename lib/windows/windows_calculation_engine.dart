@@ -157,6 +157,237 @@ class WindowsCalculationEngine {
     return !today.isAfter(endDay);
   }
 
+  /// Fee billing cycle modes configured in Admin Settings:
+  /// - `calendar_month`: Full calendar month charged from admission month
+  ///   (even if month-end / 30th falls 2 days after admission).
+  /// - `rolling_30_days`: Every 30 days from admission date counts as 1 month.
+  /// - `session_start`: Charges from session start month (Jan/Apr) up to
+  ///   current month even if student joined mid-session.
+  static const String billingModeCalendarMonth = 'calendar_month';
+  static const String billingModeRolling30Days = 'rolling_30_days';
+  static const String billingModeSessionStart = 'session_start';
+
+  static String normalizeBillingCycleMode(String? raw) {
+    switch (raw?.trim()) {
+      case billingModeRolling30Days:
+        return billingModeRolling30Days;
+      case billingModeSessionStart:
+        return billingModeSessionStart;
+      default:
+        return billingModeCalendarMonth;
+    }
+  }
+
+  /// Parses common date strings (YYYY-MM-DD, DD/MM/YYYY, ISO-8601) into DateTime.
+  static DateTime? parseFlexibleDate(Object? raw) {
+    if (raw == null) return null;
+    if (raw is DateTime) return DateTime(raw.year, raw.month, raw.day);
+    final s = raw.toString().trim();
+    if (s.isEmpty) return null;
+    final iso = DateTime.tryParse(s);
+    if (iso != null) return DateTime(iso.year, iso.month, iso.day);
+    final slash = RegExp(r'^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$').firstMatch(s);
+    if (slash != null) {
+      final d = int.tryParse(slash.group(1)!);
+      final m = int.tryParse(slash.group(2)!);
+      final y = int.tryParse(slash.group(3)!);
+      if (d != null && m != null && y != null && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return DateTime(y, m, d);
+      }
+    }
+    return null;
+  }
+
+  /// Computes previous due months and total previous due (`monthlyFeePaise * dueMonths`)
+  /// according to the school's configured [billingMode].
+  static PreviousDueSummary calculatePreviousDue({
+    required int monthlyFeePaise,
+    required String targetMonth,
+    required String billingMode,
+    int sessionStartMonth = 1,
+    DateTime? admissionDate,
+    Set<String> paidMonths = const <String>{},
+    Map<String, int> partialRemainingPaiseByMonth = const <String, int>{},
+    DateTime? asOfDate,
+  }) {
+    final safeFee = monthlyFeePaise < 0 ? 0 : monthlyFeePaise;
+    final mode = normalizeBillingCycleMode(billingMode);
+    final rollover = sessionStartMonth == 4 ? 4 : 1;
+
+    final match = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(targetMonth.trim());
+    if (match == null) {
+      return PreviousDueSummary(
+        dueMonths: 0,
+        monthlyFeePaise: safeFee,
+        previousDuePaise: 0,
+        dueMonthLabels: const <String>[],
+        billingMode: mode,
+      );
+    }
+    final targetYear = int.parse(match.group(1)!);
+    final targetMon = int.parse(match.group(2)!);
+    final targetStart = DateTime(targetYear, targetMon, 1);
+
+    if (mode == billingModeRolling30Days && admissionDate != null) {
+      final adm = DateTime(admissionDate.year, admissionDate.month, admissionDate.day);
+      final ref = asOfDate != null
+          ? DateTime(asOfDate.year, asOfDate.month, asOfDate.day)
+          : DateTime.now();
+      final effectiveRef = DateTime(ref.year, ref.month, ref.day);
+      final elapsedDays = effectiveRef.difference(adm).inDays;
+      // Completed 30-day cycles prior to the active cycle
+      final completedCycles = elapsedDays <= 0 ? 0 : (elapsedDays ~/ 30);
+      final unpaidCycles = (completedCycles - paidMonths.length).clamp(0, 36);
+      final labels = <String>[];
+      for (var i = 0; i < unpaidCycles; i++) {
+        final cycleStart = adm.add(Duration(days: (paidMonths.length + i) * 30));
+        labels.add(
+          '${cycleStart.year}-${cycleStart.month.toString().padLeft(2, '0')}',
+        );
+      }
+      return PreviousDueSummary(
+        dueMonths: unpaidCycles,
+        monthlyFeePaise: safeFee,
+        previousDuePaise: unpaidCycles * safeFee,
+        dueMonthLabels: labels,
+        billingMode: mode,
+      );
+    }
+
+    DateTime startMonthDate;
+    if (mode == billingModeSessionStart) {
+      final sYear = targetMon >= rollover ? targetYear : targetYear - 1;
+      startMonthDate = DateTime(sYear, rollover, 1);
+    } else {
+      // calendar_month: Admission month counts as a full month even if
+      // the 30th / month-end falls 2 days after admissionDate.
+      if (admissionDate != null) {
+        startMonthDate = DateTime(admissionDate.year, admissionDate.month, 1);
+      } else {
+        final sYear = targetMon >= rollover ? targetYear : targetYear - 1;
+        startMonthDate = DateTime(sYear, rollover, 1);
+      }
+    }
+
+    final labels = <String>[];
+    var totalPaise = 0;
+    var cursor = startMonthDate;
+    var guard = 0;
+    while (cursor.isBefore(targetStart) && guard < 36) {
+      final key = '${cursor.year}-${cursor.month.toString().padLeft(2, '0')}';
+      if (!paidMonths.contains(key)) {
+        labels.add(key);
+        totalPaise += partialRemainingPaiseByMonth[key] ?? safeFee;
+      }
+      cursor = DateTime(cursor.year, cursor.month + 1, 1);
+      guard++;
+    }
+
+    return PreviousDueSummary(
+      dueMonths: labels.length,
+      monthlyFeePaise: safeFee,
+      previousDuePaise: totalPaise,
+      dueMonthLabels: labels,
+      billingMode: mode,
+    );
+  }
+
+  /// Validates payment amount, minimum ₹100 partial payment rule, remarks & promise date.
+  static String? validateFeePaymentInput({
+    required int requiredAmountPaise,
+    required int enteredAmountPaise,
+    required bool partialEnabled,
+    required bool penaltyOnly,
+    required String partialRemarks,
+    required String nextPaymentDateIso,
+  }) {
+    if (requiredAmountPaise <= 0) return 'Select at least one payable item.';
+    if (enteredAmountPaise <= 0) return 'Enter a valid payment amount.';
+    if (enteredAmountPaise > requiredAmountPaise) {
+      return 'Amount cannot exceed ${formatPaiseToRupees(requiredAmountPaise)}.';
+    }
+    if (!partialEnabled || penaltyOnly) {
+      if (enteredAmountPaise != requiredAmountPaise) {
+        return 'Please pay the exact selected amount (${formatPaiseToRupees(requiredAmountPaise)}).';
+      }
+      return null;
+    }
+    if (enteredAmountPaise < 10000) {
+      return 'Minimum partial payment is ₹100.';
+    }
+    if (partialRemarks.trim().isEmpty) {
+      return 'Remarks are required for partial payment.';
+    }
+    if (nextPaymentDateIso.trim().isEmpty) {
+      return 'Next payment date is required for partial payment.';
+    }
+    return null;
+  }
+
+  /// Centralized math for Fees Collection Payment Details & Remaining Due.
+  /// Keeps all financial arithmetic in integer paise out of the UI layer.
+  static FeeCollectionDisplayState calculateFeeCollectionState({
+    required int currentMonthExpectedPaise,
+    required int currentMonthPaidPaise,
+    required int selectedFeeHeadsPaise,
+    int configuredMonthlyPaise = 0,
+    required int previousDuePaise,
+    required bool includePreviousDue,
+    required bool penaltyChecked,
+    required int penaltyAmountPaise,
+    required bool penaltyOnlyMode,
+    required bool hasSelectedFeeHeads,
+    int? enteredReceivedPaise,
+  }) {
+    final safeExpected = currentMonthExpectedPaise < 0 ? 0 : currentMonthExpectedPaise;
+    final safePaid = currentMonthPaidPaise < 0 ? 0 : currentMonthPaidPaise;
+    final safeSelected = selectedFeeHeadsPaise < 0 ? 0 : selectedFeeHeadsPaise;
+    final safeConfigured = configuredMonthlyPaise < 0 ? 0 : configuredMonthlyPaise;
+    final safePrev = previousDuePaise < 0 ? 0 : previousDuePaise;
+    final safePenalty = penaltyChecked && penaltyAmountPaise > 0 ? penaltyAmountPaise : 0;
+
+    final alreadyPaid = safeExpected > 0 && safePaid >= safeExpected;
+    final effectiveCurrentExpected = safeExpected > 0
+        ? safeExpected
+        : (safeSelected > 0 ? safeSelected : safeConfigured);
+    final currentRemaining = alreadyPaid
+        ? 0
+        : (effectiveCurrentExpected - safePaid).clamp(0, 9007199254740991);
+
+    final prevActive = !alreadyPaid && !penaltyOnlyMode && includePreviousDue && safePrev > 0;
+    final prevOnly = prevActive && !hasSelectedFeeHeads;
+    final penaltyOnly = !prevOnly && (penaltyOnlyMode || (penaltyChecked && (alreadyPaid || !hasSelectedFeeHeads)));
+
+    final unbilledPrev = (!alreadyPaid && !penaltyOnlyMode && safePrev > 0) ? safePrev : 0;
+    final totalBilledPaise = penaltyOnly
+        ? safePenalty
+        : (effectiveCurrentExpected + safePenalty + unbilledPrev);
+
+    final baseRemainingPaise = penaltyOnly
+        ? safePenalty
+        : (currentRemaining + safePenalty + unbilledPrev);
+
+    final suggestedReceivedPaise = penaltyOnly
+        ? safePenalty
+        : ((hasSelectedFeeHeads && !alreadyPaid ? currentRemaining : 0) +
+            (prevActive ? safePrev : 0) +
+            safePenalty);
+
+    final received = enteredReceivedPaise ?? suggestedReceivedPaise;
+    final safeReceived = received < 0 ? 0 : received;
+    final liveRemainingPaise = (baseRemainingPaise - safeReceived).clamp(0, 9007199254740991);
+
+    return FeeCollectionDisplayState(
+      totalBilledPaise: totalBilledPaise,
+      alreadyPaidPaise: penaltyOnly ? 0 : safePaid,
+      suggestedReceivedPaise: suggestedReceivedPaise,
+      liveRemainingPaise: liveRemainingPaise,
+      isPenaltyOnly: penaltyOnly,
+      isPreviousDueOnly: prevOnly,
+      isCurrentMonthPaid: alreadyPaid,
+    );
+  }
+
   /// Breaks down fee payments by category (regular, store_extra, fine, donation).
   static FeeCategoryBreakdown summarizeFeeCategories(
     Iterable<Map<String, dynamic>> payments,
@@ -692,6 +923,42 @@ class SchoolAuditSummary {
   final int pendingDuesPaise;
   final int closingStockUnits;
   final int closingStockValuePaise;
+}
+
+class FeeCollectionDisplayState {
+  const FeeCollectionDisplayState({
+    required this.totalBilledPaise,
+    required this.alreadyPaidPaise,
+    required this.suggestedReceivedPaise,
+    required this.liveRemainingPaise,
+    required this.isPenaltyOnly,
+    required this.isPreviousDueOnly,
+    required this.isCurrentMonthPaid,
+  });
+
+  final int totalBilledPaise;
+  final int alreadyPaidPaise;
+  final int suggestedReceivedPaise;
+  final int liveRemainingPaise;
+  final bool isPenaltyOnly;
+  final bool isPreviousDueOnly;
+  final bool isCurrentMonthPaid;
+}
+
+class PreviousDueSummary {
+  const PreviousDueSummary({
+    required this.dueMonths,
+    required this.monthlyFeePaise,
+    required this.previousDuePaise,
+    required this.dueMonthLabels,
+    required this.billingMode,
+  });
+
+  final int dueMonths;
+  final int monthlyFeePaise;
+  final int previousDuePaise;
+  final List<String> dueMonthLabels;
+  final String billingMode;
 }
 
 class FeeCategoryBreakdown {

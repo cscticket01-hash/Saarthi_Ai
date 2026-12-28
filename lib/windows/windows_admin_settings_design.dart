@@ -8,12 +8,14 @@ class WindowsAdminSettingsLayout extends StatelessWidget {
     required this.name, required this.avatar, required this.authenticated,
     required this.year, required this.month, required this.loadingYear,
     required this.onMonthChanged, required this.onDevices,
-    required this.onSchool, required this.onPasswords, required this.onAdvanced});
-  final String email, name, year;
+    required this.onSchool, required this.onPasswords, required this.onAdvanced,
+    this.billingCycleMode = 'calendar_month', this.onBillingCycleChanged});
+  final String email, name, year, billingCycleMode;
   final Widget avatar;
   final bool authenticated, loadingYear;
   final int month;
   final ValueChanged<int> onMonthChanged;
+  final ValueChanged<String>? onBillingCycleChanged;
   final VoidCallback onDevices, onSchool, onPasswords, onAdvanced;
   static Color get blue => WindowsAppearance.primary;
   static Color get teal => WindowsAppearance.primary;
@@ -82,9 +84,7 @@ class WindowsAdminSettingsLayout extends StatelessWidget {
             viewport.maxWidth < 600 ? 16 : desktop ? 20 : 32,
             desktop ? 12 : 28,
           );
-          return desktop
-              ? Padding(padding: padding, child: content)
-              : SingleChildScrollView(padding: padding, child: content);
+          return SingleChildScrollView(padding: padding, child: content);
         }),
       ),
     );
@@ -159,14 +159,53 @@ class WindowsAdminSettingsLayout extends StatelessWidget {
     ));
     final field = Container(padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: _decoration(inset: true), child: dropdown);
-    return Container(padding: const EdgeInsets.all(16), decoration: _decoration(inset: true),
-      child: LayoutBuilder(builder: (context, size) {WindowsAppearance.watch(context);
-        if (size.maxWidth / MediaQuery.textScalerOf(context).scale(1) < 480) {
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [label, const SizedBox(height: 14), field]);
-        }
-        return Row(children: [Expanded(child: label), const SizedBox(width: 18), SizedBox(width: 160, child: field)]);
-      }));
+    final billingLabel = Row(children: [
+       Icon(Icons.payments_outlined, color: blue, size: 26), const SizedBox(width: 14),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+         Text('Monthly Fee Billing Cycle', style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 15, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 5), Text('Choose how admission & previous due months are billed', style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.resolve(muted), fontSize: 12.5)),
+      ])),
+    ]);
+    final billingDropdown = DropdownButtonHideUnderline(child: DropdownButton<String>(
+      value: const {'calendar_month', 'rolling_30_days', 'session_start'}.contains(billingCycleMode)
+          ? billingCycleMode : 'calendar_month',
+      isExpanded: true, dropdownColor: WindowsAppearance.resolve(const Color(0xFF11253C)),
+      borderRadius: BorderRadius.circular(12),
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: WindowsAppearance.foreground(Colors.white), fontSize: 13.5),
+      icon: Icon(Icons.keyboard_arrow_down_rounded, color: WindowsAppearance.foreground(Color(0xFFC2D8FA))),
+      items: const [
+        DropdownMenuItem(value: 'calendar_month', child: Text('Calendar Month (Full month even if 30th is 2 days after admission)')),
+        DropdownMenuItem(value: 'rolling_30_days', child: Text('30 Days from Admission Date (30-day cycle)')),
+        DropdownMenuItem(value: 'session_start', child: Text('From Session Start Month (Jan/Apr to current month)')),
+      ],
+      onChanged: loadingYear || onBillingCycleChanged == null ? null : (value) {
+        if (value != null) onBillingCycleChanged!(value);
+      },
+    ));
+    final billingField = Container(padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: _decoration(inset: true), child: billingDropdown);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(padding: const EdgeInsets.all(16), decoration: _decoration(inset: true),
+          child: LayoutBuilder(builder: (context, size) {WindowsAppearance.watch(context);
+            if (size.maxWidth / MediaQuery.textScalerOf(context).scale(1) < 480) {
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [label, const SizedBox(height: 14), field]);
+            }
+            return Row(children: [Expanded(child: label), const SizedBox(width: 18), SizedBox(width: 160, child: field)]);
+          })),
+        const SizedBox(height: 10),
+        Container(padding: const EdgeInsets.all(16), decoration: _decoration(inset: true),
+          child: LayoutBuilder(builder: (context, size) {WindowsAppearance.watch(context);
+            if (size.maxWidth / MediaQuery.textScalerOf(context).scale(1) < 560) {
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [billingLabel, const SizedBox(height: 12), billingField]);
+            }
+            return Row(children: [Expanded(child: billingLabel), const SizedBox(width: 18), SizedBox(width: 340, child: billingField)]);
+          })),
+      ],
+    );
   }
 
   Widget _panel({required IconData icon, required Color color, required String title,

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../shared/app_resilience.dart';
 import 'windows_admin_sidebar.dart';
 import 'windows_appearance.dart';
 import 'windows_delete_password.dart';
@@ -34,6 +35,7 @@ class _WindowsStoreExtraFeesScreenState
   final TextEditingController _discountCtrl = TextEditingController();
   final TextEditingController _walkInNameCtrl = TextEditingController();
   final TextEditingController _studentSearchCtrl = TextEditingController();
+  final SearchDebouncer _searchDebouncer = SearchDebouncer();
 
   bool _loading = true;
   bool _saving = false;
@@ -71,6 +73,7 @@ class _WindowsStoreExtraFeesScreenState
     _discountCtrl.dispose();
     _walkInNameCtrl.dispose();
     _studentSearchCtrl.dispose();
+    _searchDebouncer.dispose();
     super.dispose();
   }
 
@@ -892,11 +895,14 @@ class _WindowsStoreExtraFeesScreenState
                           children: [
                             TextField(
                               controller: _studentSearchCtrl,
-                              onChanged: (_) => setState(() {
-                                if (_selectedStudent != null &&
-                                    !_filteredStudents.any((s) => s['id'] == _selectedStudent!['id'])) {
-                                  _selectedStudent = null;
-                                }
+                              onChanged: (_) => _searchDebouncer.run(() {
+                                if (!mounted) return;
+                                setState(() {
+                                  if (_selectedStudent != null &&
+                                      !_filteredStudents.any((s) => s['id'] == _selectedStudent!['id'])) {
+                                    _selectedStudent = null;
+                                  }
+                                });
                               }),
                               decoration: const InputDecoration(
                                 labelText: 'Search Student (Name / Roll)',
@@ -1000,7 +1006,29 @@ class _WindowsStoreExtraFeesScreenState
                         ],
                       ),
                       const SizedBox(height: 10),
-                      Wrap(
+                      if (_catalog.isEmpty)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.03),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.white12),
+                          ),
+                          child: Column(
+                            children: [
+                              const Text('No items in catalog yet.', style: TextStyle(color: Colors.white70)),
+                              const SizedBox(height: 8),
+                              OutlinedButton.icon(
+                                onPressed: () => _editCatalogItem(),
+                                icon: const Icon(Icons.add, size: 16),
+                                label: const Text('Add First Item'),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Wrap(
                         spacing: 10,
                         runSpacing: 10,
                         children: [

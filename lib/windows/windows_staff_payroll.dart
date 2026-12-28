@@ -1,3 +1,4 @@
+import '../shared/app_resilience.dart';
 import 'windows_admin_security.dart';
 import 'windows_admin_sidebar.dart';
 import 'windows_payment_confirmation.dart';
@@ -1022,6 +1023,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
   String? _error;
   String _schoolName='';
   final Set<String> _selected = {};
+  final SearchDebouncer _searchDebouncer = SearchDebouncer();
   bool _working = false;
   int _loadGeneration = 0;
   StreamSubscription<QuerySnapshot<Map<String,dynamic>>>? _salarySubscription;
@@ -1029,7 +1031,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
   @override
   void initState() { super.initState(); _profile = FirebaseFirestore.instance.activeProfileId; _load(); }
   @override
-  void dispose() { _loadGeneration++; _salarySubscription?.cancel(); _monthSubscription?.cancel(); super.dispose(); }
+  void dispose() { _loadGeneration++; _searchDebouncer.dispose(); _salarySubscription?.cancel(); _monthSubscription?.cancel(); super.dispose(); }
   void _changeMonth(DateTime month) {
     setState(() { _month = DateTime(month.year,month.month); _selected.clear(); _rows=[]; });
     _load();
@@ -2093,7 +2095,9 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
               SizedBox(
                 width: 280,
                 child: TextField(
-                  onChanged: (v) => setState(() => _search = v),
+                  onChanged: (v) => _searchDebouncer.run(() {
+                    if (mounted) setState(() => _search = v);
+                  }),
                   decoration: const InputDecoration(
                     hintText: 'Search staff...',
                     prefixIcon: Icon(Icons.search),

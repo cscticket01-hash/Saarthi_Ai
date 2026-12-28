@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../shared/app_resilience.dart';
 import '../windows_connect/central_school_cloud.dart';
 import '../windows_connect/managed_school_session.dart';
 import 'windows_appearance.dart';
@@ -21,6 +22,7 @@ class WindowsLicenseStoreScreen extends StatefulWidget {
 class _WindowsLicenseStoreScreenState extends State<WindowsLicenseStoreScreen> {
   bool _loading = true;
   bool _busy = false;
+  final ExternalCircuitBreaker _breaker = ExternalCircuitBreaker();
   DateTime? _lastActionAt;
   String? _error;
   String? _info;
@@ -117,6 +119,10 @@ class _WindowsLicenseStoreScreenState extends State<WindowsLicenseStoreScreen> {
 
   Future<void> _startCheckout(Map<String, dynamic> item) async {
     if (_busy || _throttled()) return;
+    if (_breaker.isOpen) {
+      setState(() => _error = 'Billing server is temporarily busy. Please retry in a few seconds.');
+      return;
+    }
     final sku = item['sku']?.toString() ?? '';
     final key = _pendingOrder?['sku'] == sku && _pendingIdempotencyKey != null
         ? _pendingIdempotencyKey!
@@ -133,6 +139,7 @@ class _WindowsLicenseStoreScreenState extends State<WindowsLicenseStoreScreen> {
         'sku': sku,
         'idempotencyKey': key,
       });
+      _breaker.recordSuccess();
       if (!mounted) return;
       final order = res['order'] is Map
           ? Map<String, dynamic>.from(res['order'] as Map)
@@ -144,6 +151,7 @@ class _WindowsLicenseStoreScreenState extends State<WindowsLicenseStoreScreen> {
             : 'Order ${order['orderId']} created safely (Idempotency Key: $key). Complete gateway payment when enabled, then click Check Payment Status.';
       });
     } catch (e) {
+      _breaker.recordFailure();
       if (mounted) {
         setState(() => _error = 'Checkout could not start: $e');
       }

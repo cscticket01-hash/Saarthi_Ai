@@ -13,10 +13,12 @@ class WindowsOfflineAssistantOverlay extends StatefulWidget {
     super.key,
     required this.child,
     required this.currentPage,
+    this.showFloatingButton = true,
   });
 
   final Widget child;
   final String currentPage;
+  final bool showFloatingButton;
 
   @override
   State<WindowsOfflineAssistantOverlay> createState() =>
@@ -95,6 +97,7 @@ class _WindowsOfflineAssistantOverlayState
         return Stack(
           children: [
             widget.child,
+            if (widget.showFloatingButton)
             ValueListenableBuilder<({double right, double bottom})>(
               valueListenable: _pos,
               builder: (context, p, child) {

@@ -1,12 +1,6 @@
 'use strict';
 const {createHash, randomUUID} = require('node:crypto');
 const {createManagedSupport,SUPPORT_ACTIONS}=require('./managed-support');
-const {
-  RateLimiter,
-  createBillingOrder,
-  getBillingEntitlements,
-} = require('./payment-gateway');
-const _billingLimiter = new RateLimiter({ windowMs: 60000, maxRequests: 25 });
 const schoolPattern = /^vs-[a-f0-9]{32}$/;
 // Original Apps Script uses its existing provisioned monitor account.
 // This route grants support operations only, never a central school session.
@@ -144,27 +138,6 @@ function createSchoolCloud({auth, db, projectId, clientIds, fetchImpl = fetch, v
       return licenseStatus();
     }
     if (b.action === 'installation/status') return licenseStatus();
-    if (b.action === 'billing/catalog' || b.action === 'billing/entitlements') {
-      return { success: true, schoolId: member.schoolId, ...(await getBillingEntitlements({ db, schoolId: member.schoolId })) };
-    }
-    if (b.action === 'billing/create-order') {
-      const rl = _billingLimiter.check(member.schoolId);
-      if (!rl.allowed) deny(429, 'Too many billing requests. Please wait a moment and try again.');
-      const res = await createBillingOrder({
-        db,
-        schoolId: member.schoolId,
-        sku: b.sku,
-        idempotencyKey: b.idempotencyKey,
-      });
-      return { success: true, schoolId: member.schoolId, ...res };
-    }
-    if (b.action === 'billing/order-status') {
-      const orderId = String(b.orderId || '').trim();
-      if (!orderId.startsWith(member.schoolId + '_')) deny(403, 'Order belongs to another school.');
-      const snap = await db.doc('payment_orders/' + orderId).get();
-      if (!snap.exists) deny(404, 'Order not found.');
-      return { success: true, order: snap.data() };
-    }
     if (b.action === 'complaint/create') {
       const message = String(b.message || '').trim();
       if (message.length < 3 || message.length > 3000) deny(400,'Invalid complaint');
@@ -179,7 +152,7 @@ function createSchoolCloud({auth, db, projectId, clientIds, fetchImpl = fetch, v
     }
 
     if (b.action === 'profile/initialize') {
-      const allowed = new Set(['schoolName','principalName','logoUrl','logoFileId','sealUrl','sealFileId','principalSignatureUrl','principalSignatureFileId','coverUrl','coverFileId','schoolCoverUrl','schoolCoverFileId']);
+      const allowed = new Set(['schoolName','principalName','logoUrl','logoFileId','sealUrl','sealFileId','principalSignatureUrl','principalSignatureFileId']);
       if (!b.profile || Object.keys(b.profile).some(k=>!allowed.has(k)) ||
           Object.values(b.profile).some(v=>typeof v !== 'string' || v.length > 500 || v.startsWith('data:'))) deny(400,'Invalid initial school profile');
       const ref = db.doc('schools/' + member.schoolId + '/school_config/school_profile_cache');
@@ -240,6 +213,31 @@ function createSchoolCloud({auth, db, projectId, clientIds, fetchImpl = fetch, v
           !folder.owners?.some(o => o.me === true) || folder.capabilities?.canAddChildren !== true || folder.appProperties?.schoolId !== member.schoolId) deny(403, 'Drive ownership or school marker is invalid');
       await db.doc('schools/' + member.schoolId + '/school_config/drive').set({schoolId:member.schoolId, folderId:folder.id, email:google.email, updatedAt:Date.now()});
       return {success:true, schoolId:member.schoolId, folderId:folder.id};
+    }
+    if (b.action === 'fees/due-reminders/dispatch') {
+      const todayIso = String(b.todayIso || new Date().toISOString().slice(0, 10));
+      const snap = await db.collection('schools/' + member.schoolId + '/scheduled_notifications')
+        .where('status', '==', 'pending')
+        .limit(50)
+        .get();
+      let dispatched = 0;
+      for (const doc of snap.docs) {
+        const d = doc.data() || {};
+        if (!d.dueDate || String(d.dueDate) > todayIso) continue;
+        await db.collection('schools/' + member.schoolId + '/school_notices').add({
+          schoolId: member.schoolId,
+          targetStudentId: String(d.studentId || ''),
+          type: 'fee_partial_due_reminder',
+          title: String(d.title || 'Fee Due Reminder'),
+          body: String(d.body || ''),
+          dueDate: String(d.dueDate),
+          remainingAmount: Number(d.remainingAmount || 0),
+          createdAt: Date.now(),
+        });
+        await doc.ref.update({status: 'sent', sentAtIso: new Date().toISOString()});
+        dispatched++;
+      }
+      return {success: true, schoolId: member.schoolId, dispatched};
     }
     deny(400, 'Unknown school cloud action');
   };
