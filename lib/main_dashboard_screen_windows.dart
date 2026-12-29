@@ -11797,6 +11797,7 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
   bool _partialPaymentMode = false;
   bool _fineSummaryLoaded = false;
   Map<String, int> _unpaidMonthsCountByStudent = {};
+  Map<String, double> _classMonthlyTotalByClass = {};
   Set<String> _donationStudentIds = {};
 
   final List<String> _classes = [
@@ -11974,9 +11975,27 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
           if (sid.isNotEmpty) donIds.add(sid);
         }
       }
+      final session = await WindowsFeeStructure.sessionForMonth(_selectedMonth);
+      final rollover = await PromotionSessionPolicy.rolloverMonth();
+      final clsTotals = <String, double>{};
+      for (final sDoc in students) {
+        final cls = sDoc.data()['class']?.toString().trim() ?? '';
+        if (cls.isEmpty || clsTotals.containsKey(cls)) continue;
+        try {
+          final data = await WindowsFeeStructure.load(cls, session: session);
+          final fees = WindowsFeeStructure.chargeableAmounts(
+            data,
+            _selectedMonth,
+            sDoc.data(),
+            rolloverMonth: rollover,
+          );
+          clsTotals[cls] = fees.values.where((v) => v > 0).fold<double>(0.0, (a, b) => a + b);
+        } catch (_) {}
+      }
       if (mounted && FirebaseFirestore.instance.activeProfileId == _feesOriginProfile) {
         setState(() {
           _unpaidMonthsCountByStudent = counts;
+          _classMonthlyTotalByClass = clsTotals;
           _donationStudentIds = donIds;
         });
       }
@@ -12090,6 +12109,24 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
     if (expected > 0 && paid >= expected) return 'PAID';
     if (paid > 0) return 'PARTIAL';
     return 'DUE';
+  }
+
+  bool _isCoveredByAdvance(
+    QueryDocumentSnapshot<Map<String, dynamic>> studentDoc,
+    Map<String, dynamic>? ledger,
+  ) {
+    final s = studentDoc.data();
+    final adv = _toDouble(s['feeAdvanceCredit']);
+    if (adv <= 0) return false;
+    final cls = s['class']?.toString().trim() ?? '';
+    final clsFee = _classMonthlyTotalByClass[cls] ?? 0.0;
+    if (clsFee <= 0) return false;
+    final dueMonths = _unpaidMonthsCountByStudent[studentDoc.id] ?? 1;
+    if (dueMonths > 1) return false;
+    final exp = _toDouble(ledger?['expectedAmount']);
+    final pd = _toDouble(ledger?['totalPaid']);
+    final needed = exp > 0 ? (exp - pd).clamp(0.0, exp) : clsFee;
+    return needed > 0 && adv >= needed;
   }
 
   String _feeStatusFromLedger(Map<String, dynamic>? ledger) {
@@ -14266,6 +14303,27 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
               ),
             ],
           ),
+          if (calc.appliedAdvancePaise > 0 && !isDonation) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFF00D9A5).withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFF00D9A5).withValues(alpha: 0.28)),
+              ),
+              child: Text(
+                'Advance Adjusted: ${_money(displayTotal)} − ${_money(calc.appliedAdvancePaise / 100.0)} = ${_money(calc.suggestedReceivedPaise / 100.0)} Payable',
+                style: const TextStyle(
+                  fontFamily: 'Segoe UI',
+                  color: Color(0xFF55E7D4),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           TextField(
             controller: _receivedAmountController,
@@ -15654,9 +15712,9 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     final paidStudents = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
     for (final s in students) {
       final l = ledgerForStudent(s);
-      final exp = _toDouble(l?['expectedAmount']);
-      final pd = _toDouble(l?['totalPaid']);
-      if (exp > 0 && pd >= exp) paidStudents.add(s);
+      if (_feeStatusFromLedger(l) == 'PAID' || _isCoveredByAdvance(s, l)) {
+        paidStudents.add(s);
+      }
     }
     final paySnap = await FirebaseFirestore.instance
         .collection('fee_payments')
@@ -15699,6 +15757,9 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                                 .join(' • ');
                         final rewardActive = WindowsCalculationEngine.isStudentRewardActive(d);
                         final rewardUntil = d['rewardFreeUntil']?.toString() ?? '';
+                        final adv = _toDouble(d['feeAdvanceCredit']);
+                        final l = ledgerForStudent(s);
+                        final paidByAdv = _feeStatusFromLedger(l) != 'PAID' && _isCoveredByAdvance(s, l);
                         return Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           decoration: BoxDecoration(
@@ -15708,11 +15769,11 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                           ),
                           child: ListTile(
                             title: Text(
-                              '${d['name'] ?? ''} (${d['class'] ?? ''} • Roll ${d['rollNo'] ?? ''})',
+                              '${d['name'] ?? ''} (${d['class'] ?? ''} • Roll ${d['rollNo'] ?? ''})${paidByAdv ? '  •  PAID BY ADVANCE' : ''}',
                               style: const TextStyle(fontWeight: FontWeight.w700),
                             ),
                             subtitle: Text(
-                              'Donation: $donationText${rewardActive ? '\nReward Active: Free monthly fee till $rewardUntil' : ''}',
+                              '${adv > 0 ? 'Advance Credit: ${_money(adv)} • ' : ''}Donation: $donationText${rewardActive ? '\nReward Active: Free monthly fee till $rewardUntil' : ''}',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: rewardActive ? const Color(0xFF55E7D4) : Colors.white70,
@@ -15932,7 +15993,9 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
               // Summary selected class/search ke visible students ko reflect karega.
               for (final doc in filtered) {
                 final data = ledgerForStudent(doc);
-                final status = _feeStatusFromLedger(data);
+                final status = _isCoveredByAdvance(doc, data)
+                    ? 'PAID'
+                    : _feeStatusFromLedger(data);
                 if (status == 'PAID') {
                   paidCount++;
                 } else if (status == 'PARTIAL') {
@@ -15958,8 +16021,11 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
               // The no-payment queue hides both partial and full payments;
               // active receipt/print actions remain available after collection.
               final unpaidStudents = _localLedgerReady
-                  ? filtered.where((student) =>
-                      showInUnpaidStudentList(ledgerForStudent(student))).toList()
+                  ? filtered.where((student) {
+                      final row = ledgerForStudent(student);
+                      return !_isCoveredByAdvance(student, row) &&
+                          showInUnpaidStudentList(row);
+                    }).toList()
                   : <QueryDocumentSnapshot<Map<String, dynamic>>>[];
               final partialStudents = _localLedgerReady
                   ? filtered.where((student) {
