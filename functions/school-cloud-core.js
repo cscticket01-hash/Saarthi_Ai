@@ -149,6 +149,13 @@ function createSchoolCloud({auth, db, projectId, clientIds, fetchImpl = fetch, v
     }
     if (b.action === 'installation/status') return licenseStatus();
     if (b.action === 'complaint/create') {
+      const idemKey = typeof b.idempotencyKey === 'string' ? b.idempotencyKey.trim() : '';
+      if (idemKey) {
+        const seen = (handle._idem = handle._idem || new Map());
+        const exp = seen.get(member.schoolId + ':' + idemKey);
+        if (exp && exp > Date.now()) return {success:true, schoolId:member.schoolId, deduplicated:true};
+        seen.set(member.schoolId + ':' + idemKey, Date.now() + 300000);
+      }
       const message = String(b.message || '').trim();
       if (message.length < 3 || message.length > 3000) deny(400,'Invalid complaint');
       await db.doc('platform_complaints/' + member.schoolId + '_' + randomUUID().replaceAll('-','')).create({
@@ -234,10 +241,13 @@ function createSchoolCloud({auth, db, projectId, clientIds, fetchImpl = fetch, v
       for (const doc of snap.docs) {
         const d = doc.data() || {};
         if (!d.dueDate || String(d.dueDate) > todayIso) continue;
+        const nType = String(d.type || 'fee_partial_due_reminder');
         await db.collection('schools/' + member.schoolId + '/school_notices').add({
           schoolId: member.schoolId,
           targetStudentId: String(d.studentId || ''),
-          type: 'fee_partial_due_reminder',
+          targetStudentUid: String(d.studentUid || ''),
+          parentContact: String(d.parentContact || ''),
+          type: nType,
           title: String(d.title || 'Fee Due Reminder'),
           body: String(d.body || ''),
           dueDate: String(d.dueDate),

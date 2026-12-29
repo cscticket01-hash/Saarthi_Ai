@@ -721,6 +721,7 @@ class _SchoolAdminLoginScreenState extends State<SchoolAdminLoginScreen> {
   bool _isQrVerifying = false;
   String? _scanError;
   Map<String, dynamic>? _scannedStudentData;
+  QrGateEvaluation? _scannedGateEval;
 
   String _selectedClass = 'Class 1';
 
@@ -1023,6 +1024,23 @@ void _startInlineScanner() {
         return;
       }
 
+      Map<String, dynamic>? currentLedger;
+      try {
+        final now = DateTime.now();
+        final curMonth = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+        final lSnap = await FirebaseFirestore.instance
+            .collection('fee_ledger')
+            .where('studentId', isEqualTo: recordId)
+            .where('month', isEqualTo: curMonth)
+            .limit(1)
+            .get();
+        if (lSnap.docs.isNotEmpty) currentLedger = lSnap.docs.first.data();
+      } catch (_) {}
+      final gateEval = QrGateEntryEvaluator.evaluate(
+        student: data,
+        currentMonthLedger: currentLedger,
+      );
+
       if (!mounted) return;
 
       setState(() {
@@ -1031,6 +1049,7 @@ void _startInlineScanner() {
         _passwordController.clear();
 
         _scannedStudentData = data;
+        _scannedGateEval = gateEval;
         _showInlineScanner = false;
         _scanHandled = false;
         _isQrVerifying = false;
@@ -1337,6 +1356,13 @@ void _startInlineScanner() {
         ? 'S'
         : name.substring(0, 1).toUpperCase();
 
+    final gate = _scannedGateEval;
+    final gateColor = gate?.status == QrGateStatus.redBlocked
+        ? const Color(0xFFEF4444)
+        : gate?.status == QrGateStatus.yellowFeeDue
+            ? const Color(0xFFFBBF24)
+            : const Color(0xFF00D9A5);
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -1351,7 +1377,7 @@ void _startInlineScanner() {
         ),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: const Color(0xFF00A884).withOpacity(0.46),
+          color: gateColor.withOpacity(0.55),
         ),
       ),
       child: Row(
@@ -1388,21 +1414,29 @@ void _startInlineScanner() {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
                     Icon(
-                      Icons.verified_rounded,
-                      color: Color(0xFF00D9A5),
+                      gate?.status == QrGateStatus.redBlocked
+                          ? Icons.block_rounded
+                          : (gate?.status == QrGateStatus.yellowFeeDue
+                              ? Icons.warning_amber_rounded
+                              : Icons.verified_rounded),
+                      color: gateColor,
                       size: 16,
                     ),
-                    SizedBox(width: 5),
-                    Text(
-                      'STUDENT VERIFIED',
-                      style: TextStyle(
-                        color: Color(0xFF00D9A5),
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.5,
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        (gate?.title ?? 'STUDENT VERIFIED').toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: gateColor,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.5,
+                        ),
                       ),
                     ),
                   ],

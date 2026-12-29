@@ -17,6 +17,7 @@ import 'windows/windows_payment_confirmation.dart';
 import 'windows/windows_person_avatar.dart';
 import 'shared/india_address_fields.dart';
 import 'shared/search_debouncer.dart';
+import 'shared/app_resilience.dart' hide SearchDebouncer;
 import 'windows/windows_inactivity_timer.dart';
 import 'windows/windows_student_excel.dart';
 import 'package:file_selector/file_selector.dart' as excel_file;
@@ -11796,6 +11797,8 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
   bool _donationMode = false;
   bool _partialPaymentMode = false;
   bool _fineSummaryLoaded = false;
+  final IdempotencyGuard _paymentIdempotency = IdempotencyGuard();
+  final SearchDebouncer _searchDebouncer = SearchDebouncer(delay: const Duration(milliseconds: 300));
   Map<String, int> _unpaidMonthsCountByStudent = {};
   Map<String, double> _classMonthlyTotalByClass = {};
   Set<String> _donationStudentIds = {};
@@ -11876,6 +11879,7 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
     _partialRemarksController.dispose();
     _partialNextDateController.dispose();
     _searchFocusNode.dispose();
+    _searchDebouncer.dispose();
     super.dispose();
   }
 
@@ -12587,6 +12591,13 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     final originMonth = _selectedMonth;
     final originMode = _paymentMode;
     final refNo = _referenceController.text.trim();
+    final idemKey = '${studentDoc.id}:$originMonth:${_donationMode ? 'don' : _receivedAmountController.text.trim()}';
+    if (!_paymentIdempotency.tryAcquire(idemKey)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Payment is already being processed or just recorded.')),
+      );
+      return;
+    }
     setState(() => _isSavingPayment = true);
     try {
 
@@ -16384,9 +16395,12 @@ child: Row(
           Icons.person_search_rounded,
         ),
         onChanged: (_) {
-          setState(() {
-            _resetActiveSelection();
-            _selectedClass = 'All Classes';
+          _searchDebouncer.run(() {
+            if (!mounted) return;
+            setState(() {
+              _resetActiveSelection();
+              _selectedClass = 'All Classes';
+            });
           });
         },
       ),

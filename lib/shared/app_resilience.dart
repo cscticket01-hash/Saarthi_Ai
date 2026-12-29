@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -177,6 +178,199 @@ class SkeletonHandoff extends StatelessWidget {
               key: const ValueKey('skeleton-handoff-ready'),
               child: child,
             ),
+    );
+  }
+}
+
+/// Prevents duplicate execution of payments, donations, or reminders
+/// caused by accidental double-taps or network retries within [ttl].
+class IdempotencyGuard {
+  IdempotencyGuard({this.ttl = const Duration(minutes: 2)});
+
+  final Duration ttl;
+  final Map<String, DateTime> _seen = <String, DateTime>{};
+
+  bool tryAcquire(String key, {DateTime? now}) {
+    final trimmed = key.trim();
+    if (trimmed.isEmpty) return true;
+    final current = now ?? DateTime.now();
+    _seen.removeWhere((_, exp) => !exp.isAfter(current));
+    final existing = _seen[trimmed];
+    if (existing != null && existing.isAfter(current)) {
+      return false;
+    }
+    _seen[trimmed] = current.add(ttl);
+    return true;
+  }
+
+  void release(String key) => _seen.remove(key.trim());
+}
+
+/// QR Gate Entry status inspired by access control cards:
+/// - [greenWelcome]: Active student with cleared/advance-covered fee
+/// - [yellowFeeDue]: Active student with pending/partial fee due
+/// - [redBlocked]: Inactive, suspended, or invalid card
+enum QrGateStatus { greenWelcome, yellowFeeDue, redBlocked }
+
+class QrGateEvaluation {
+  const QrGateEvaluation({
+    required this.status,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final QrGateStatus status;
+  final String title;
+  final String subtitle;
+}
+
+class QrGateEntryEvaluator {
+  const QrGateEntryEvaluator._();
+
+  static QrGateEvaluation evaluate({
+    required Map<String, dynamic> student,
+    Map<String, dynamic>? currentMonthLedger,
+  }) {
+    final rawStatus = (student['status'] ?? 'active').toString().trim().toLowerCase();
+    final blocked = student['blocked'] == true ||
+        student['inactive'] == true ||
+        student['active'] == false ||
+        (rawStatus.isNotEmpty && rawStatus != 'active');
+    if (blocked) {
+      return const QrGateEvaluation(
+        status: QrGateStatus.redBlocked,
+        title: 'Entry Restricted',
+        subtitle: 'Student ID card is inactive or blocked.',
+      );
+    }
+
+    final paidByDonation = currentMonthLedger?['paidByDonation'] == true;
+    final ledgerStatus = (currentMonthLedger?['status'] ?? '').toString().trim().toUpperCase();
+    final exp = (currentMonthLedger?['expectedAmount'] as num?)?.toDouble() ?? 0.0;
+    final paid = (currentMonthLedger?['totalPaid'] as num?)?.toDouble() ?? 0.0;
+    final adv = (student['feeAdvanceCredit'] as num?)?.toDouble() ?? 0.0;
+    final rewardUntil = (student['rewardFreeUntil'] ?? '').toString().trim();
+    final rewardParsed = rewardUntil.isNotEmpty ? DateTime.tryParse(rewardUntil) : null;
+    final rewardActive = rewardParsed != null && !DateTime.now().isAfter(rewardParsed);
+
+    if (paidByDonation ||
+        ledgerStatus == 'PAID' ||
+        (exp > 0 && paid >= exp) ||
+        adv > 0 ||
+        rewardActive) {
+      return const QrGateEvaluation(
+        status: QrGateStatus.greenWelcome,
+        title: 'Welcome • Fee Clear',
+        subtitle: 'Verified active student.',
+      );
+    }
+
+    return const QrGateEvaluation(
+      status: QrGateStatus.yellowFeeDue,
+      title: 'Fee Due • Reminder',
+      subtitle: 'Monthly fee is pending. Entry allowed with reminder.',
+    );
+  }
+}
+
+/// Generates & verifies 30-second rotating QR tokens to prevent screenshot sharing.
+class RotatingQrTokenHelper {
+  const RotatingQrTokenHelper._();
+
+  static String generateSlotToken(
+    String studentId, {
+    DateTime? now,
+    int windowSeconds = 30,
+  }) {
+    final ts = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+    final slot = ts ~/ windowSeconds;
+    return _signSlot(studentId, slot);
+  }
+
+  static bool verifySlotToken(
+    String studentId,
+    String token, {
+    DateTime? now,
+    int windowSeconds = 30,
+  }) {
+    final ts = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+    final slot = ts ~/ windowSeconds;
+    // Allow current slot and previous 1 slot for clock/camera scan latency
+    return token == _signSlot(studentId, slot) ||
+        token == _signSlot(studentId, slot - 1);
+  }
+
+  static String _signSlot(String studentId, int slot) {
+    final bytes = utf8.encode('$studentId:$slot:vs-qr-v1');
+    var hash = 2166136261;
+    for (final b in bytes) {
+      hash ^= b;
+      hash = (hash * 16777619) & 0xFFFFFFFF;
+    }
+    return hash.toRadixString(16).padLeft(8, '0').toUpperCase();
+  }
+}
+
+/// Consistent empty-state widget with unified rounded iconography and 1 optional CTA.
+class EmptyStateCard extends StatelessWidget {
+  const EmptyStateCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(icon, size: 26, color: Colors.white60),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: Colors.white54),
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: onAction,
+                child: Text(actionLabel!),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

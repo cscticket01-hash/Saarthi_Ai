@@ -269,5 +269,35 @@ void main() {
       guard.recordSuccess('pin');
       expect(guard.remainingWaitSeconds('pin', now: t0.add(const Duration(seconds: 7))), 0);
     });
+
+    test('IdempotencyGuard, QrGateEntryEvaluator, and RotatingQrTokenHelper enforce safety rules', () {
+      final idem = IdempotencyGuard(ttl: const Duration(minutes: 2));
+      final t0 = DateTime(2026, 12, 30, 1, 0, 0);
+      expect(idem.tryAcquire('pay-1', now: t0), true);
+      expect(idem.tryAcquire('pay-1', now: t0.add(const Duration(seconds: 30))), false);
+      expect(idem.tryAcquire('pay-1', now: t0.add(const Duration(minutes: 3))), true);
+
+      final green = QrGateEntryEvaluator.evaluate(
+        student: {'status': 'active'},
+        currentMonthLedger: {'status': 'PAID'},
+      );
+      expect(green.status, QrGateStatus.greenWelcome);
+
+      final yellow = QrGateEntryEvaluator.evaluate(
+        student: {'status': 'active'},
+        currentMonthLedger: {'status': 'DUE'},
+      );
+      expect(yellow.status, QrGateStatus.yellowFeeDue);
+
+      final red = QrGateEntryEvaluator.evaluate(
+        student: {'status': 'inactive'},
+        currentMonthLedger: {'status': 'PAID'},
+      );
+      expect(red.status, QrGateStatus.redBlocked);
+
+      final tok = RotatingQrTokenHelper.generateSlotToken('S1', now: t0);
+      expect(RotatingQrTokenHelper.verifySlotToken('S1', tok, now: t0), true);
+      expect(RotatingQrTokenHelper.verifySlotToken('S1', tok, now: t0.add(const Duration(minutes: 5))), false);
+    });
   });
 }
