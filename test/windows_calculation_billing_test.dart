@@ -96,6 +96,24 @@ void main() {
       );
       expect(both.suggestedReceivedPaise, 160000);
       expect(both.liveRemainingPaise, 0);
+
+      // All deselected -> Payment Details must show 0
+      final allDeselected = WindowsCalculationEngine.calculateFeeCollectionState(
+        currentMonthExpectedPaise: 0,
+        currentMonthPaidPaise: 0,
+        selectedFeeHeadsPaise: 0,
+        configuredMonthlyPaise: 80000,
+        previousDuePaise: 80000,
+        includePreviousDue: false,
+        penaltyChecked: false,
+        penaltyAmountPaise: 0,
+        penaltyOnlyMode: false,
+        hasSelectedFeeHeads: false,
+      );
+      expect(allDeselected.totalBilledPaise, 0);
+      expect(allDeselected.suggestedReceivedPaise, 0);
+      expect(allDeselected.liveRemainingPaise, 0);
+      expect(allDeselected.donationAmountPaise, 0);
     });
 
     test('validateFeePaymentInput enforces exact amount when partial OFF and >= 100 + remarks + date when partial ON', () {
@@ -130,10 +148,76 @@ void main() {
           partialEnabled: true,
           penaltyOnly: false,
           partialRemarks: 'Parent request',
-          nextPaymentDateIso: '2027-01-10',
+          nextPaymentDateIso: '2020-01-01', // past date rejected
+        ),
+        contains('future date'),
+      );
+
+      expect(
+        WindowsCalculationEngine.validateFeePaymentInput(
+          requiredAmountPaise: 80000,
+          enteredAmountPaise: 30000, // ₹300 >= ₹100
+          partialEnabled: true,
+          penaltyOnly: false,
+          partialRemarks: 'Parent request',
+          nextPaymentDateIso: '2099-01-10',
         ),
         isNull,
       );
+
+      // Bill <= ₹100 cannot use partial payment, but exact ₹50 full payment works when partial is OFF
+      expect(
+        WindowsCalculationEngine.validateFeePaymentInput(
+          requiredAmountPaise: 10000,
+          enteredAmountPaise: 10000,
+          partialEnabled: true,
+          penaltyOnly: false,
+          partialRemarks: 'Note',
+          nextPaymentDateIso: '2099-01-10',
+        ),
+        contains('exceeds ₹100'),
+      );
+      expect(
+        WindowsCalculationEngine.validateFeePaymentInput(
+          requiredAmountPaise: 5000,
+          enteredAmountPaise: 5000,
+          partialEnabled: false,
+          penaltyOnly: false,
+          partialRemarks: '',
+          nextPaymentDateIso: '',
+        ),
+        isNull,
+      );
+    });
+
+    test('calculateFeeCollectionState handles donationMode and allocateFeeCollectionFifo splits safely', () {
+      final donState = WindowsCalculationEngine.calculateFeeCollectionState(
+        currentMonthExpectedPaise: 0,
+        currentMonthPaidPaise: 0,
+        selectedFeeHeadsPaise: 80000,
+        configuredMonthlyPaise: 80000,
+        previousDuePaise: 0,
+        includePreviousDue: false,
+        penaltyChecked: true,
+        penaltyAmountPaise: 20000,
+        penaltyOnlyMode: false,
+        donationMode: true,
+        hasSelectedFeeHeads: true,
+      );
+      expect(donState.isDonation, true);
+      expect(donState.suggestedReceivedPaise, 80000);
+      expect(donState.liveRemainingPaise, 0);
+
+      final fifo = WindowsCalculationEngine.allocateFeeCollectionFifo(
+        receivedPaise: 180000,
+        penaltyDuePaise: 0,
+        previousDuePaise: 160000,
+        currentMonthDuePaise: 80000,
+      );
+      expect(fifo.penaltyPaidPaise, 0);
+      expect(fifo.previousDuePaidPaise, 160000);
+      expect(fifo.currentMonthPaidPaise, 20000);
+      expect(fifo.unallocatedPaise, 0);
     });
 
     test('AccountBackoffGuard applies exponential backoff after 3 failures without permanent lock', () {

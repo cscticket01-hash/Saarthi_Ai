@@ -300,13 +300,13 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  test('unpaid list is a read-only filter: any partial/full payment hides student', () {
+  test('unpaid list is a read-only filter: partial remains visible and only PAID hides student', () {
     expect(showInUnpaidStudentList(null), true);
     expect(showInUnpaidStudentList({'totalPaid':0,'status':'DUE'}), true);
-    expect(showInUnpaidStudentList({'totalPaid':50,'status':'PARTIAL'}), false);
+    expect(showInUnpaidStudentList({'totalPaid':50,'status':'PARTIAL'}), true);
     expect(showInUnpaidStudentList({'totalPaid':200,'status':'PAID'}), false);
     expect(showInUnpaidStudentList({'totalPaid':'0','lastPaymentId':'paid-first'}), false);
-    expect(showInUnpaidStudentList({'status':'PARTIAL PAID'}), false);
+    expect(showInUnpaidStudentList({'status':'PARTIAL PAID'}), true);
   });
 
   testWidgets('three equal-height viewport panels; unpaid queue updates but WhatsApp receipt remains', (tester) async {
@@ -352,7 +352,7 @@ void main() {
       });
     });
     await flush();
-    expect(find.byKey(const ValueKey('fees-student-S1')),findsNothing);
+    expect(find.byKey(const ValueKey('fees-student-S1')),findsOneWidget);
     expect(find.byKey(const ValueKey('fees-student-S2')),findsOneWidget);
     // Keep the existing not-yet-paid queue intact; partial installments are
     // selectable from their own tab on the same screen.
@@ -363,7 +363,7 @@ void main() {
     expect(find.byKey(const ValueKey('fees-student-S1')), findsOneWidget);
     await tester.tap(find.text('Due'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('fees-student-S1')), findsNothing);
+    expect(find.byKey(const ValueKey('fees-student-S1')), findsOneWidget);
     expect(find.byKey(const ValueKey('fees-student-S2')), findsOneWidget);
     expect(find.text('WhatsApp Receipt'),findsNothing);
     expect(tester.takeException(),isNull);
@@ -397,10 +397,9 @@ void main() {
     expect(find.byKey(const ValueKey('fees-class-All Classes')), findsOneWidget);
     expect(find.byKey(const ValueKey('fees-avatar-S1')), findsOneWidget);
     expect(tester.widget<WindowsPersonAvatar>(find.byKey(const ValueKey('fees-avatar-S1'))).person['name'], 'Student One');
-    await tester.enterText(find.byKey(const ValueKey('fees-name-search')), 'Student Two');
+    await tester.enterText(find.byKey(const ValueKey('fees-smart-search')), 'Student Two');
     await flush();
     expect(find.byKey(const ValueKey('fees-class-All Classes')), findsOneWidget);
-    expect(tester.widget<TextField>(find.byKey(const ValueKey('fees-roll-search'))).controller!.text, isEmpty);
     final second = find.byKey(const ValueKey('fees-student-S2'));
     await tester.ensureVisible(second);
     await tester.tap(second);
@@ -414,8 +413,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(tester.widget<Checkbox>(selectAll).onChanged, isNotNull, reason: tester.allWidgets.whereType<Text>().map((w) => w.data).join(' | '));
-    await tester.tap(selectAll);
-    await tester.pump();
+    if (tester.widget<Checkbox>(selectAll).value != true) {
+      await tester.tap(selectAll);
+      await tester.pump();
+    }
     expect(tester.widget<Checkbox>(selectAll).value, isTrue);
     final collect = find.text('Collect Payment');
     await tester.ensureVisible(collect);

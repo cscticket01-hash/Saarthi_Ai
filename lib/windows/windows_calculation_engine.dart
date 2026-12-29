@@ -312,14 +312,26 @@ class WindowsCalculationEngine {
       }
       return null;
     }
+    if (requiredAmountPaise <= 10000) {
+      return 'Partial payment is only available when payable amount exceeds ₹100.';
+    }
     if (enteredAmountPaise < 10000) {
       return 'Minimum partial payment is ₹100.';
+    }
+    if (enteredAmountPaise >= requiredAmountPaise) {
+      return 'Full amount entered — turn off Partial Payment.';
     }
     if (partialRemarks.trim().isEmpty) {
       return 'Remarks are required for partial payment.';
     }
     if (nextPaymentDateIso.trim().isEmpty) {
       return 'Next payment date is required for partial payment.';
+    }
+    final parsedDate = DateTime.tryParse(nextPaymentDateIso.trim());
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (parsedDate == null || !DateTime(parsedDate.year, parsedDate.month, parsedDate.day).isAfter(today)) {
+      return 'Next payment date must be a future date.';
     }
     return null;
   }
@@ -336,6 +348,7 @@ class WindowsCalculationEngine {
     required bool penaltyChecked,
     required int penaltyAmountPaise,
     required bool penaltyOnlyMode,
+    bool donationMode = false,
     required bool hasSelectedFeeHeads,
     int? enteredReceivedPaise,
   }) {
@@ -344,7 +357,9 @@ class WindowsCalculationEngine {
     final safeSelected = selectedFeeHeadsPaise < 0 ? 0 : selectedFeeHeadsPaise;
     final safeConfigured = configuredMonthlyPaise < 0 ? 0 : configuredMonthlyPaise;
     final safePrev = previousDuePaise < 0 ? 0 : previousDuePaise;
-    final safePenalty = penaltyChecked && penaltyAmountPaise > 0 ? penaltyAmountPaise : 0;
+    final safePenalty = (!donationMode && penaltyChecked && penaltyAmountPaise > 0)
+        ? penaltyAmountPaise
+        : 0;
 
     final alreadyPaid = safeExpected > 0 && safePaid >= safeExpected;
     final effectiveCurrentExpected = safeExpected > 0
@@ -354,11 +369,45 @@ class WindowsCalculationEngine {
         ? 0
         : (effectiveCurrentExpected - safePaid).clamp(0, 9007199254740991);
 
-    final prevActive = !alreadyPaid && !penaltyOnlyMode && includePreviousDue && safePrev > 0;
-    final prevOnly = prevActive && !hasSelectedFeeHeads;
-    final penaltyOnly = !prevOnly && (penaltyOnlyMode || (penaltyChecked && (alreadyPaid || !hasSelectedFeeHeads)));
+    final prevActive = !penaltyOnlyMode && !donationMode && includePreviousDue && safePrev > 0;
+    final prevOnly = !donationMode && prevActive && !hasSelectedFeeHeads;
+    final penaltyOnly = !donationMode && !prevOnly && (penaltyOnlyMode || (penaltyChecked && (alreadyPaid || !hasSelectedFeeHeads)));
 
-    final unbilledPrev = (!alreadyPaid && !penaltyOnlyMode && safePrev > 0) ? safePrev : 0;
+    final unbilledPrev = (!penaltyOnlyMode && !donationMode && safePrev > 0) ? safePrev : 0;
+    final baseDonationPaise = ((hasSelectedFeeHeads && !alreadyPaid ? currentRemaining : 0) +
+        (includePreviousDue && safePrev > 0 ? safePrev : 0));
+    final donationAmountPaise = baseDonationPaise > 0
+        ? baseDonationPaise
+        : (alreadyPaid ? safeConfigured : 0);
+
+    if (donationMode) {
+      return FeeCollectionDisplayState(
+        totalBilledPaise: donationAmountPaise,
+        alreadyPaidPaise: 0,
+        suggestedReceivedPaise: donationAmountPaise,
+        liveRemainingPaise: 0,
+        isPenaltyOnly: false,
+        isPreviousDueOnly: false,
+        isCurrentMonthPaid: alreadyPaid,
+        isDonation: true,
+        donationAmountPaise: donationAmountPaise,
+      );
+    }
+
+    if (!alreadyPaid && !hasSelectedFeeHeads && !prevActive && safePenalty == 0) {
+      return FeeCollectionDisplayState(
+        totalBilledPaise: 0,
+        alreadyPaidPaise: safePaid,
+        suggestedReceivedPaise: 0,
+        liveRemainingPaise: 0,
+        isPenaltyOnly: false,
+        isPreviousDueOnly: false,
+        isCurrentMonthPaid: false,
+        isDonation: false,
+        donationAmountPaise: 0,
+      );
+    }
+
     final totalBilledPaise = penaltyOnly
         ? safePenalty
         : (effectiveCurrentExpected + safePenalty + unbilledPrev);
@@ -385,6 +434,37 @@ class WindowsCalculationEngine {
       isPenaltyOnly: penaltyOnly,
       isPreviousDueOnly: prevOnly,
       isCurrentMonthPaid: alreadyPaid,
+      isDonation: false,
+      donationAmountPaise: donationAmountPaise,
+    );
+  }
+
+  /// Allocates received payment in FIFO order: Penalty -> Previous Due -> Current Month.
+  static FeeFifoAllocation allocateFeeCollectionFifo({
+    required int receivedPaise,
+    int penaltyDuePaise = 0,
+    int previousDuePaise = 0,
+    int currentMonthDuePaise = 0,
+  }) {
+    var pool = receivedPaise < 0 ? 0 : receivedPaise;
+    final safePenalty = penaltyDuePaise < 0 ? 0 : penaltyDuePaise;
+    final safePrev = previousDuePaise < 0 ? 0 : previousDuePaise;
+    final safeCur = currentMonthDuePaise < 0 ? 0 : currentMonthDuePaise;
+
+    final penaltyPaid = pool >= safePenalty ? safePenalty : pool;
+    pool -= penaltyPaid;
+
+    final prevPaid = pool >= safePrev ? safePrev : pool;
+    pool -= prevPaid;
+
+    final curPaid = pool >= safeCur ? safeCur : pool;
+    pool -= curPaid;
+
+    return FeeFifoAllocation(
+      penaltyPaidPaise: penaltyPaid,
+      previousDuePaidPaise: prevPaid,
+      currentMonthPaidPaise: curPaid,
+      unallocatedPaise: pool,
     );
   }
 
@@ -934,6 +1014,8 @@ class FeeCollectionDisplayState {
     required this.isPenaltyOnly,
     required this.isPreviousDueOnly,
     required this.isCurrentMonthPaid,
+    this.isDonation = false,
+    this.donationAmountPaise = 0,
   });
 
   final int totalBilledPaise;
@@ -943,6 +1025,22 @@ class FeeCollectionDisplayState {
   final bool isPenaltyOnly;
   final bool isPreviousDueOnly;
   final bool isCurrentMonthPaid;
+  final bool isDonation;
+  final int donationAmountPaise;
+}
+
+class FeeFifoAllocation {
+  const FeeFifoAllocation({
+    required this.penaltyPaidPaise,
+    required this.previousDuePaidPaise,
+    required this.currentMonthPaidPaise,
+    required this.unallocatedPaise,
+  });
+
+  final int penaltyPaidPaise;
+  final int previousDuePaidPaise;
+  final int currentMonthPaidPaise;
+  final int unallocatedPaise;
 }
 
 class PreviousDueSummary {
