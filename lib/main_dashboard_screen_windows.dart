@@ -14772,41 +14772,46 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                   ],
                 ),
               ),
-              if (studentSelected) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Text(
-                    status == 'PARTIAL' ? 'PARTIAL PAID' : status,
-                    style: TextStyle(fontFamily: 'Segoe UI', color: statusColor, fontSize: 10, fontWeight: FontWeight.w800),
+              if (studentSelected)
+                Flexible(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: statusColor.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Text(
+                          status == 'PARTIAL' ? 'PARTIAL PAID' : status,
+                          style: TextStyle(fontFamily: 'Segoe UI', color: statusColor, fontSize: 10, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _isSavingPayment ? null : () => _openStudentStatementScreen(studentDoc!),
+                        icon: const Icon(Icons.article_rounded, size: 16),
+                        label: const Text('Statement'),
+                      ),
+                      if (!alreadyPaid)
+                        OutlinedButton.icon(
+                          onPressed: _isSavingPayment
+                              ? null
+                              : () => _sendAndroidDueReminders([studentDoc!]),
+                          icon: const Icon(Icons.notifications_active_rounded, size: 16, color: Color(0xFFFBBF24)),
+                          label: const Text('Remind'),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: _isSavingPayment ? null : _clearStudentAndSearch,
+                        icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+                        label: const Text('Change Student'),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: _isSavingPayment ? null : () => _openStudentStatementScreen(studentDoc!),
-                  icon: const Icon(Icons.article_rounded, size: 16),
-                  label: const Text('Statement'),
-                ),
-                if (!alreadyPaid) ...[
-                  const SizedBox(width: 6),
-                  OutlinedButton.icon(
-                    onPressed: _isSavingPayment
-                        ? null
-                        : () => _sendAndroidDueReminders([studentDoc!]),
-                    icon: const Icon(Icons.notifications_active_rounded, size: 16, color: Color(0xFFFBBF24)),
-                    label: const Text('Remind'),
-                  ),
-                ],
-                const SizedBox(width: 6),
-                OutlinedButton.icon(
-                  onPressed: _isSavingPayment ? null : _clearStudentAndSearch,
-                  icon: const Icon(Icons.swap_horiz_rounded, size: 17),
-                  label: const Text('Change Student'),
-                ),
-              ],
             ],
           ),
           const SizedBox(height: 12),
@@ -15387,10 +15392,13 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     remarksCtrl.dispose();
   }
 
-  Future<void> _openAddAdvanceDialog() async {
-    final studentId = _activeStudentId;
+  Future<void> _openAddAdvanceDialog({
+    String? targetStudentId,
+    Map<String, dynamic>? targetStudent,
+  }) async {
+    final studentId = targetStudentId ?? _activeStudentId;
     if (studentId == null) return;
-    final student = _activeFeeStudent;
+    final student = targetStudent ?? _activeFeeStudent;
     final amtCtrl = TextEditingController();
     final remarksCtrl = TextEditingController();
     var mode = 'Cash';
@@ -15461,7 +15469,8 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                       try {
                         final now = DateTime.now();
                         final addAmt = paise / 100.0;
-                        final newTotalAdv = _activeAdvanceCredit + addAmt;
+                        final existingAdv = _toDouble(student['feeAdvanceCredit']);
+                        final newTotalAdv = existingAdv + addAmt;
                         final rcpt = 'ADV-${now.year}${now.month.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
                         final schoolId = FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'];
                         await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
@@ -15490,8 +15499,11 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           setState(() {
-                            _activeFeeStudent['feeAdvanceCredit'] = newTotalAdv;
-                            _syncReceivedAmountWithSelection();
+                            student['feeAdvanceCredit'] = newTotalAdv;
+                            if (_activeStudentId == studentId) {
+                              _activeFeeStudent['feeAdvanceCredit'] = newTotalAdv;
+                              _syncReceivedAmountWithSelection();
+                            }
                           });
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text('Advance ${_money(addAmt)} added ($rcpt).')),
@@ -15515,6 +15527,23 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     List<QueryDocumentSnapshot<Map<String, dynamic>>> targets,
   ) async {
     if (targets.isEmpty) return;
+    if (targets.length > 1) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF172030)),
+          title: const Text('Send Android Due Reminder?'),
+          content: Text(
+            'Are you sure you want to send fee due reminders on the Android App to ${targets.length} student(s)?',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Send Reminders')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     try {
       final now = DateTime.now();
       final dueDate = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
@@ -15784,30 +15813,20 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                               children: [
                                 OutlinedButton(
                                   onPressed: () async {
-                                    final until = WindowsCalculationEngine.computeRewardFreeUntil(1);
-                                    await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
-                                      await FirebaseFirestore.instance
-                                          .collection('students_directory')
-                                          .doc(sid)
-                                          .update({'rewardFreeUntil': until, 'rewardMonths': 1});
-                                    });
-                                    d['rewardFreeUntil'] = until;
+                                    await _openAddAdvanceDialog(
+                                      targetStudentId: sid,
+                                      targetStudent: d,
+                                    );
                                     setDlg(() {});
                                   },
+                                  child: const Text('+ Advance'),
+                                ),
+                                OutlinedButton(
+                                  onPressed: () => _confirmAndGrantReward(pageCtx, sid, d, 1, setDlg),
                                   child: const Text('+1M Reward'),
                                 ),
                                 FilledButton.tonal(
-                                  onPressed: () async {
-                                    final until = WindowsCalculationEngine.computeRewardFreeUntil(2);
-                                    await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
-                                      await FirebaseFirestore.instance
-                                          .collection('students_directory')
-                                          .doc(sid)
-                                          .update({'rewardFreeUntil': until, 'rewardMonths': 2});
-                                    });
-                                    d['rewardFreeUntil'] = until;
-                                    setDlg(() {});
-                                  },
+                                  onPressed: () => _confirmAndGrantReward(pageCtx, sid, d, 2, setDlg),
                                   child: const Text('+2M Reward'),
                                 ),
                               ],
@@ -15821,6 +15840,46 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
         ),
       ),
     );
+  }
+
+  Future<void> _confirmAndGrantReward(
+    BuildContext pageCtx,
+    String sid,
+    Map<String, dynamic> d,
+    int months,
+    void Function(VoidCallback) setDlg,
+  ) async {
+    final until = WindowsCalculationEngine.computeRewardFreeUntil(months);
+    final ok = await showDialog<bool>(
+      context: pageCtx,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: WindowsAppearance.background(const Color(0xFF172030)),
+        title: Text('Grant +${months}M Free Reward?'),
+        content: Text(
+          'Are you sure you want to give ${d['name'] ?? 'this student'} a +$months month free fee reward?\n\nMonthly fee will be waived until $until.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm Reward'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+      await FirebaseFirestore.instance
+          .collection('students_directory')
+          .doc(sid)
+          .update({'rewardFreeUntil': until, 'rewardMonths': months});
+    });
+    d['rewardFreeUntil'] = until;
+    setDlg(() {});
   }
 
   @override
