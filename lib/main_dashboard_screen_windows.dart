@@ -11882,6 +11882,9 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
       ? (double.tryParse(_inlineFineAmountController.text.trim()) ?? 0.0)
       : 0.0;
 
+  double get _activeAdvanceCredit =>
+      _toDouble(_activeFeeStudent['feeAdvanceCredit']);
+
   void _syncReceivedAmountWithSelection() {
     final configuredTotal = _activeFeeAmounts.values
         .where((v) => v > 0)
@@ -11897,6 +11900,7 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
       penaltyAmountPaise: (_inlineFineAmount * 100).round(),
       penaltyOnlyMode: _penaltyOnlyMode,
       donationMode: _donationMode,
+      advanceCreditPaise: (_activeAdvanceCredit * 100).round(),
       hasSelectedFeeHeads: _selectedFeeHeads.isNotEmpty,
     );
     if (_partialPaymentMode &&
@@ -12724,7 +12728,21 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     final partialNextDate = _partialNextDateController.text.trim();
     final expectedForValidation = oldExpected > 0 ? oldExpected : _selectedFeesTotal;
     final remainingBeforeValidation = (expectedForValidation - oldPaid).clamp(0.0, double.infinity).toDouble();
-    final requiredTotalPaise = ((((prevDueOnlyMode ? 0.0 : remainingBeforeValidation) + prevDueIncluded + (fineActive ? fineAmount : 0.0)) * 100)).round();
+    final preAdvCalc = WindowsCalculationEngine.calculateFeeCollectionState(
+      currentMonthExpectedPaise: (oldExpected * 100).round(),
+      currentMonthPaidPaise: (oldPaid * 100).round(),
+      selectedFeeHeadsPaise: (_selectedFeesTotal * 100).round(),
+      configuredMonthlyPaise: (configuredTotal * 100).round(),
+      previousDuePaise: (prevDueIncluded * 100).round(),
+      includePreviousDue: prevDueIncluded > 0,
+      penaltyChecked: fineActive,
+      penaltyAmountPaise: (fineAmount * 100).round(),
+      penaltyOnlyMode: _penaltyOnlyMode,
+      advanceCreditPaise: (_activeAdvanceCredit * 100).round(),
+      hasSelectedFeeHeads: _selectedFeeHeads.isNotEmpty,
+    );
+    final requiredTotalPaise = preAdvCalc.suggestedReceivedPaise;
+    final appliedAdvancePaise = preAdvCalc.appliedAdvancePaise;
     final enteredTotalPaise = WindowsCalculationEngine.parseRupeesToPaise(_receivedAmountController.text);
 
     if (!fineOnlyMode) {
@@ -12879,6 +12897,18 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
           });
         }
       });
+      if (appliedAdvancePaise > 0) {
+        try {
+          final remainingAdv = ((_activeAdvanceCredit * 100).round() - appliedAdvancePaise).clamp(0, 9007199254740991) / 100.0;
+          await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+            await FirebaseFirestore.instance
+                .collection('students_directory')
+                .doc(studentDoc.id)
+                .update({'feeAdvanceCredit': remainingAdv});
+          });
+          _activeFeeStudent['feeAdvanceCredit'] = remainingAdv;
+        } catch (_) {}
+      }
       try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
       if (!mounted || FirebaseFirestore.instance.activeProfileId != originProfile) return;
       setState(() {
@@ -12936,6 +12966,18 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
           'createdAtIso': now.toIso8601String(),
         });
       });
+      if (appliedAdvancePaise > 0) {
+        try {
+          final remainingAdv = ((_activeAdvanceCredit * 100).round() - appliedAdvancePaise).clamp(0, 9007199254740991) / 100.0;
+          await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+            await FirebaseFirestore.instance
+                .collection('students_directory')
+                .doc(studentDoc.id)
+                .update({'feeAdvanceCredit': remainingAdv});
+          });
+          _activeFeeStudent['feeAdvanceCredit'] = remainingAdv;
+        } catch (_) {}
+      }
       try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
       if (!mounted || FirebaseFirestore.instance.activeProfileId != originProfile) return;
       setState(() {
@@ -12958,7 +13000,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     final expected = oldExpected > 0 ? oldExpected : _selectedFeesTotal;
     final remainingBefore = alreadyPaid ? 0.0 : (expected - oldPaid).clamp(0, double.infinity).toDouble();
     final fifo = WindowsCalculationEngine.allocateFeeCollectionFifo(
-      receivedPaise: enteredTotalPaise,
+      receivedPaise: enteredTotalPaise + appliedAdvancePaise,
       penaltyDuePaise: fineActive ? (fineAmount * 100).round() : 0,
       previousDuePaise: (prevDueIncluded * 100).round(),
       currentMonthDuePaise: (remainingBefore * 100).round(),
@@ -13274,6 +13316,18 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
           } catch (_) {}
         }
       }
+      if (appliedAdvancePaise > 0) {
+        try {
+          final remainingAdv = ((_activeAdvanceCredit * 100).round() - appliedAdvancePaise).clamp(0, 9007199254740991) / 100.0;
+          await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+            await FirebaseFirestore.instance
+                .collection('students_directory')
+                .doc(studentDoc.id)
+                .update({'feeAdvanceCredit': remainingAdv});
+          });
+          _activeFeeStudent['feeAdvanceCredit'] = remainingAdv;
+        } catch (_) {}
+      }
       try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
 
       if (!mounted || FirebaseFirestore.instance.activeProfileId != originProfile) return;
@@ -13496,6 +13550,10 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                     });
                     return;
                   }
+                  if (value == 'advance') {
+                    await _openAddAdvanceDialog();
+                    return;
+                  }
                   if (value == 'settings') {
                     await Navigator.push(
                       context,
@@ -13568,6 +13626,16 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                     ),
                   ),
                   const PopupMenuItem<String>(
+                    value: 'advance',
+                    child: Row(
+                      children: [
+                        Icon(Icons.savings_rounded, size: 17, color: Color(0xFF00D9A5)),
+                        SizedBox(width: 8),
+                        Text('Add Advance Credit'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem<String>(
                     value: 'settings',
                     child: Row(
                       children: [
@@ -13601,15 +13669,27 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                   ),
                 ),
               ),
-              if (_activeFeeStudent != null && WindowsCalculationEngine.isStudentRewardActive(_activeFeeStudent!))
+              if (_activeFeeStudent.isNotEmpty && WindowsCalculationEngine.isStudentRewardActive(_activeFeeStudent))
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: Chip(
                     visualDensity: VisualDensity.compact,
                     backgroundColor: const Color(0xFF00A884).withValues(alpha: 0.18),
                     label: Text(
-                      'Reward Free till ${_activeFeeStudent!['rewardFreeUntil']}',
+                      'Reward Free till ${_activeFeeStudent['rewardFreeUntil']}',
                       style: const TextStyle(fontSize: 10.5, color: Color(0xFF55E7D4), fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              if (studentSelected && _activeAdvanceCredit > 0 && !_donationMode && !_penaltyOnlyMode)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Chip(
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: const Color(0xFF00A884).withValues(alpha: 0.18),
+                    label: Text(
+                      'Advance: ${_money(_activeAdvanceCredit)}',
+                      style: const TextStyle(fontSize: 10.5, color: Color(0xFF00D9A5), fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -14011,6 +14091,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
       penaltyAmountPaise: (_inlineFineAmount * 100).round(),
       penaltyOnlyMode: _penaltyOnlyMode,
       donationMode: _donationMode,
+      advanceCreditPaise: (_activeAdvanceCredit * 100).round(),
       hasSelectedFeeHeads: _selectedFeeHeads.isNotEmpty,
       enteredReceivedPaise: enteredPaise,
     );
@@ -14647,6 +14728,22 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                 ),
                 const SizedBox(width: 8),
                 OutlinedButton.icon(
+                  onPressed: _isSavingPayment ? null : () => _openStudentStatementScreen(studentDoc!),
+                  icon: const Icon(Icons.article_rounded, size: 16),
+                  label: const Text('Statement'),
+                ),
+                if (!alreadyPaid) ...[
+                  const SizedBox(width: 6),
+                  OutlinedButton.icon(
+                    onPressed: _isSavingPayment
+                        ? null
+                        : () => _sendAndroidDueReminders([studentDoc!]),
+                    icon: const Icon(Icons.notifications_active_rounded, size: 16, color: Color(0xFFFBBF24)),
+                    label: const Text('Remind'),
+                  ),
+                ],
+                const SizedBox(width: 6),
+                OutlinedButton.icon(
                   onPressed: _isSavingPayment ? null : _clearStudentAndSearch,
                   icon: const Icon(Icons.swap_horiz_rounded, size: 17),
                   label: const Text('Change Student'),
@@ -14730,12 +14827,14 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     final rowStatus = _feeStatusFromLedger(ledger);
     final dueMonths = _unpaidMonthsCountByStudent[studentDoc.id] ??
         (rowStatus == 'PAID' ? 0 : 1);
+    final advanceCredit = _toDouble(student['feeAdvanceCredit']);
     final hasDonation = _donationStudentIds.contains(studentDoc.id);
+    final displayStatus = (rowStatus == 'DUE' && advanceCredit > 0) ? 'ADVANCE' : rowStatus;
     final statusColor = rowStatus == 'PAID'
         ? const Color(0xFF00D9A5)
         : rowStatus == 'PARTIAL'
             ? Colors.orangeAccent
-            : Colors.redAccent;
+            : (advanceCredit > 0 ? const Color(0xFF55E7D4) : Colors.redAccent);
     return InkWell(
       key: ValueKey('fees-student-${studentDoc.id}'),
       borderRadius: BorderRadius.circular(11),
@@ -14785,10 +14884,26 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          rowStatus == 'PARTIAL' ? 'PARTIAL' : rowStatus,
+                          displayStatus == 'PARTIAL'
+                              ? 'PARTIAL'
+                              : (advanceCredit > 0 && rowStatus == 'DUE'
+                                  ? 'ADVANCE • ${_money(advanceCredit)}'
+                                  : displayStatus),
                           style: TextStyle(fontFamily: 'Segoe UI', color: statusColor, fontSize: 9, fontWeight: FontWeight.w800),
                         ),
                       ),
+                      if (advanceCredit > 0 && rowStatus != 'DUE')
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF55E7D4).withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'ADVANCE • ${_money(advanceCredit)}',
+                            style: const TextStyle(fontFamily: 'Segoe UI', color: Color(0xFF55E7D4), fontSize: 9, fontWeight: FontWeight.w800),
+                          ),
+                        ),
                       if (dueMonths >= 2)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -14895,6 +15010,9 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                           _syncReceivedAmountWithSelection();
                         });
                         if (next) _loadFineDirectorySummary(allFiltered);
+                      } else if (value == 'remind_all') {
+                        setState(_clearSessionReceipt);
+                        _sendAndroidDueReminders(unpaid);
                       }
                     },
               itemBuilder: (_) => [
@@ -14919,6 +15037,17 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                       const Icon(Icons.gavel_rounded, size: 16, color: Color(0xFFFF8FA3)),
                       const SizedBox(width: 6),
                       const Text('Penalty'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem<String>(
+                  value: 'remind_all',
+                  enabled: unpaid.isNotEmpty,
+                  child: const Row(
+                    children: [
+                      Icon(Icons.notifications_active_rounded, size: 16, color: Color(0xFFFBBF24)),
+                      SizedBox(width: 8),
+                      Text('Send Due Reminder (Android)'),
                     ],
                   ),
                 ),
@@ -15198,6 +15327,324 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
     amountCtrl.dispose();
     itemsCtrl.dispose();
     remarksCtrl.dispose();
+  }
+
+  Future<void> _openAddAdvanceDialog() async {
+    final studentId = _activeStudentId;
+    if (studentId == null) return;
+    final student = _activeFeeStudent;
+    final amtCtrl = TextEditingController();
+    final remarksCtrl = TextEditingController();
+    var mode = 'Cash';
+    var saving = false;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF172030)),
+          title: Text('Add Advance Credit • ${student['name'] ?? ''}'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: amtCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Advance Amount (₹) *',
+                    prefixText: '₹ ',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: remarksCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Remarks (optional)',
+                    hintText: 'e.g. Advance for Jan-Feb',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: mode,
+                  decoration: const InputDecoration(labelText: 'Payment Mode'),
+                  items: const [
+                    DropdownMenuItem(value: 'Cash', child: Text('Cash')),
+                    DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+                    DropdownMenuItem(value: 'Bank Transfer', child: Text('Bank Transfer')),
+                  ],
+                  onChanged: saving ? null : (v) => setDlg(() => mode = v ?? 'Cash'),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(err!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final paise = WindowsCalculationEngine.parseRupeesToPaise(amtCtrl.text);
+                      if (paise <= 0) {
+                        setDlg(() => err = 'Enter a valid advance amount (> ₹0).');
+                        return;
+                      }
+                      setDlg(() { saving = true; err = null; });
+                      try {
+                        final now = DateTime.now();
+                        final addAmt = paise / 100.0;
+                        final newTotalAdv = _activeAdvanceCredit + addAmt;
+                        final rcpt = 'ADV-${now.year}${now.month.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
+                        final schoolId = FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'];
+                        await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+                          await FirebaseFirestore.instance.collection('fee_payments').add({
+                            'schoolId': schoolId,
+                            'paymentCategory': 'advance',
+                            'receiptNumber': rcpt,
+                            'receiptNo': rcpt,
+                            'studentId': studentId,
+                            'studentName': student['name']?.toString() ?? '',
+                            'class': student['class']?.toString() ?? '',
+                            'rollNo': student['rollNo']?.toString() ?? '',
+                            'amount': addAmt,
+                            'paymentMode': mode,
+                            'paymentDate': '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+                            'monthKey': _selectedMonth,
+                            'remarks': remarksCtrl.text.trim().isEmpty ? 'Advance Credit' : remarksCtrl.text.trim(),
+                            'createdAtIso': now.toIso8601String(),
+                          });
+                          await FirebaseFirestore.instance
+                              .collection('students_directory')
+                              .doc(studentId)
+                              .update({'feeAdvanceCredit': newTotalAdv});
+                        });
+                        try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          setState(() {
+                            _activeFeeStudent['feeAdvanceCredit'] = newTotalAdv;
+                            _syncReceivedAmountWithSelection();
+                          });
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Advance ${_money(addAmt)} added ($rcpt).')),
+                          );
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) setDlg(() { saving = false; err = '$e'; });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save Advance'),
+            ),
+          ],
+        ),
+      ),
+    );
+    amtCtrl.dispose();
+    remarksCtrl.dispose();
+  }
+
+  Future<void> _sendAndroidDueReminders(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> targets,
+  ) async {
+    if (targets.isEmpty) return;
+    try {
+      final now = DateTime.now();
+      final dueDate = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final schoolId = FirebaseFirestore.instance.activeProfileIdentity['schoolSyncId'];
+      var sent = 0;
+      await WindowsLocalFirestoreSyncControl.runDirectorySave(() async {
+        for (final doc in targets) {
+          final s = doc.data();
+          final rawUid = s[_testStudentUidField]?.toString().trim() ?? '';
+          final uid = _studentUidConfig['masterEnabled'] == true &&
+                  _studentUidConfig['feesEnabled'] == true
+              ? rawUid
+              : '';
+          await FirebaseFirestore.instance.collection('scheduled_notifications').add({
+            'schoolId': schoolId,
+            'studentId': doc.id,
+            'studentUid': uid,
+            'parentContact': s['parentContact']?.toString().trim() ?? '',
+            'studentName': s['name']?.toString() ?? 'Student',
+            'class': s['class']?.toString() ?? '',
+            'rollNo': s['rollNo']?.toString() ?? '',
+            'type': 'fee_due_reminder',
+            'dueDate': dueDate,
+            'monthKey': _selectedMonth,
+            'title': 'School Fee Due Reminder',
+            'body': 'Dear Parent, fee for ${_monthName(_selectedMonth)} is pending for ${s['name'] ?? 'Student'}. Please pay at the earliest.',
+            'status': 'pending',
+            'createdAtIso': now.toIso8601String(),
+          });
+          sent++;
+        }
+      });
+      try { WindowsSyncEngine.instance.scheduleSoon(); } catch (_) {}
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: WindowsAppearance.background(const Color(0xFF00A884)),
+            content: Text('Due reminder queued for $sent student(s) on Android App.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Reminder error: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openStudentStatementScreen(
+    QueryDocumentSnapshot<Map<String, dynamic>> studentDoc,
+  ) async {
+    final s = studentDoc.data();
+    final ledgerSnap = await FirebaseFirestore.instance
+        .collection('fee_ledger')
+        .where('studentId', isEqualTo: studentDoc.id)
+        .get();
+    final paySnap = await FirebaseFirestore.instance
+        .collection('fee_payments')
+        .where('studentId', isEqualTo: studentDoc.id)
+        .get();
+    final ledgers = ledgerSnap.docs.map((d) => d.data()).toList();
+    final payments = paySnap.docs.map((d) => d.data()).toList()
+      ..sort((a, b) => (b['createdAtIso'] ?? b['paymentDate'] ?? '').toString().compareTo(
+          (a['createdAtIso'] ?? a['paymentDate'] ?? '').toString()));
+    final summary = WindowsCalculationEngine.summarizeStudentStatement(
+      ledgers: ledgers,
+      payments: payments,
+      advanceCreditPaise: (_toDouble(s['feeAdvanceCredit']) * 100).round(),
+    );
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF0B141A)),
+          appBar: AppBar(
+            backgroundColor: WindowsAppearance.background(const Color(0xFF1F2C34)),
+            title: Text('Fee Statement • ${s['name'] ?? ''} (${s['class'] ?? ''} • Roll ${s['rollNo'] ?? ''})'),
+          ),
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _summaryCard(
+                      title: 'Total Billed',
+                      count: (summary.totalBilledPaise / 100).round(),
+                      icon: Icons.receipt_long_rounded,
+                      color: Colors.blueAccent,
+                    ),
+                    _summaryCard(
+                      title: 'Fees Paid',
+                      count: (summary.totalFeePaidPaise / 100).round(),
+                      icon: Icons.check_circle_rounded,
+                      color: const Color(0xFF00D9A5),
+                    ),
+                    _summaryCard(
+                      title: 'Net Due',
+                      count: (summary.netDuePaise / 100).round(),
+                      icon: Icons.warning_amber_rounded,
+                      color: summary.netDuePaise > 0 ? Colors.redAccent : const Color(0xFF00D9A5),
+                    ),
+                    _summaryCard(
+                      title: 'Advance Credit',
+                      count: (summary.availableAdvancePaise / 100).round(),
+                      icon: Icons.savings_rounded,
+                      color: const Color(0xFF55E7D4),
+                    ),
+                    _summaryCard(
+                      title: 'Donation',
+                      count: (summary.totalDonationPaise / 100).round(),
+                      icon: Icons.volunteer_activism_rounded,
+                      color: const Color(0xFFFBBF24),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Expanded(
+                  child: payments.isEmpty
+                      ? const Center(child: Text('No transactions recorded yet.'))
+                      : ListView.separated(
+                          itemCount: payments.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          itemBuilder: (_, i) {
+                            final p = payments[i];
+                            final voided = p['voided'] == true || p['cancelled'] == true;
+                            final cat = (p['paymentCategory'] ?? 'fee').toString().toUpperCase();
+                            final amt = _toDouble(p['installmentAmount'] ?? p['amount']);
+                            final rcpt = (p['receiptNo'] ?? p['receiptNumber'] ?? '').toString();
+                            final dt = (p['paymentDate'] ?? p['dateText'] ?? '').toString();
+                            final mode = (p['paymentMode'] ?? 'Cash').toString();
+                            final rem = (p['remarks'] ?? '').toString();
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: WindowsAppearance.background(const Color(0xFF172229)),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: WindowsAppearance.outline(Colors.white10)),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '$rcpt • $cat${voided ? ' (VOIDED)' : ''}',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: voided ? Colors.white38 : Colors.white,
+                                            decoration: voided ? TextDecoration.lineThrough : null,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '$dt • $mode${rem.isNotEmpty ? ' • $rem' : ''}',
+                                          style: const TextStyle(fontSize: 11.5, color: Colors.white60),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    _money(amt),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
+                                      color: voided ? Colors.white38 : const Color(0xFF00D9A5),
+                                      decoration: voided ? TextDecoration.lineThrough : null,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _openPaidRewardDonationWindow({
@@ -15544,6 +15991,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                 penaltyAmountPaise: (_inlineFineAmount * 100).round(),
                 penaltyOnlyMode: _penaltyOnlyMode,
                 donationMode: _donationMode,
+                advanceCreditPaise: (_activeAdvanceCredit * 100).round(),
                 hasSelectedFeeHeads: _selectedFeeHeads.isNotEmpty,
                 enteredReceivedPaise: activeEnteredPaise,
               );

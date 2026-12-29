@@ -349,6 +349,7 @@ class WindowsCalculationEngine {
     required int penaltyAmountPaise,
     required bool penaltyOnlyMode,
     bool donationMode = false,
+    int advanceCreditPaise = 0,
     required bool hasSelectedFeeHeads,
     int? enteredReceivedPaise,
   }) {
@@ -357,6 +358,7 @@ class WindowsCalculationEngine {
     final safeSelected = selectedFeeHeadsPaise < 0 ? 0 : selectedFeeHeadsPaise;
     final safeConfigured = configuredMonthlyPaise < 0 ? 0 : configuredMonthlyPaise;
     final safePrev = previousDuePaise < 0 ? 0 : previousDuePaise;
+    final safeAdvance = advanceCreditPaise < 0 ? 0 : advanceCreditPaise;
     final safePenalty = (!donationMode && penaltyChecked && penaltyAmountPaise > 0)
         ? penaltyAmountPaise
         : 0;
@@ -416,26 +418,83 @@ class WindowsCalculationEngine {
         ? safePenalty
         : (currentRemaining + safePenalty + unbilledPrev);
 
-    final suggestedReceivedPaise = penaltyOnly
+    final baseSuggestedPaise = penaltyOnly
         ? safePenalty
         : ((hasSelectedFeeHeads && !alreadyPaid ? currentRemaining : 0) +
             (prevActive ? safePrev : 0) +
             safePenalty);
 
+    final appliedAdvancePaise = (!penaltyOnly && !donationMode && safeAdvance > 0 && baseSuggestedPaise > 0)
+        ? (safeAdvance >= baseSuggestedPaise ? baseSuggestedPaise : safeAdvance)
+        : 0;
+    final suggestedReceivedPaise = (baseSuggestedPaise - appliedAdvancePaise).clamp(0, 9007199254740991);
+
     final received = enteredReceivedPaise ?? suggestedReceivedPaise;
     final safeReceived = received < 0 ? 0 : received;
-    final liveRemainingPaise = (baseRemainingPaise - safeReceived).clamp(0, 9007199254740991);
+    final liveRemainingPaise = (baseRemainingPaise - appliedAdvancePaise - safeReceived).clamp(0, 9007199254740991);
 
     return FeeCollectionDisplayState(
       totalBilledPaise: totalBilledPaise,
       alreadyPaidPaise: penaltyOnly ? 0 : safePaid,
       suggestedReceivedPaise: suggestedReceivedPaise,
       liveRemainingPaise: liveRemainingPaise,
+      appliedAdvancePaise: appliedAdvancePaise,
       isPenaltyOnly: penaltyOnly,
       isPreviousDueOnly: prevOnly,
       isCurrentMonthPaid: alreadyPaid,
       isDonation: false,
       donationAmountPaise: donationAmountPaise,
+    );
+  }
+
+  /// Summarizes a student's full fee statement (billed vs paid vs fine vs donation vs advance).
+  static StudentFeeStatementSummary summarizeStudentStatement({
+    required Iterable<Map<String, dynamic>> ledgers,
+    required Iterable<Map<String, dynamic>> payments,
+    int advanceCreditPaise = 0,
+  }) {
+    var totalBilledPaise = 0;
+    var totalFeePaidPaise = 0;
+    var totalFinePaise = 0;
+    var totalDonationPaise = 0;
+    var totalAdvanceAddedPaise = 0;
+
+    for (final l in ledgers) {
+      if (l['deleted'] == true || l['_syncDeleted'] == true) continue;
+      if (l['paidByDonation'] == true) continue;
+      totalBilledPaise += parseRupeesToPaise(l['expectedAmount']);
+    }
+    for (final p in payments) {
+      if (p['deleted'] == true ||
+          p['_syncDeleted'] == true ||
+          p['cancelled'] == true ||
+          p['voided'] == true) {
+        continue;
+      }
+      final paise = parseRupeesToPaise(
+        p['installmentAmount'] ?? p['amount'] ?? p['paidAmount'] ?? p['totalPaid'],
+      );
+      if (paise <= 0) continue;
+      final cat = (p['paymentCategory'] ?? 'regular').toString().toLowerCase().trim();
+      if (cat == 'fine') {
+        totalFinePaise += paise;
+      } else if (cat == 'donation') {
+        totalDonationPaise += paise;
+      } else if (cat == 'advance') {
+        totalAdvanceAddedPaise += paise;
+      } else {
+        totalFeePaidPaise += paise;
+      }
+    }
+    final netDuePaise = (totalBilledPaise - totalFeePaidPaise).clamp(0, 9007199254740991);
+    return StudentFeeStatementSummary(
+      totalBilledPaise: totalBilledPaise,
+      totalFeePaidPaise: totalFeePaidPaise,
+      totalFinePaise: totalFinePaise,
+      totalDonationPaise: totalDonationPaise,
+      totalAdvanceAddedPaise: totalAdvanceAddedPaise,
+      availableAdvancePaise: advanceCreditPaise < 0 ? 0 : advanceCreditPaise,
+      netDuePaise: netDuePaise,
     );
   }
 
@@ -1011,6 +1070,7 @@ class FeeCollectionDisplayState {
     required this.alreadyPaidPaise,
     required this.suggestedReceivedPaise,
     required this.liveRemainingPaise,
+    this.appliedAdvancePaise = 0,
     required this.isPenaltyOnly,
     required this.isPreviousDueOnly,
     required this.isCurrentMonthPaid,
@@ -1022,11 +1082,32 @@ class FeeCollectionDisplayState {
   final int alreadyPaidPaise;
   final int suggestedReceivedPaise;
   final int liveRemainingPaise;
+  final int appliedAdvancePaise;
   final bool isPenaltyOnly;
   final bool isPreviousDueOnly;
   final bool isCurrentMonthPaid;
   final bool isDonation;
   final int donationAmountPaise;
+}
+
+class StudentFeeStatementSummary {
+  const StudentFeeStatementSummary({
+    required this.totalBilledPaise,
+    required this.totalFeePaidPaise,
+    required this.totalFinePaise,
+    required this.totalDonationPaise,
+    required this.totalAdvanceAddedPaise,
+    required this.availableAdvancePaise,
+    required this.netDuePaise,
+  });
+
+  final int totalBilledPaise;
+  final int totalFeePaidPaise;
+  final int totalFinePaise;
+  final int totalDonationPaise;
+  final int totalAdvanceAddedPaise;
+  final int availableAdvancePaise;
+  final int netDuePaise;
 }
 
 class FeeFifoAllocation {

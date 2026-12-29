@@ -218,6 +218,44 @@ void main() {
       expect(fifo.previousDuePaidPaise, 160000);
       expect(fifo.currentMonthPaidPaise, 20000);
       expect(fifo.unallocatedPaise, 0);
+
+      // Advance credit auto-applies against payable bill
+      final advState = WindowsCalculationEngine.calculateFeeCollectionState(
+        currentMonthExpectedPaise: 0,
+        currentMonthPaidPaise: 0,
+        selectedFeeHeadsPaise: 80000,
+        configuredMonthlyPaise: 80000,
+        previousDuePaise: 0,
+        includePreviousDue: false,
+        penaltyChecked: false,
+        penaltyAmountPaise: 0,
+        penaltyOnlyMode: false,
+        advanceCreditPaise: 30000, // ₹300 advance
+        hasSelectedFeeHeads: true,
+      );
+      expect(advState.appliedAdvancePaise, 30000);
+      expect(advState.suggestedReceivedPaise, 50000); // ₹800 - ₹300 = ₹500
+      expect(advState.liveRemainingPaise, 0);
+
+      final stmt = WindowsCalculationEngine.summarizeStudentStatement(
+        ledgers: [
+          {'expectedAmount': 800},
+          {'expectedAmount': 800},
+        ],
+        payments: [
+          {'amount': 800, 'paymentCategory': 'regular'},
+          {'amount': 300, 'paymentCategory': 'regular'},
+          {'amount': 100, 'paymentCategory': 'fine'},
+          {'amount': 250, 'paymentCategory': 'donation'},
+        ],
+        advanceCreditPaise: 20000,
+      );
+      expect(stmt.totalBilledPaise, 160000);
+      expect(stmt.totalFeePaidPaise, 110000);
+      expect(stmt.netDuePaise, 50000);
+      expect(stmt.totalFinePaise, 10000);
+      expect(stmt.totalDonationPaise, 25000);
+      expect(stmt.availableAdvancePaise, 20000);
     });
 
     test('AccountBackoffGuard applies exponential backoff after 3 failures without permanent lock', () {
