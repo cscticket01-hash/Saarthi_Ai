@@ -167,3 +167,97 @@ test("Workers AI /ai/help returns concise reply when AI binding is present", asy
   assert.equal(body.success, true);
   assert.match(body.reply, /Renew Existing Licence/);
 });
+
+test("developer/managed/create stores PBKDF2 account and school in Cloudflare D1 and /auth/login verifies it", async () => {
+  const store = new Map();
+  const fetchImpl = async (_url, init) => {
+    const payload = JSON.parse(init.body);
+    if (payload.command === "get") {
+      const data = store.get(payload.path);
+      return new Response(
+        JSON.stringify({ success: true, doc: data ? { exists: true, data } : { exists: false } }),
+        { status: 200 },
+      );
+    }
+    if (payload.command === "commit") {
+      for (const w of payload.writes) {
+        if (w.op === "set") store.set(w.path, w.data);
+      }
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ success: false }), { status: 500 });
+  };
+
+  const createReq = new Request("https://vidya-saarthi-school-cloud.workers.dev/school-cloud", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer valid-token",
+      origin: "https://vidyasaarthi.pages.dev",
+    },
+    body: JSON.stringify({
+      action: "developer/managed/create",
+      schoolName: "Sunrise Public School",
+      email: "sunrise@example.com",
+      password: "StrongPassword@123",
+    }),
+  });
+  const createRes = await handleSchoolCloud(createReq, ENV, {
+    verifyToken: async () => ({ uid: "dev-1", claims: { admin: true } }),
+    fetchImpl,
+  });
+  assert.equal(createRes.status, 200);
+  const created = await createRes.json();
+  assert.equal(created.authProvider, "cloudflare_d1");
+  assert.match(created.schoolId, /^vs-[a-f0-9]{32}$/);
+
+  const loginReq = new Request("https://vidya-saarthi-school-cloud.workers.dev/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://vidyasaarthi.pages.dev" },
+    body: JSON.stringify({ email: "sunrise@example.com", password: "StrongPassword@123" }),
+  });
+  const loginRes = await handleSchoolCloud(loginReq, ENV, { fetchImpl });
+  assert.equal(loginRes.status, 200);
+  const loginBody = await loginRes.json();
+  assert.equal(loginBody.schoolId, created.schoolId);
+  assert.equal(loginBody.authProvider, "cloudflare_d1");
+});
+
+test("managed/license/activate activates issued VS-* key in Cloudflare D1", async () => {
+  const store = new Map();
+  const fetchImpl = async (_url, init) => {
+    const payload = JSON.parse(init.body);
+    if (payload.command === "get") {
+      const data = store.get(payload.path);
+      return new Response(JSON.stringify({ success: true, doc: data ? { exists: true, data } : { exists: false } }), { status: 200 });
+    }
+    if (payload.command === "commit") {
+      for (const w of payload.writes) {
+        if (w.op === "set") store.set(w.path, { ...(store.get(w.path) || {}), ...w.data });
+      }
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ success: false }), { status: 500 });
+  };
+  store.set(`platform_schools/${SCHOOL_ID}`, { managed: true });
+  store.set(`school_entitlements/${SCHOOL_ID}`, { status: "trial" });
+
+  const issueReq = new Request("https://vidya-saarthi-school-cloud.workers.dev/school-cloud", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer dev", origin: "https://vidyasaarthi.pages.dev" },
+    body: JSON.stringify({ action: "developer/managed/licence", schoolId: SCHOOL_ID, days: 365, amount: 5000, paid: true }),
+  });
+  const issueRes = await handleSchoolCloud(issueReq, ENV, { verifyToken: async () => ({ uid: "dev-1", claims: { admin: true } }), fetchImpl });
+  const issued = await issueRes.json();
+
+  const actReq = new Request("https://vidya-saarthi-school-cloud.workers.dev/school-cloud", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer school", origin: "https://vidyasaarthi.pages.dev" },
+    body: JSON.stringify({ action: "managed/license/activate", schoolId: SCHOOL_ID, key: issued.key }),
+  });
+  const actRes = await handleSchoolCloud(actReq, ENV, { verifyToken: async () => ({ uid: "school-1", claims: {} }), fetchImpl });
+  assert.equal(actRes.status, 200);
+  const actBody = await actRes.json();
+  assert.equal(actBody.activated, true);
+  assert.equal(actBody.backend, "cloudflare_d1");
+});

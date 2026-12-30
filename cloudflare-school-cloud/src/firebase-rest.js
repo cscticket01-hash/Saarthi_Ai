@@ -162,3 +162,60 @@ export async function updateFirebaseAuthUser(
   }
   return res.json();
 }
+
+function toHex(bytes) {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function fromHex(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+export async function hashPasswordPbkdf2(password) {
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const baseKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
+    baseKey,
+    256,
+  );
+  return `pbkdf2_sha256$100000$${toHex(salt)}$${toHex(new Uint8Array(bits))}`;
+}
+
+export async function verifyPasswordPbkdf2(password, stored) {
+  if (typeof stored !== "string") return false;
+  const [alg, iterStr, saltHex, hashHex] = stored.split("$");
+  if (alg !== "pbkdf2_sha256" || !iterStr || !saltHex || !hashHex) return false;
+  const iterations = Number(iterStr);
+  if (!Number.isInteger(iterations) || iterations < 10000) return false;
+  const baseKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: fromHex(saltHex), iterations, hash: "SHA-256" },
+    baseKey,
+    256,
+  );
+  const actual = toHex(new Uint8Array(bits));
+  if (actual.length !== hashHex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < actual.length; i += 1) diff |= actual.charCodeAt(i) ^ hashHex.charCodeAt(i);
+  return diff === 0;
+}

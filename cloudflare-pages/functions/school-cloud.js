@@ -1,4 +1,4 @@
-const UPSTREAM_URL = "https://saarthi-oauth-staging.onrender.com/school-cloud";
+const UPSTREAM_URL = "https://vidya-saarthi-school-cloud.vidya-saarthi-cscticket01.workers.dev/school-cloud";
 
 async function fetchWithRetry(url, init, attempts = 2) {
   let lastResponse;

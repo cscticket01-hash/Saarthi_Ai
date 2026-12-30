@@ -1,7 +1,9 @@
 import {
+  hashPasswordPbkdf2,
   mintServiceAccountAccessToken,
   updateFirebaseAuthUser,
   verifyFirebaseIdToken,
+  verifyPasswordPbkdf2,
 } from "./firebase-rest.js";
 
 const SCHOOL_ID_RE = /^vs-[a-f0-9]{32}$/;
@@ -90,17 +92,54 @@ async function callPermanentD1(env, body, fetchImpl = fetch) {
 }
 
 async function d1GetDoc(env, path, fetchImpl) {
+  if (env.DB) {
+    const row = await env.DB.prepare("SELECT data_json, version FROM permanent_docs WHERE path = ?").bind(path).first();
+    return row ? { exists: true, path, data: JSON.parse(row.data_json), version: Number(row.version || 1) } : { exists: false, path, data: null, version: 0 };
+  }
   const res = await callPermanentD1(env, { command: "get", path }, fetchImpl);
   return res?.doc?.exists ? res.doc : { exists: false, path, data: null, version: 0 };
 }
 
 async function d1QueryCollection(env, collection, fetchImpl) {
+  if (env.DB) {
+    const { results } = await env.DB.prepare("SELECT doc_id, data_json FROM permanent_docs WHERE collection = ?").bind(collection).all();
+    return (results || []).map((r) => ({ id: r.doc_id, ...JSON.parse(r.data_json) }));
+  }
   const res = await callPermanentD1(env, { command: "query", collection }, fetchImpl);
   const docs = Array.isArray(res?.docs) ? res.docs : [];
   return docs.map((d) => ({ id: d.id, ...(d.data || {}) }));
 }
 
 async function d1Commit(env, { checks = [], writes = [] }, fetchImpl) {
+  if (env.DB) {
+    const now = Date.now();
+    const stmts = [];
+    for (const w of writes) {
+      const parts = w.path.split("/");
+      const docId = parts[parts.length - 1];
+      const collection = parts.slice(0, -1).join("/");
+      if (w.op === "delete") {
+        stmts.push(env.DB.prepare("DELETE FROM permanent_docs WHERE path = ?").bind(w.path));
+      } else {
+        let nextData = w.data || {};
+        if (w.merge) {
+          const existing = await env.DB.prepare("SELECT data_json FROM permanent_docs WHERE path = ?").bind(w.path).first();
+          if (existing?.data_json) {
+            nextData = { ...JSON.parse(existing.data_json), ...nextData };
+          }
+        }
+        stmts.push(
+          env.DB.prepare(
+            `INSERT INTO permanent_docs(path, collection, doc_id, data_json, version, updated_at)
+             VALUES(?, ?, ?, ?, 1, ?)
+             ON CONFLICT(path) DO UPDATE SET data_json = excluded.data_json, version = permanent_docs.version + 1, updated_at = excluded.updated_at`,
+          ).bind(w.path, collection, docId, JSON.stringify(nextData), now),
+        );
+      }
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+    return { success: true };
+  }
   return callPermanentD1(env, { command: "commit", checks, writes }, fetchImpl);
 }
 
@@ -153,7 +192,7 @@ export async function handleSchoolCloud(request, env, deps = {}) {
         service: "vidya-saarthi-school-cloud-cf",
         runtime: "cloudflare-workers",
         projectId: env.FIREBASE_PROJECT_ID || "saarthi-ai-df12b",
-        d1Configured: Boolean(env.SAARTHI_CF_D1_URL && env.SAARTHI_CF_D1_KEY),
+        d1Configured: Boolean(env.DB || (env.SAARTHI_CF_D1_URL && env.SAARTHI_CF_D1_KEY)),
         aiConfigured: Boolean(env.AI),
         ready: true,
       },
@@ -186,6 +225,45 @@ export async function handleSchoolCloud(request, env, deps = {}) {
     return json(200, { success: true, reply: result?.response || "" }, origin, allowedOrigins);
   }
 
+  if (request.method === "POST" && url.pathname === "/auth/login") {
+    let loginBody;
+    try {
+      loginBody = await request.json();
+    } catch {
+      return json(400, { success: false, message: "Invalid JSON" }, origin, allowedOrigins);
+    }
+    const email = String(loginBody?.email || "").trim().toLowerCase();
+    const password = String(loginBody?.password || "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) {
+      return json(400, { success: false, message: "Valid email and password required" }, origin, allowedOrigins);
+    }
+    try {
+      const accountDoc = await d1GetDoc(env, `cloudflare_auth_accounts/${email}`, fetchImpl);
+      if (!accountDoc.exists || !accountDoc.data || accountDoc.data.disabled === true) {
+        return json(401, { success: false, message: "Invalid email or password" }, origin, allowedOrigins);
+      }
+      const ok = await verifyPasswordPbkdf2(password, accountDoc.data.passwordHash);
+      if (!ok) {
+        return json(401, { success: false, message: "Invalid email or password" }, origin, allowedOrigins);
+      }
+      return json(
+        200,
+        {
+          success: true,
+          authProvider: "cloudflare_d1",
+          uid: accountDoc.data.uid,
+          schoolId: accountDoc.data.schoolId,
+          email,
+          role: accountDoc.data.role || "school_admin",
+        },
+        origin,
+        allowedOrigins,
+      );
+    } catch (e) {
+      return json(e.status || 503, { success: false, message: e.message || "Auth unavailable" }, origin, allowedOrigins);
+    }
+  }
+
   if (request.method !== "POST" || url.pathname !== "/school-cloud") {
     return json(405, { success: false, message: "POST required" }, origin, allowedOrigins);
   }
@@ -198,6 +276,55 @@ export async function handleSchoolCloud(request, env, deps = {}) {
   }
 
   const action = String(body?.action || "");
+  if (action === "managed/license/activate" || action === "license/activate") {
+    const authHeader = request.headers.get("authorization") || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!token) {
+      return json(401, { success: false, message: "School authentication required" }, origin, allowedOrigins);
+    }
+    let verified;
+    try {
+      verified = await verifyToken(token, env.FIREBASE_PROJECT_ID || "saarthi-ai-df12b");
+    } catch {
+      return json(401, { success: false, message: "Invalid or expired token" }, origin, allowedOrigins);
+    }
+    try {
+      const schoolId = String(body?.schoolId || "");
+      const key = String(body?.key || "").trim();
+      if (!SCHOOL_ID_RE.test(schoolId)) fail(400, "Invalid school ID");
+      if (!/^VS-[A-F0-9]{32}$/i.test(key)) fail(400, "Invalid licence key format");
+      const licenseHash = await sha256Hex(key.toUpperCase());
+      const now = Date.now();
+      const [licDoc, statusDoc, entDoc] = await Promise.all([
+        d1GetDoc(env, `platform_licenses/${licenseHash}`, fetchImpl),
+        d1GetDoc(env, `platform_license_status/${licenseHash}`, fetchImpl),
+        d1GetDoc(env, `school_entitlements/${schoolId}`, fetchImpl),
+      ]);
+      if (!licDoc.exists || !statusDoc.exists || licDoc.data?.schoolId !== schoolId || statusDoc.data?.schoolId !== schoolId) {
+        fail(404, "Licence key not found for this school");
+      }
+      if (licDoc.data?.revoked === true || statusDoc.data?.revoked === true) {
+        fail(403, "Licence key has been revoked");
+      }
+      const expiresAt = Number(licDoc.data?.expiresAt || 0);
+      if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) {
+        fail(403, "Licence key has expired");
+      }
+      await d1Commit(
+        env,
+        {
+          writes: [
+            { op: "set", path: `school_entitlements/${schoolId}`, data: { activated: true, activatedAt: now, activatedBy: verified.uid, licenseHash, expiresAt }, merge: true },
+            { op: "set", path: `platform_licenses/${licenseHash}`, data: { activated: true, activatedAt: now }, merge: true },
+          ],
+        },
+        fetchImpl,
+      );
+      return json(200, { success: true, schoolId, activated: true, expiresAt, licenseId: licenseHash, backend: "cloudflare_d1" }, origin, allowedOrigins);
+    } catch (e) {
+      return json(e.status || 503, { success: false, message: e.message || "Activation failed" }, origin, allowedOrigins);
+    }
+  }
   const mobileAction = String(body?.request?.action || "");
   if (
     action.startsWith("developer/managed/security/otp/") ||
@@ -225,6 +352,71 @@ export async function handleSchoolCloud(request, env, deps = {}) {
     }
 
     try {
+      if (action === "developer/managed/create") {
+        const email = String(body?.email || "").trim().toLowerCase();
+        const name = String(body?.schoolName || "").trim();
+        const password = body?.password;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || name.length < 2 || name.length > 160) {
+          fail(400, "School name and valid login email required");
+        }
+        if (typeof password !== "string" || password.length < 12 || password.length > 128) {
+          fail(400, "Use an initial password of 12–128 characters");
+        }
+        const existing = await d1GetDoc(env, `cloudflare_auth_accounts/${email}`, fetchImpl);
+        if (existing.exists && existing.data && existing.data.disabled !== true) {
+          fail(409, "This email already has an active Cloudflare login.", "EMAIL_ALREADY_EXISTS");
+        }
+        const now = Date.now();
+        const schoolId = `vs-${randomHex(16)}`;
+        const uid = `cf-${randomHex(16)}`;
+        const passwordHash = await hashPasswordPbkdf2(password);
+        await d1Commit(
+          env,
+          {
+            writes: [
+              {
+                op: "set",
+                path: `cloudflare_auth_accounts/${email}`,
+                data: { uid, email, schoolId, role: "school_admin", passwordHash, disabled: false, createdAt: now },
+                merge: false,
+              },
+              {
+                op: "set",
+                path: `school_memberships/${uid}`,
+                data: { schoolId, managed: true, role: "school_admin", active: true },
+                merge: false,
+              },
+              {
+                op: "set",
+                path: `schools/${schoolId}`,
+                data: { schoolId, ownerUid: uid, schoolName: name, architecture: "cloudflare-d1-v1" },
+                merge: false,
+              },
+              {
+                op: "set",
+                path: `platform_schools/${schoolId}`,
+                data: { schoolId, name, loginEmail: email, authUid: uid, managed: true, registrationState: "new", createdAt: now, trialStartedAt: now, blocked: false },
+                merge: false,
+              },
+              {
+                op: "set",
+                path: `school_entitlements/${schoolId}`,
+                data: { active: true, blocked: false, status: "trial", startsAt: now, expiresAt: now + 5 * DAY_MS },
+                merge: false,
+              },
+              {
+                op: "set",
+                path: `platform_audit/${randomHex(16)}`,
+                data: { action, schoolId, actor: verified.uid, at: now, authProvider: "cloudflare_d1" },
+                merge: false,
+              },
+            ],
+          },
+          fetchImpl,
+        );
+        return json(200, { success: true, schoolId, email, authProvider: "cloudflare_d1" }, origin, allowedOrigins);
+      }
+
       if (action === "developer/managed/platform/dashboard") {
         const [schools, trials, licenses, receipts, complaints, summaries] = await Promise.all([
           d1QueryCollection(env, "platform_schools", fetchImpl),

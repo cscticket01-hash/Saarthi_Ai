@@ -1,36 +1,11 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
-
-  <!--
-    Uncomment the tag below to lay the app out underneath the parts of the
-    screen that the device obstructs, such as a display cutout, the rounded
-    corners of the screen, or a home indicator.
-
-    Without it, the browser keeps the app clear of them, and `SafeArea` and
-    `MediaQuery.paddingOf` report no padding. With it, the app covers the whole
-    screen, and it is up to the app to keep its own content out of the way,
-    which is what `SafeArea` is for.
-  -->
-  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
+  <meta name="description" content="Vidya Saarthi School Management Platform">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -43,16 +18,117 @@
 
   <title>Vidya Saarthi</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #F1F6FF;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    #vs-skeleton-shell {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      background: #F1F6FF;
+      padding: 24px 32px;
+      box-sizing: border-box;
+      transition: opacity 0.22s ease;
+    }
+    #vs-skeleton-shell.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .vs-sk-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 1120px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .vs-sk-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .vs-sk-center {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .vs-sk-card {
+      width: 100%;
+      max-width: 420px;
+      background: #FFFFFF;
+      border: 1px solid #DDE7FA;
+      border-radius: 20px;
+      padding: 32px 28px;
+      box-sizing: border-box;
+      box-shadow: 0 12px 32px rgba(22, 42, 85, 0.06);
+    }
+    .vs-sk-box {
+      position: relative;
+      overflow: hidden;
+      background: #E4ECF9;
+      border-radius: 8px;
+    }
+    .vs-sk-box::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      transform: translateX(-100%);
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
+      animation: vs-shimmer 1.35s infinite;
+    }
+    @keyframes vs-shimmer {
+      100% { transform: translateX(100%); }
+    }
+    .vs-sk-logo { width: 42px; height: 42px; border-radius: 12px; }
+    .vs-sk-title { width: 132px; height: 16px; margin-bottom: 6px; }
+    .vs-sk-sub { width: 88px; height: 11px; }
+    .vs-sk-pill { width: 156px; height: 32px; border-radius: 999px; }
+    .vs-sk-h1 { width: 210px; height: 22px; margin: 18px 0 8px; }
+    .vs-sk-h2 { width: 260px; height: 13px; margin-bottom: 24px; }
+    .vs-sk-input { width: 100%; height: 52px; border-radius: 14px; margin-bottom: 14px; }
+    .vs-sk-link { width: 120px; height: 13px; margin: 4px 0 20px auto; }
+    .vs-sk-btn { width: 100%; height: 48px; border-radius: 14px; background: #C7DAFA; }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <div id="vs-skeleton-shell" aria-label="Loading Vidya Saarthi">
+    <div class="vs-sk-topbar">
+      <div class="vs-sk-brand">
+        <div class="vs-sk-box vs-sk-logo"></div>
+        <div>
+          <div class="vs-sk-box vs-sk-title"></div>
+          <div class="vs-sk-box vs-sk-sub"></div>
+        </div>
+      </div>
+      <div class="vs-sk-box vs-sk-pill"></div>
+    </div>
+    <div class="vs-sk-center">
+      <div class="vs-sk-card">
+        <div class="vs-sk-box vs-sk-logo"></div>
+        <div class="vs-sk-box vs-sk-h1"></div>
+        <div class="vs-sk-box vs-sk-h2"></div>
+        <div class="vs-sk-box vs-sk-input"></div>
+        <div class="vs-sk-box vs-sk-input"></div>
+        <div class="vs-sk-box vs-sk-link"></div>
+        <div class="vs-sk-box vs-sk-btn"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    window.addEventListener("flutter-first-frame", function () {
+      var el = document.getElementById("vs-skeleton-shell");
+      if (!el) return;
+      el.classList.add("hidden");
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 260);
+    }, { once: true });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
