@@ -174,7 +174,10 @@ export default {
       });
     }
 
-    if (request.method !== "POST" || (url.pathname !== "/oauth/exchange" && url.pathname !== "/oauth/refresh")) {
+    if (
+      request.method !== "POST" ||
+      (url.pathname !== "/oauth/exchange" && url.pathname !== "/oauth/token" && url.pathname !== "/oauth/refresh")
+    ) {
       return json(404, { error: "not_found" });
     }
     if (request.headers.get("origin") || !/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {

@@ -233,9 +233,9 @@ jobs:
         env:
           APPDATA: ${{ runner.temp }}/windows-release-tests
           LOCALAPPDATA: ${{ runner.temp }}/windows-release-tests
-          SAARTHI_SCHOOL_CLOUD_URL: ${{ vars.SAARTHI_SCHOOL_CLOUD_URL || 'https://saarthi-oauth-staging.onrender.com/school-cloud' }}
+          SAARTHI_SCHOOL_CLOUD_URL: ${{ vars.SAARTHI_SCHOOL_CLOUD_URL || 'https://vidya-saarthi-school-cloud.vidya-saarthi-cscticket01.workers.dev/school-cloud' }}
           SAARTHI_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.SAARTHI_GOOGLE_DESKTOP_CLIENT_ID }}
-          SAARTHI_GOOGLE_OAUTH_BROKER_URL: ${{ vars.SAARTHI_GOOGLE_OAUTH_BROKER_URL || 'https://saarthi-oauth-staging.onrender.com/oauth/token' }}
+          SAARTHI_GOOGLE_OAUTH_BROKER_URL: ${{ vars.SAARTHI_GOOGLE_OAUTH_BROKER_URL || 'https://vidya-saarthi-oauth.vidya-saarthi-cscticket01.workers.dev/oauth/token' }}
         shell: powershell
         run: |
           flutter test test/windows_oauth_build_configuration_test.dart --dart-define=SAARTHI_VERIFY_OAUTH_BUILD=true --dart-define=SAARTHI_SCHOOL_CLOUD_URL=$env:SAARTHI_SCHOOL_CLOUD_URL --dart-define=SAARTHI_GOOGLE_DESKTOP_CLIENT_ID=$env:SAARTHI_GOOGLE_DESKTOP_CLIENT_ID --dart-define=SAARTHI_GOOGLE_OAUTH_BROKER_URL=$env:SAARTHI_GOOGLE_OAUTH_BROKER_URL --dart-define=SAARTHI_GOOGLE_REQUIRES_BROKER=true
@@ -307,9 +307,9 @@ jobs:
           # Public verification pin only; the private key stays in broker secrets.
           SAARTHI_REPAIR_KNOWLEDGE_PUBLIC_KEY: ${{ vars.SAARTHI_REPAIR_KNOWLEDGE_PUBLIC_KEY || 'QTxk98cwRGkVvFTfeqRRwdTnKy_-9cr4dbZQJrSAz1g' }}
           SAARTHI_REPAIR_KNOWLEDGE_KEY_ID: ${{ vars.SAARTHI_REPAIR_KNOWLEDGE_KEY_ID || 'repair-20261029-v1' }}
-          SAARTHI_SCHOOL_CLOUD_URL: ${{ vars.SAARTHI_SCHOOL_CLOUD_URL || 'https://saarthi-oauth-staging.onrender.com/school-cloud' }}
+          SAARTHI_SCHOOL_CLOUD_URL: ${{ vars.SAARTHI_SCHOOL_CLOUD_URL || 'https://vidya-saarthi-school-cloud.vidya-saarthi-cscticket01.workers.dev/school-cloud' }}
           SAARTHI_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.SAARTHI_GOOGLE_DESKTOP_CLIENT_ID }}
-          SAARTHI_GOOGLE_OAUTH_BROKER_URL: ${{ vars.SAARTHI_GOOGLE_OAUTH_BROKER_URL || 'https://saarthi-oauth-staging.onrender.com/oauth/token' }}
+          SAARTHI_GOOGLE_OAUTH_BROKER_URL: ${{ vars.SAARTHI_GOOGLE_OAUTH_BROKER_URL || 'https://vidya-saarthi-oauth.vidya-saarthi-cscticket01.workers.dev/oauth/token' }}
         shell: powershell
         run: |
           flutter build windows `

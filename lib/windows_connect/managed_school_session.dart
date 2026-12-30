@@ -108,6 +108,30 @@ class ManagedSchoolSession {
       throw StateError('Storage verification returned a different deployment URL.');
     }
   }
+  @visibleForTesting
+  static Future<Map<String,dynamic>?> tryCloudflareLoginForTesting(
+      CentralSchoolCloud cloud, String endpoint, String email, String password) =>
+      _tryCloudflareLogin(cloud, endpoint, email, password);
+
+  static Future<Map<String,dynamic>?> _tryCloudflareLogin(
+      CentralSchoolCloud cloud, String endpoint, String email, String password) async {
+    try {
+      final base = Uri.parse(endpoint);
+      final authUri = base.replace(path: '/auth/login', query: null, fragment: null);
+      final res = await cloud.send('POST', authUri, body: {
+        'email': email.trim(),
+        'password': password,
+      });
+      if (res['success'] == true &&
+          res['authProvider'] == 'cloudflare_d1' &&
+          validSchoolId(res['schoolId']?.toString() ?? '') &&
+          res['uid'] is String) {
+        return res;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static Future<Map<String,dynamic>> login(String email,String password,
       {http.Client? client, String endpoint = CentralSchoolCloud.apiUrl}) async {
     verifyBuildEndpoint(endpoint);
@@ -115,6 +139,39 @@ class ManagedSchoolSession {
     if(!CentralSchoolCloud.validEndpoint(endpoint))throw StateError('Central school server is not configured');
     final cloud=CentralSchoolCloud(client:client,endpoint:endpoint);
     try {
+      final cfAuth = await _tryCloudflareLogin(cloud, endpoint, email, password);
+      if (cfAuth != null) {
+        final schoolId = cfAuth['schoolId'].toString();
+        final uid = cfAuth['uid'].toString();
+        final session = <String, dynamic>{
+          'success': true,
+          'authProvider': 'cloudflare_d1',
+          'schoolId': schoolId,
+          'uid': uid,
+          'email': cfAuth['email'] ?? email.trim(),
+          'allowed': true,
+        };
+        await const WindowsSecureStorage().write(
+          key: CentralSchoolCloud.key,
+          value: jsonEncode({
+            'managed': true,
+            'authProvider': 'cloudflare_d1',
+            'endpoint': endpoint,
+            'projectId': platformProjectId,
+            'schoolId': schoolId,
+            'uid': uid,
+            'email': session['email'],
+            'folderId': 'managed',
+            'verifiedAccess': session,
+          }),
+        );
+        await const WindowsSecureStorage().write(key: 'vidya_saarthi_managed_required', value: 'true');
+        _appearanceRejectedScope = null;
+        _appearanceAuthorizationEpoch++;
+        startAppearanceControl();
+        changed.value++;
+        return session;
+      }
       final auth=await cloud.send('POST',Uri.https('identitytoolkit.googleapis.com','/v1/accounts:signInWithPassword',{'key':platformApiKey}),body:{'email':email.trim(),'password':password,'returnSecureToken':true});
       if(auth['idToken'] is! String||auth['refreshToken'] is! String||auth['localId'] is! String)throw StateError('School login failed');
       await ManagedDeviceCredentials.proof(accountUid:auth['localId'],endpoint:endpoint);
