@@ -1,0 +1,21 @@
+{
+  "$schema": "../cloudflare-sync/node_modules/wrangler/config-schema.json",
+  "name": "vidya-saarthi-shield",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "ORIGIN_URL": "https://vidyasaarthi.web.app"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  }
+}
