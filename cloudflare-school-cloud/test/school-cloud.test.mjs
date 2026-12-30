@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleSchoolCloud } from "../src/index.js";
+import { handleSchoolCloud, resetOtpRateLimitsForTests } from "../src/index.js";
 
 const SCHOOL_ID = "vs-11111111111111111111111111111111";
 const ENV = {
@@ -124,4 +124,46 @@ test("developer/managed/licence issues VS-* key and commits to D1", async () => 
   const body = await res.json();
   assert.match(body.key, /^VS-[A-F0-9]{32}$/);
   assert.equal(commits.length, 1);
+});
+
+test("rate-limits developer/managed/security/otp/* after 5 requests per IP", async () => {
+  resetOtpRateLimitsForTests();
+  for (let i = 0; i < 6; i += 1) {
+    const req = new Request("https://vidya-saarthi-school-cloud.workers.dev/school-cloud", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer t",
+        origin: "https://vidyasaarthi.pages.dev",
+        "cf-connecting-ip": "198.51.100.77",
+      },
+      body: JSON.stringify({ action: "developer/managed/security/otp/send" }),
+    });
+    const res = await handleSchoolCloud(req, ENV, {
+      verifyToken: async () => ({ uid: "dev-1", claims: { admin: true } }),
+    });
+    if (i < 5) {
+      assert.notEqual(res.status, 429);
+    } else {
+      assert.equal(res.status, 429);
+      const body = await res.json();
+      assert.equal(body.code, "OTP_RATE_LIMITED");
+    }
+  }
+});
+
+test("Workers AI /ai/help returns concise reply when AI binding is present", async () => {
+  const req = new Request("https://vidya-saarthi-school-cloud.workers.dev/ai/help", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://vidyasaarthi.pages.dev" },
+    body: JSON.stringify({ prompt: "How do I renew a school licence?" }),
+  });
+  const res = await handleSchoolCloud(
+    req,
+    { ...ENV, AI: { run: async () => ({ response: "Open the school menu and click Renew Existing Licence." }) } },
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.success, true);
+  assert.match(body.reply, /Renew Existing Licence/);
 });

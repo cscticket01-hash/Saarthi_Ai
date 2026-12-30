@@ -8,6 +8,29 @@ const SCHOOL_ID_RE = /^vs-[a-f0-9]{32}$/;
 const HEX64_RE = /^[a-f0-9]{64}$/;
 const HEX32_RE = /^[a-f0-9]{32}$/;
 const DAY_MS = 86_400_000;
+const OTP_WINDOW_MS = 10 * 60_000;
+const OTP_MAX_ATTEMPTS = 5;
+const otpRateBuckets = new Map();
+
+function checkOtpRateLimit(ip, now = Date.now()) {
+  const key = ip || "unknown";
+  if (otpRateBuckets.size > 2000) {
+    for (const [k, v] of otpRateBuckets) {
+      if (now - v.start > OTP_WINDOW_MS) otpRateBuckets.delete(k);
+    }
+  }
+  const entry = otpRateBuckets.get(key);
+  if (!entry || now - entry.start > OTP_WINDOW_MS) {
+    otpRateBuckets.set(key, { start: now, count: 1 });
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= OTP_MAX_ATTEMPTS;
+}
+
+export function resetOtpRateLimitsForTests() {
+  otpRateBuckets.clear();
+}
 
 function json(status, body, origin, allowedOrigins) {
   const headers = {
@@ -131,11 +154,36 @@ export async function handleSchoolCloud(request, env, deps = {}) {
         runtime: "cloudflare-workers",
         projectId: env.FIREBASE_PROJECT_ID || "saarthi-ai-df12b",
         d1Configured: Boolean(env.SAARTHI_CF_D1_URL && env.SAARTHI_CF_D1_KEY),
+        aiConfigured: Boolean(env.AI),
         ready: true,
       },
       origin,
       allowedOrigins,
     );
+  }
+
+  if (request.method === "POST" && url.pathname === "/ai/help") {
+    let aiBody;
+    try {
+      aiBody = await request.json();
+    } catch {
+      return json(400, { success: false, message: "Invalid JSON" }, origin, allowedOrigins);
+    }
+    const prompt = typeof aiBody?.prompt === "string" ? aiBody.prompt.trim() : "";
+    if (!prompt || prompt.length > 1000) {
+      return json(400, { success: false, message: "Prompt must be 1–1000 characters" }, origin, allowedOrigins);
+    }
+    if (!env.AI) {
+      return json(503, { success: false, message: "Workers AI binding not configured" }, origin, allowedOrigins);
+    }
+    const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+      messages: [
+        { role: "system", content: "You are Vidya Saarthi Help assistant. Answer concisely and accurately." },
+        { role: "user", content: prompt },
+      ],
+      max_tokens: 300,
+    });
+    return json(200, { success: true, reply: result?.response || "" }, origin, allowedOrigins);
   }
 
   if (request.method !== "POST" || url.pathname !== "/school-cloud") {
@@ -150,6 +198,16 @@ export async function handleSchoolCloud(request, env, deps = {}) {
   }
 
   const action = String(body?.action || "");
+  const mobileAction = String(body?.request?.action || "");
+  if (
+    action.startsWith("developer/managed/security/otp/") ||
+    (action === "managed/mobile" && (mobileAction === "mobile_login_otp_email" || mobileAction === "mobile_login_otp_school"))
+  ) {
+    const clientIp = request.headers.get("cf-connecting-ip") || "";
+    if (!checkOtpRateLimit(clientIp)) {
+      return json(429, { success: false, code: "OTP_RATE_LIMITED", message: "Too many OTP requests. Wait 10 minutes." }, origin, allowedOrigins);
+    }
+  }
   if (action.startsWith("developer/managed/")) {
     const authHeader = request.headers.get("authorization") || "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
