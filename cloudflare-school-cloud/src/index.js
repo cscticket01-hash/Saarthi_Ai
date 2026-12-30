@@ -692,8 +692,16 @@ export async function handleSchoolCloud(request, env, deps = {}) {
 
   if (env.LEGACY_UPSTREAM_URL) {
     const forwardHeaders = new Headers();
-    const auth = request.headers.get("authorization");
-    if (auth) forwardHeaders.set("authorization", auth);
+    for (const [k, v] of request.headers.entries()) {
+      const lower = k.toLowerCase();
+      if (
+        lower === "authorization" ||
+        lower.startsWith("x-vidya-") ||
+        lower.startsWith("x-saarthi-")
+      ) {
+        forwardHeaders.set(k, v);
+      }
+    }
     forwardHeaders.set("content-type", "application/json");
     const upstream = await fetchImpl(env.LEGACY_UPSTREAM_URL, {
       method: "POST",
