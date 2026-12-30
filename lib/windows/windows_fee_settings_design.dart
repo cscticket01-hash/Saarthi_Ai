@@ -18,7 +18,7 @@ class WindowsFeeSettingsLayout extends StatelessWidget {
   const WindowsFeeSettingsLayout({super.key, this.scrollController, required this.classes, required this.selectedClass,
     required this.session, required this.sessions, required this.loading, required this.failed,
     required this.saving, required this.editing, required this.rows, required this.onClass,
-    required this.onSession, required this.onAdd, required this.onChanged, required this.onSave,
+    required this.onSession, required this.onAdd, this.onCopyFromClass, required this.onChanged, required this.onSave,
     required this.onEdit, required this.onCancel, required this.onRetry});
   final ScrollController? scrollController;
   final List<String> classes, sessions;
@@ -27,6 +27,7 @@ class WindowsFeeSettingsLayout extends StatelessWidget {
   final List<WindowsFeeEditorRow> rows;
   final ValueChanged<String> onClass, onSession;
   final VoidCallback onAdd, onChanged, onSave, onEdit, onCancel, onRetry;
+  final VoidCallback? onCopyFromClass;
   static Color get _teal => WindowsAppearance.primary;
   static Color get _muted => WindowsAppearance.foreground(Colors.white60);
   static Color get _border => WindowsAppearance.outline(Colors.white24);
@@ -145,9 +146,15 @@ class WindowsFeeSettingsLayout extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text('Fees', style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 16, fontWeight: FontWeight.w700)),
-                      if (editing) OutlinedButton.icon(key: const ValueKey('add-fee'), onPressed: saving ? null : onAdd,
-                        style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)), foregroundColor: _teal, side: BorderSide(color: _teal)),
-                        icon: const Icon(Icons.add, size: 18), label: const Text('Add fee')),
+                      if (editing) Wrap(spacing: 8, children: [
+                        if (onCopyFromClass != null)
+                          OutlinedButton.icon(key: const ValueKey('copy-fee-class'), onPressed: saving ? null : onCopyFromClass,
+                            style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)), foregroundColor: _teal, side: BorderSide(color: _border)),
+                            icon: const Icon(Icons.copy_all_rounded, size: 17), label: const Text('Copy from Class')),
+                        OutlinedButton.icon(key: const ValueKey('add-fee'), onPressed: saving ? null : onAdd,
+                          style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)), foregroundColor: _teal, side: BorderSide(color: _teal)),
+                          icon: const Icon(Icons.add, size: 18), label: const Text('Add fee')),
+                      ]),
                     ],
                   ),
                   Divider(height: 24, color: _border),

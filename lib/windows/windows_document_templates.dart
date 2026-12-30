@@ -1663,13 +1663,19 @@ class _SchoolDocumentTemplatesScreenState
               errorBuilder:(_,__,___)=>const Text('Preview unavailable.'));
       });
 
+  final Set<String> _checkedMobileKinds = {};
+
   @override
   void initState() {
     super.initState();
     unawaited(_initializeCatalog(preferCached:true).then((_) {
       if (!mounted) return;
-      unawaited(_initializeCatalog());
-      unawaited(_checkMobileSelection());
+      if (_catalog.isEmpty) {
+        unawaited(_initializeCatalog());
+      }
+      if (_checkedMobileKinds.add(_kind)) {
+        unawaited(_checkMobileSelection());
+      }
     }));
     unawaited(_refreshFeature());
     final db=FirebaseFirestore.instance,origin=db.activeProfileId;
@@ -2132,8 +2138,8 @@ class _SchoolDocumentTemplatesScreenState
                         _mobileSelectionStatus = null;
                       });
                       if (WindowsDocumentTemplates.financialKind(k)) {
-                        unawaited(_refreshFeature());
-                      } else {
+                        if (!_feature.canUpload) unawaited(_refreshFeature());
+                      } else if (_checkedMobileKinds.add(k)) {
                         unawaited(_checkMobileSelection());
                       }
                     },

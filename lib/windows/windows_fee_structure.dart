@@ -51,13 +51,23 @@ class WindowsFeeStructure {
     final boundPerson = student['mobileStableId']?.toString().trim() ?? '';
     final claimedPerson = student['feeAdmissionPersonId']?.toString().trim() ?? '';
     final firstMonth = student['feeAdmissionMonth']?.toString().trim() ?? '';
+    final rawCustom = student['customMonthlyFee'];
+    final customMonthly = rawCustom is num
+        ? rawCustom.toDouble()
+        : double.tryParse(rawCustom?.toString().trim() ?? '');
+    final hasCustomMonthly =
+        customMonthly != null && customMonthly.isFinite && customMonthly > 0;
     final answer = <String, double>{};
+    if (hasCustomMonthly) {
+      answer['Custom Monthly Fee'] = customMonthly;
+    }
     for (final head in heads(settings)) {
       final value = savedFees[head];
       final amount = value is num ? value.toDouble() :
           double.tryParse(value?.toString() ?? '') ?? 0;
       if (!amount.isFinite || amount < 0) throw StateError('Fee structure is invalid.');
       final frequency = frequenciesByHead[head] ?? 'monthly';
+      if (hasCustomMonthly && frequency == 'monthly') continue;
       final eligible = switch (frequency) {
         'monthly' => true,
         'annual' => int.parse(parts.group(2)!) == rolloverMonth,

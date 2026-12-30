@@ -6045,6 +6045,7 @@ Future<void> _printIdCard() async {
     _navBusy = true;
     WindowsAdminSecurity.clearPanelSession();
     try {
+      _navBusy = false;
       await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => const WindowsAdminAccessGate(child: AdminAnalyticsScreen()),
       ));
@@ -6075,6 +6076,7 @@ Future<void> _printIdCard() async {
         } else {
           final module = selection == WindowsAdminPage.support
               ? WindowsSupportScreen(inbox: _developerInbox) : _windowsAdminModule(selection);
+          _navBusy = false;
           await Navigator.of(context).push(MaterialPageRoute<void>(
             builder: (appearanceContext) {
               WindowsAppearance.watch(appearanceContext);
@@ -6103,6 +6105,7 @@ Future<void> _printIdCard() async {
       );
       if (!unlocked || !mounted) return;
 
+      _navBusy = false;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (appearanceContext) { WindowsAppearance.watch(appearanceContext); return _wrapWindowsAdminModule(page, activePage: activePage, onAnalytics: _openAdminAnalyticsGate); }),
       );
@@ -16622,7 +16625,10 @@ class _FeeCollectionSettingsScreenState
       if (head.isEmpty) { error = 'Enter a name for every fee row, or remove the empty row.'; }
       else if (head.length > 100) { error = 'Fee names must be 100 characters or fewer.'; }
       else if (!names.add(head.toLowerCase())) { error = 'Duplicate fee name: $head'; }
-      else if (amount == null || !amount.isFinite || amount < 0) { error = 'Enter a valid amount for $head.'; }
+      else if (amount == null || !amount.isFinite || amount < 0 ||
+          (amount * 100 - (amount * 100).round()).abs() > .000001) {
+        error = 'Enter a valid amount (max 2 decimals) for $head.';
+      }
       if (error != null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: WindowsAppearance.background(Colors.redAccent), content: Text(error)));
         return;
@@ -16664,6 +16670,66 @@ class _FeeCollectionSettingsScreenState
     }
   }
 
+  Future<void> _copyFromClass() async {
+    if (_saving || !_editing || _loading) return;
+    final options = _classes.where((c) => c != _selectedClass).toList();
+    if (options.isEmpty) return;
+    final source = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        WindowsAppearance.watch(ctx);
+        return AlertDialog(
+          backgroundColor: WindowsAppearance.background(const Color(0xFF172229)),
+          title: Text('Copy Fee Structure From', style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white))),
+          content: SizedBox(
+            width: 320,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: options.length,
+              itemBuilder: (_, i) => ListTile(
+                title: Text(options[i], style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white))),
+                onTap: () => Navigator.pop(ctx, options[i]),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ],
+        );
+      },
+    );
+    if (source == null || !mounted) return;
+    try {
+      final data = await WindowsFeeStructure.load(source, session: _academicSession);
+      if (!mounted) return;
+      final fees = Map<String, dynamic>.from(data['fees'] ?? {});
+      final heads = data.containsKey('feeHeadOrder')
+          ? WindowsFeeStructure.heads(data)
+          : {..._standardFeeHeads, ...fees.keys}.toList();
+      final billingByHead = WindowsFeeStructure.frequencies(data);
+      setState(() {
+        _clearRows();
+        _nextRowId = 0;
+        for (final head in heads) {
+          final amount = _toDouble(fees[head]);
+          _rows.add(_EditableSchoolFee(
+            _nextRowId++,
+            name: head,
+            frequency: billingByHead[head] ?? 'monthly',
+            amount: amount > 0
+                ? (amount == amount.roundToDouble() ? amount.toStringAsFixed(0) : amount.toString())
+                : '',
+          ));
+        }
+        _dirty = true;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Copy failed: $e')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) { WindowsAppearance.watch(context); return  PopScope(
     canPop: !_saving && !_dirty,
@@ -16683,7 +16749,8 @@ class _FeeCollectionSettingsScreenState
           _dirty = true;
         }), onDelete: () => _deleteFee(row))).toList(),
       onClass: _selectClass, onSession: _selectSession, onAdd: _addFee,
-      onChanged: () { if (!_dirty) setState(() => _dirty = true); },
+      onCopyFromClass: _copyFromClass,
+      onChanged: () => setState(() => _dirty = true),
       onSave: _saveSettings, onEdit: _editSettings,
       onCancel: () async { if (await _discardChanges() && mounted) await _loadSettings(); },
       onRetry: _loadSettings,
@@ -20096,6 +20163,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     final motherCtrl = TextEditingController();
     final rollCtrl = TextEditingController();
     final contactCtrl = TextEditingController();
+    final customFeeCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final addressCtrl = TextEditingController();
     final pinCtrl = TextEditingController();
@@ -20393,6 +20461,13 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                                 style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                                 decoration: _inputDecoration('Aadhaar Number'),
                               ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: customFeeCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                decoration: _inputDecoration('Custom Monthly Fee (Optional, ₹)'),
+                              ),
                             ],
                           ),
                         ),
@@ -20466,6 +20541,19 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                               backgroundColor: WindowsAppearance.background(Colors.redAccent),
                               content: const Text('Enter a valid 12-digit Aadhaar Number.'),
+                            ));
+                            return;
+                          }
+                          final rawCustomFee = customFeeCtrl.text.trim();
+                          final parsedCustomFee = rawCustomFee.isEmpty ? null : double.tryParse(rawCustomFee);
+                          if (rawCustomFee.isNotEmpty &&
+                              (parsedCustomFee == null ||
+                                  !parsedCustomFee.isFinite ||
+                                  parsedCustomFee <= 0 ||
+                                  (parsedCustomFee * 100 - (parsedCustomFee * 100).round()).abs() > .000001)) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              backgroundColor: WindowsAppearance.background(Colors.redAccent),
+                              content: const Text('Enter a valid Custom Monthly Fee (> 0, max 2 decimals).'),
                             ));
                             return;
                           }
@@ -20676,6 +20764,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                               if (religionCtrl.text.trim().isNotEmpty) 'religion': religionCtrl.text.trim(),
                               if (casteCtrl.text.trim().isNotEmpty) 'caste': casteCtrl.text.trim(),
                               if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
+                              if (parsedCustomFee != null) 'customMonthlyFee': parsedCustomFee,
                               'createdAt': FieldValue.serverTimestamp(),
                               'updatedAt': FieldValue.serverTimestamp(),
                             });
@@ -21203,6 +21292,11 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
     final stateCtrl = TextEditingController(text: data['state']?.toString() ?? '');
     final admissionCtrl = TextEditingController(text: data['joiningDate']?.toString() ?? '');
     final dobCtrl = TextEditingController(text: data['dateOfBirth']?.toString() ?? '');
+    final customFeeCtrl = TextEditingController(
+      text: data['customMonthlyFee'] is num && (data['customMonthlyFee'] as num) > 0
+          ? data['customMonthlyFee'].toString()
+          : '',
+    );
 
     final countryCtrl = TextEditingController(text: data['country']?.toString().trim().isNotEmpty == true ? data['country'].toString() : 'India');
 
@@ -21549,6 +21643,13 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                 style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                                 decoration: _dialogInput('Aadhaar Number'),
                               ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: customFeeCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+                                decoration: _dialogInput('Custom Monthly Fee (Optional, ₹)'),
+                              ),
                             ],
                           ),
                         ),
@@ -21705,6 +21806,11 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                   if (religionCtrl.text.trim().isNotEmpty) 'religion': religionCtrl.text.trim(),
                                   if (casteCtrl.text.trim().isNotEmpty) 'caste': casteCtrl.text.trim(),
                                   if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
+                                  if (customFeeCtrl.text.trim().isNotEmpty &&
+                                      (double.tryParse(customFeeCtrl.text.trim()) ?? 0) > 0)
+                                    'customMonthlyFee': double.parse(customFeeCtrl.text.trim())
+                                  else
+                                    'customMonthlyFee': FieldValue.delete(),
                                   'updatedAt': FieldValue.serverTimestamp(),
                                 };
 

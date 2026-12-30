@@ -270,7 +270,8 @@ class CentralSchoolCloud {
     if (value is! Map ||
         value['projectId'] != platformProjectId ||
         !validSchoolId(value['schoolId']?.toString() ?? '') ||
-        value['firebaseRefreshToken'] is! String ||
+        (value['authProvider'] != 'cloudflare_d1' &&
+            value['firebaseRefreshToken'] is! String) ||
         !validEndpoint(value['endpoint']?.toString() ?? '') ||
         !RegExp(r'^[a-zA-Z0-9_-]{1,200}$')
             .hasMatch(value['folderId']?.toString() ?? '')) {

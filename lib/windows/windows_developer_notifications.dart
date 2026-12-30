@@ -112,12 +112,11 @@ class DeveloperInbox extends ChangeNotifier {
   }
   Future<void> tick() async {
     if (_disposed || !current || busy) return;
-    final due=_lastSupportPoll==null||DateTime.now().difference(_lastSupportPoll!)>=const Duration(minutes:1);
-    if(due){
-      _lastSupportPoll=DateTime.now();
-      await Future.wait([refresh(),flushSupport()]);
-    }else{
-      await refresh(announcementsOnly:true);
+    final due = _lastSupportPoll == null ||
+        DateTime.now().difference(_lastSupportPoll!) >= const Duration(minutes: 2);
+    if (due) {
+      _lastSupportPoll = DateTime.now();
+      await Future.wait([refresh(), flushSupport()]);
     }
   }
   bool get current =>

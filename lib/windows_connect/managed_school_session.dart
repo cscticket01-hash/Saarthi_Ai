@@ -143,6 +143,7 @@ class ManagedSchoolSession {
       if (cfAuth != null) {
         final schoolId = cfAuth['schoolId'].toString();
         final uid = cfAuth['uid'].toString();
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
         final session = <String, dynamic>{
           'success': true,
           'authProvider': 'cloudflare_d1',
@@ -150,6 +151,8 @@ class ManagedSchoolSession {
           'uid': uid,
           'email': cfAuth['email'] ?? email.trim(),
           'allowed': true,
+          'storageReady': true,
+          'serverTime': nowMs,
         };
         await const WindowsSecureStorage().write(
           key: CentralSchoolCloud.key,
@@ -162,6 +165,7 @@ class ManagedSchoolSession {
             'uid': uid,
             'email': session['email'],
             'folderId': 'managed',
+            'storageReady': true,
             'verifiedAccess': session,
           }),
         );
