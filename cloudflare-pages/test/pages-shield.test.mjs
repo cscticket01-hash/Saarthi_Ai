@@ -64,3 +64,19 @@ test("Pages middleware rejects /__shield/verify when second challenge answer is 
   const body = await verifyRes.json();
   assert.equal(body.error, "SECOND_CHALLENGE_FAILED");
 });
+
+test("Pages middleware bypasses Turnstile gate for public OAuth verification pages", async () => {
+  for (const path of ["/home", "/privacy", "/googleb7106cab4c8a4975.html"]) {
+    const req = new Request(`https://vidyasaarthi.pages.dev${path}`, {
+      headers: { accept: "text/html" },
+    });
+    const res = await middleware({
+      request: req,
+      env: { TURNSTILE_SECRET: "test-secret" },
+      next: async () => new Response("public-oauth", { status: 200 }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("x-edge-shield"), "vidya-saarthi-active");
+    assert.equal(await res.text(), "public-oauth");
+  }
+});

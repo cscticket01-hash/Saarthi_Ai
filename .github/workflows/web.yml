@@ -158,6 +158,8 @@ jobs:
             console.log('Verified '+r.tag_name+' '+target.sha+' '+a.digest);
           }
           await writeFile('firebase.json',JSON.stringify(config,null,2)+'\n');
+          const redirects=config.hosting.redirects.map(r=>`${r.source} ${r.destination} ${r.type||302}`).join('\n')+'\n';
+          await writeFile('cloudflare-pages/_redirects',redirects);
           NODE
 
       - name: Verify download routing bypasses sleeping Render broker
@@ -322,8 +324,13 @@ jobs:
         run: npm install -g firebase-tools
 
       # =========================================================
-      # DEPLOY ONLY VIDYASAARTHI HOSTING SITE
+      # DEPLOY TO CLOUDFLARE PAGES (PRIMARY HOSTING)
       # =========================================================
+      - name: Prepare Cloudflare Pages headers and redirects
+        run: |
+          cp cloudflare-pages/_headers build/web/_headers
+          cp cloudflare-pages/_redirects build/web/_redirects
+
       - name: Verify and deploy free central Firebase rules
         if: github.event_name != 'workflow_run' && !contains(github.event.head_commit.message, '[hosting-only]')
         run: |
@@ -332,8 +339,14 @@ jobs:
           node .github/scripts/configure_platform_auth.cjs
           firebase deploy --project saarthi-ai-df12b --only firestore:rules
 
-      - name: Deploy to Firebase Hosting
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          firebase deploy \
-            --project saarthi-ai-df12b \
-            --only hosting:vidyasaarthi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret not set; skipping CI Pages deploy."
+            exit 0
+          fi
+          cp -r build/web cloudflare-pages/dist
+          npx --yes wrangler@4.154.0 pages deploy dist --cwd cloudflare-pages --project-name=vidyasaarthi --branch=main --force

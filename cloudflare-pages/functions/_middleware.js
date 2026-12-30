@@ -111,6 +111,11 @@ function isPageNavigation(pathname, request) {
     pathname === "/__shield/verify" ||
     pathname === "/__shield/challenge" ||
     pathname === "/school-cloud" ||
+    pathname === "/home" ||
+    pathname.startsWith("/home/") ||
+    pathname === "/privacy" ||
+    pathname.startsWith("/privacy/") ||
+    pathname === "/googleb7106cab4c8a4975.html" ||
     pathname.startsWith("/downloads/") ||
     pathname.startsWith("/__/")
   ) {
@@ -331,7 +336,7 @@ export async function onRequest(context) {
       headers: {
         "content-type": "application/json",
         "cache-control": "no-store",
-        "set-cookie": `${GATE_COOKIE_NAME}=${exp}.${sig}; Path=/; Max-Age=${GATE_TTL_SECONDS}; HttpOnly; Secure; SameSite=Lax`,
+        "set-cookie": `${GATE_COOKIE_NAME}=${exp}.${sig}; Path=/; HttpOnly; Secure; SameSite=Lax`,
       },
     });
   }
