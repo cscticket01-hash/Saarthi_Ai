@@ -8,11 +8,12 @@ on:
     branches:
       - main
       - windows/easy-connect-draft
+    paths:
+      - 'web/**'
+      - 'cloudflare-pages/**'
+      - 'lib/developer/**'
+      - '.github/workflows/web.yml'
   workflow_dispatch:
-  workflow_run:
-    workflows: [Build Vidya Saarthi Android APK, Build Vidya Saarthi Windows Admin]
-    types: [completed]
-    branches: [main]
 
 concurrency:
   group: vidya-saarthi-firebase-hosting
