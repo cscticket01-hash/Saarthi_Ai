@@ -99,3 +99,27 @@ test("proxies clean requests to origin and injects security headers", async () =
     globalThis.fetch = originalFetch;
   }
 });
+
+test("ensures accounts.google.com is allowed in script-src CSP for Google Sign-In", async () => {
+  resetRateLimiterForTests();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response("<html></html>", {
+      status: 200,
+      headers: {
+        "content-type": "text/html",
+        "content-security-policy":
+          "default-src 'self'; script-src 'self' https://www.gstatic.com; frame-src 'self' https://accounts.google.com",
+      },
+    });
+  try {
+    const req = new Request("https://vidya-saarthi-shield.workers.dev/", {
+      headers: { "user-agent": "Mozilla/5.0", "cf-connecting-ip": "198.51.100.12" },
+    });
+    const res = await worker.fetch(req, { ORIGIN_URL: "https://vidyasaarthi.web.app" });
+    const csp = res.headers.get("content-security-policy") || "";
+    assert.match(csp, /script-src[^;]*https:\/\/accounts\.google\.com/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

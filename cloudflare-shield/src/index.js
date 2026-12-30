@@ -132,6 +132,13 @@ function applySecurityHeaders(headers, pathname) {
   if (!pathname.startsWith("/__/auth/") && !headers.has("x-frame-options")) {
     headers.set("x-frame-options", "DENY");
   }
+  const csp = headers.get("content-security-policy");
+  if (csp && csp.includes("script-src ") && !/script-src[^;]*https:\/\/accounts\.google\.com/.test(csp)) {
+    headers.set(
+      "content-security-policy",
+      csp.replace("script-src ", "script-src https://accounts.google.com "),
+    );
+  }
 }
 
 export function resetRateLimiterForTests() {
