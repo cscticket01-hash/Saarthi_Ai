@@ -1,3 +1,4 @@
+# User-authorized Windows publication with Cloudflare Workers login and OAuth endpoints.
 # User-authorized Windows publication of commit acd219e (ID card parity and template button wrap).
 # Owner-authorized Windows client publication after verified PR #473; existing release gates unchanged.
 # Publish the Windows renderer from PR #456.
