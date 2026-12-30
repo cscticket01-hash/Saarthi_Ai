@@ -232,4 +232,19 @@ export default {
       );
     }
   },
+  async scheduled(_controller, env) {
+    const healthUrl = env.SCHOOL_CLOUD_HEALTH_URL;
+    if (!healthUrl) return;
+    try {
+      const res = await fetch(healthUrl, { signal: AbortSignal.timeout(15000) });
+      console.log(JSON.stringify({ event: "school_cloud_keepalive", status: res.status }));
+    } catch (error) {
+      console.warn(
+        JSON.stringify({
+          event: "school_cloud_keepalive_failed",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
+  },
 };

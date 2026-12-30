@@ -5,7 +5,11 @@
   "compatibility_date": "2026-10-28",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
-    "ORIGIN_URL": "https://vidyasaarthi.web.app"
+    "ORIGIN_URL": "https://vidyasaarthi.web.app",
+    "SCHOOL_CLOUD_HEALTH_URL": "https://saarthi-oauth-staging.onrender.com/school-cloud/healthz"
+  },
+  "triggers": {
+    "crons": ["*/10 * * * *"]
   },
   "observability": {
     "enabled": true,

@@ -1,5 +1,26 @@
 const UPSTREAM_URL = "https://saarthi-oauth-staging.onrender.com/school-cloud";
 
+async function fetchWithRetry(url, init, attempts = 2) {
+  let lastResponse;
+  let lastError;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      const res = await fetch(url, init);
+      if (res.status !== 502 && res.status !== 503 && res.status !== 504) {
+        return res;
+      }
+      lastResponse = res;
+    } catch (err) {
+      lastError = err;
+    }
+    if (i + 1 < attempts) {
+      await new Promise((r) => setTimeout(r, 800));
+    }
+  }
+  if (lastResponse) return lastResponse;
+  throw lastError;
+}
+
 export async function onRequest(context) {
   const { request } = context;
   if (request.method === "OPTIONS") {
@@ -25,10 +46,11 @@ export async function onRequest(context) {
   if (auth) forwardHeaders.set("authorization", auth);
   forwardHeaders.set("content-type", request.headers.get("content-type") || "application/json");
 
-  const upstream = await fetch(UPSTREAM_URL, {
+  const bodyBytes = await request.arrayBuffer();
+  const upstream = await fetchWithRetry(UPSTREAM_URL, {
     method: "POST",
     headers: forwardHeaders,
-    body: request.body,
+    body: bodyBytes,
   });
 
   const respHeaders = new Headers(upstream.headers);
