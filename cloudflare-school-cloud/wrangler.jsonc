@@ -1,0 +1,22 @@
+{
+  "$schema": "../cloudflare-sync/node_modules/wrangler/config-schema.json",
+  "name": "vidya-saarthi-school-cloud",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "FIREBASE_PROJECT_ID": "saarthi-ai-df12b",
+    "ALLOWED_ORIGINS": "https://vidyasaarthi.pages.dev,https://vidyasaarthi.web.app,http://localhost:8787,http://127.0.0.1:8787"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  }
+}

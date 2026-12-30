@@ -1,0 +1,9 @@
+{
+  "name": "vidya-saarthi-cloudflare-school-cloud",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "node ../cloudflare-sync/node_modules/wrangler/bin/wrangler.js deploy --dry-run --outdir dist"
+  }
+}
