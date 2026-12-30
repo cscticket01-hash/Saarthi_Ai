@@ -230,7 +230,8 @@ class AppDownloadButtons extends StatefulWidget {
 }
 
 class _AppDownloadButtonsState extends State<AppDownloadButtons> {
-  static const _installerOrigin = 'https://saarthi-oauth-staging.onrender.com';
+  static String get _installerOrigin =>
+      kIsWeb ? Uri.base.origin : 'https://vidyasaarthi.pages.dev';
   final Map<String, WebsiteInstallerTransfer> _active = {};
   final Map<String, int> _received = {};
   final Map<String, int> _totals = {};

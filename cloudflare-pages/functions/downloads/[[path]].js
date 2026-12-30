@@ -42,12 +42,48 @@ async function resolveLatestTargets() {
   return next;
 }
 
+const CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, HEAD, OPTIONS",
+  "access-control-allow-headers": "*",
+  "access-control-expose-headers": "Content-Length, Content-Disposition, Content-Type",
+};
+
 export async function onRequest(context) {
-  const url = new URL(context.request.url);
+  const { request } = context;
+  const url = new URL(request.url);
   const file = url.pathname.replace(/^\/downloads\//, "").toLowerCase();
   if (!Object.prototype.hasOwnProperty.call(FALLBACKS, file)) {
     return context.next();
   }
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
   const targets = await resolveLatestTargets();
-  return Response.redirect(targets[file], 302);
+  const targetUrl = targets[file];
+  const filename = targetUrl.split("/").pop() || file;
+  const upstream = await fetch(targetUrl, {
+    method: request.method === "HEAD" ? "HEAD" : "GET",
+    redirect: "follow",
+    headers: { "user-agent": "vidya-saarthi-pages-downloads" },
+  });
+  if (!upstream.ok && upstream.status !== 206) {
+    return new Response("Download unavailable", {
+      status: upstream.status || 502,
+      headers: CORS_HEADERS,
+    });
+  }
+  const headers = new Headers(CORS_HEADERS);
+  headers.set(
+    "content-type",
+    upstream.headers.get("content-type") || "application/octet-stream",
+  );
+  const len = upstream.headers.get("content-length");
+  if (len) headers.set("content-length", len);
+  headers.set("content-disposition", `attachment; filename="${filename}"`);
+  headers.set("cache-control", "public, max-age=300");
+  return new Response(request.method === "HEAD" ? null : upstream.body, {
+    status: upstream.status,
+    headers,
+  });
 }
