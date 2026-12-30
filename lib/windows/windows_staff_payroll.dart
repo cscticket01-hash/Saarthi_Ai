@@ -2062,8 +2062,8 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       leadingWidth: windowsAdminLeadingButton(context) != null ? 64 : null,
       leading: windowsAdminLeadingButton(context),
       title: Row(children:[Icon(Icons.account_balance_wallet,color: WindowsAppearance.primary),SizedBox(width:14),
-        Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Staff Salary',style:TextStyle(fontFamily: 'Segoe UI', fontSize:22,fontWeight:FontWeight.bold)),
-          Text('Monthly payroll for teachers, office staff & workers.',style:TextStyle(fontFamily: 'Segoe UI', fontSize:12,color:WindowsAppearance.foreground(Colors.white70)))])]),
+        Expanded(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Staff Salary',overflow: TextOverflow.ellipsis,style:TextStyle(fontFamily: 'Segoe UI', fontSize:22,fontWeight:FontWeight.bold)),
+          Text('Monthly payroll for teachers, office staff & workers.',overflow: TextOverflow.ellipsis,style:TextStyle(fontFamily: 'Segoe UI', fontSize:12,color:WindowsAppearance.foreground(Colors.white70)))]))]),
       actions:[
         IconButton(tooltip:'Previous month',onPressed:()=>_changeMonth(DateTime(_month.year,_month.month-1)),icon:const Icon(Icons.chevron_left)),
         OutlinedButton.icon(icon:const Icon(Icons.calendar_month, size: 16),label:Text(_monthLabel),onPressed:() async {

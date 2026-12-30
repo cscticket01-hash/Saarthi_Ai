@@ -270,6 +270,12 @@ class SchoolCloudEngine extends ChangeNotifier {
       unawaited(verify());
       _retry = Timer.periodic(const Duration(seconds: 60), (_) {
         _notify();
+        if (_leaseUsable) {
+          final seenAt = (identity?['lastLocalSeenAt'] as num?)?.toInt() ?? 0;
+          if (_clock().millisecondsSinceEpoch - seenAt >= 300000) {
+            unawaited(_checkpoint(generation));
+          }
+        }
         // Daily access: check at least hourly while online; when the network
         // disappears retry at bounded 1/2/5-minute intervals. A reconnect
         // should renew the lease without requiring a full business sync.
@@ -277,7 +283,7 @@ class SchoolCloudEngine extends ChangeNotifier {
           ? Duration(minutes: _failures == 0 ? 60 : (_failures == 1 ? 1 : _failures == 2 ? 2 : 5))
           : Duration(minutes: _failures == 0 ? 15 : (1 << _failures.clamp(0,5)));
         if (_lastVerifyAttempt == null || _clock().difference(_lastVerifyAttempt!) >= due) unawaited(verify());
-        else if(canOpen && !_presenceRunning && (_lastPresence==null || _clock().difference(_lastPresence!)>=const Duration(seconds:180))) {
+        else if(canOpen && !_presenceRunning && (_lastPresence==null || _clock().difference(_lastPresence!)>=const Duration(minutes:10))) {
           _presenceRunning=true;_lastPresence=_clock();
           unawaited(_keepPresence().whenComplete(()=>_presenceRunning=false));
         }

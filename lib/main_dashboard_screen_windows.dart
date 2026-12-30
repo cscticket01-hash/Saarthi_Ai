@@ -11883,9 +11883,11 @@ class _FeesCollectionScreenState extends State<FeesCollectionScreen> {
     super.dispose();
   }
 
-  double get _inlineFineAmount => _inlineFineChecked
-      ? (double.tryParse(_inlineFineAmountController.text.trim()) ?? 0.0)
-      : 0.0;
+  double get _inlineFineAmount {
+    if (!_inlineFineChecked) return 0.0;
+    final parsed = double.tryParse(_inlineFineAmountController.text.trim()) ?? 0.0;
+    return parsed.isFinite ? parsed : 0.0;
+  }
 
   double get _activeAdvanceCredit =>
       _toDouble(_activeFeeStudent['feeAdvanceCredit']);
@@ -22671,6 +22673,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
     final url = _script.text.trim();
 
     final managedSession=await CentralSchoolCloud.saved();
+    if (!mounted) return;
     if (managedSession['managed']!=true && (email.isEmpty || !email.toLowerCase().endsWith('@gmail.com'))) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

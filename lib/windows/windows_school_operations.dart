@@ -700,6 +700,7 @@ class _SchoolAttendanceOverviewState extends State<SchoolAttendanceOverview> {
         if(minute<(policy!['endMinute'] as int))
           throw StateError('Attendance window is still open. Verify absence after it closes.');
       }
+      if(!mounted)return;
       setState(()=>_absenceSaving=true);busy=true;
       final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
         title:const Text('Verify absence'),

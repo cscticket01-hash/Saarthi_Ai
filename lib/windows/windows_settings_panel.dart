@@ -420,7 +420,7 @@ class _WindowsSettingsPanelState extends State<WindowsSettingsPanel> {
         ],
       ); },
     );
-    if (yes != true) return;
+    if (yes != true || !mounted) return;
 
     setState(() => _disconnectBusy = true);
     try {

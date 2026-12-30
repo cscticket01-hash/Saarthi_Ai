@@ -110,7 +110,7 @@ class WindowsCalculationEngine {
     for (final l in ledgers) {
       if (l['deleted'] == true || l['_syncDeleted'] == true) continue;
       totalPaise += parseRupeesToPaise(
-        l['totalFee'] ?? l['totalAmount'] ?? l['amount'],
+        l['totalFee'] ?? l['totalAmount'] ?? l['expectedAmount'] ?? l['amount'],
       );
       discountPaise += parseRupeesToPaise(l['discount'] ?? l['concession']);
       finePaise += parseRupeesToPaise(l['fine'] ?? l['lateFee']);
@@ -120,7 +120,8 @@ class WindowsCalculationEngine {
     for (final p in payments) {
       if (p['deleted'] == true ||
           p['_syncDeleted'] == true ||
-          p['cancelled'] == true) {
+          p['cancelled'] == true ||
+          p['voided'] == true) {
         continue;
       }
       final paise = parseRupeesToPaise(
@@ -536,7 +537,10 @@ class WindowsCalculationEngine {
     var finePaise = 0;
     var donationPaise = 0;
     for (final p in payments) {
-      if (p['deleted'] == true || p['_syncDeleted'] == true || p['cancelled'] == true) {
+      if (p['deleted'] == true ||
+          p['_syncDeleted'] == true ||
+          p['cancelled'] == true ||
+          p['voided'] == true) {
         continue;
       }
       final paise = parseRupeesToPaise(
@@ -639,9 +643,11 @@ class WindowsCalculationEngine {
     var count = 0;
 
     for (final s in subjects) {
-      if (s.maxMarks <= 0) continue;
+      if (!s.maxMarks.isFinite || s.maxMarks <= 0) continue;
       count++;
-      final safeObtained = s.obtainedMarks < 0 ? 0.0 : s.obtainedMarks;
+      final safeObtained = (!s.obtainedMarks.isFinite || s.obtainedMarks < 0)
+          ? 0.0
+          : s.obtainedMarks;
       obtained += safeObtained;
       maxTotal += s.maxMarks;
       if (s.passMarks != null && safeObtained < s.passMarks!) {
@@ -836,7 +842,10 @@ class WindowsCalculationEngine {
     final storeSales = <Map<String, dynamic>>[];
 
     for (final p in payments) {
-      if (p['deleted'] == true || p['_syncDeleted'] == true || p['cancelled'] == true) {
+      if (p['deleted'] == true ||
+          p['_syncDeleted'] == true ||
+          p['cancelled'] == true ||
+          p['voided'] == true) {
         continue;
       }
       final amtPaise = parseRupeesToPaise(

@@ -157,6 +157,10 @@ class _WindowsLicenseGateState extends State<WindowsLicenseGate> {
           _skipped = value;
           _resolved = true;
         });
+    }).catchError((Object _) {
+      if (mounted) {
+        setState(() => _resolved = true);
+      }
     });
   }
 

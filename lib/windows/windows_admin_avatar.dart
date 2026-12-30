@@ -118,7 +118,9 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
       if (row['schoolId'] != school || !adminAvatarCacheBelongsTo(fileId, uid))
         continue;
       final cached = await WindowsSchoolImageCache.read(school, fileId);
-      if (!own() || (await CentralSchoolCloud.saved())['uid'] != uid) return;
+      if (!own()) return;
+      final saved = await CentralSchoolCloud.saved();
+      if (!own() || saved['uid'] != uid) return;
       if (cached != null) {
         setState(() => bytes = cached);
         break;
@@ -160,7 +162,9 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
           'managed/storage/check',
           {'profilePhoto': true},
         ).timeout(const Duration(seconds: 20));
-        if (!own() || (await CentralSchoolCloud.saved())['uid'] != uid) return;
+        if (!own()) return;
+      final saved = await CentralSchoolCloud.saved();
+      if (!own() || saved['uid'] != uid) return;
         var drivePhoto = verifiedSchoolDriveOwnerPhoto(
           response,
           schoolId: school,
@@ -202,7 +206,9 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
                 headers: const {'Accept': 'image/*'},
               )
               .timeout(const Duration(seconds: 12));
-          if (!own() || (await CentralSchoolCloud.saved())['uid'] != uid) return;
+          if (!own()) return;
+          final initialSaved = await CentralSchoolCloud.saved();
+          if (!own() || initialSaved['uid'] != uid) return;
           if (response.statusCode != 200 ||
               response.bodyBytes.isEmpty ||
               response.bodyBytes.length > 20 * 1024 * 1024) {
@@ -211,7 +217,9 @@ class _WindowsAdminAvatarState extends State<WindowsAdminAvatar> {
           // Validate without re-encoding, preserving all original animation frames.
           final codec = await ui.instantiateImageCodec(response.bodyBytes);
           codec.dispose();
-          if (!own() || (await CentralSchoolCloud.saved())['uid'] != uid) return;
+          if (!own()) return;
+          final latestSaved = await CentralSchoolCloud.saved();
+          if (!own() || latestSaved['uid'] != uid) return;
           setState(() => bytes = response.bodyBytes);
           await WindowsSchoolImageCache.store(
             school,

@@ -250,8 +250,10 @@ class ManagedSchoolSession {
   static void startAppearanceControl() {
     if(kIsWeb || !enabled)return;
     WindowsLocalSession.onLockChanged = (locked) => reportAppearanceLock(locked);
-    _appearanceTimer ??= Timer.periodic(const Duration(seconds:30), (_) {
-      if(_appearanceLocked || _appearanceNeedsReport)unawaited(reportAppearanceLock(_appearanceLocked));
+    _appearanceTimer ??= Timer.periodic(const Duration(minutes: 10), (_) {
+      if (_appearanceLocked || _appearanceNeedsReport) {
+        unawaited(reportAppearanceLock(_appearanceLocked));
+      }
     });
     unawaited(reportAppearanceLock(WindowsLocalSession.loggedOut));
   }

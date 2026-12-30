@@ -29,7 +29,8 @@ class WindowsLocalSession {
       final decoded = jsonDecode(await _file.readAsString());
       _loggedOut = decoded is Map && decoded['loggedOut'] == true;
     } catch (_) {
-      _loggedOut = false;
+      // Fail closed if an existing session file is corrupted so tampering cannot bypass lock.
+      _loggedOut = true;
     }
   }
 
