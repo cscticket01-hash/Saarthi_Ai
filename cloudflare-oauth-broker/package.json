@@ -1,0 +1,10 @@
+{
+  "name": "vidya-saarthi-cloudflare-oauth-broker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "node ../cloudflare-sync/node_modules/wrangler/bin/wrangler.js deploy --dry-run --outdir dist",
+    "deploy": "node ../cloudflare-sync/node_modules/wrangler/bin/wrangler.js deploy"
+  }
+}
