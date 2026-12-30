@@ -1,6 +1,7 @@
 const TURNSTILE_SITEKEY = "0x4AAAAAAHI0m2w9Bfvca1bZ";
 const GATE_COOKIE_NAME = "vs_cf_gate";
 const GATE_TTL_SECONDS = 8 * 60 * 60; // 8 hours
+const CHALLENGE_TTL_SECONDS = 300; // 5 minutes to solve Step 2
 
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "OPTIONS", "POST"]);
 const MAX_URL_LENGTH = 4096;
@@ -68,7 +69,7 @@ async function signValue(secret, payload) {
   );
   const sig = await crypto.subtle.sign("HMAC", key, enc.encode(payload));
   return Array.from(new Uint8Array(sig))
-    .map((b) => b.toString(16).padLeft ? b.toString(16).padStart(2, "0") : b.toString(16).padStart(2, "0"))
+    .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
@@ -108,6 +109,7 @@ function isPageNavigation(pathname, request) {
   if (
     pathname === "/__shield/health" ||
     pathname === "/__shield/verify" ||
+    pathname === "/__shield/challenge" ||
     pathname === "/school-cloud" ||
     pathname.startsWith("/downloads/") ||
     pathname.startsWith("/__/")
@@ -120,48 +122,119 @@ function isPageNavigation(pathname, request) {
   return !isAsset && accept.includes("text/html");
 }
 
-function turnstileGateHtml() {
+function randomInt(min, max) {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return min + (arr[0] % (max - min + 1));
+}
+
+async function createMathChallenge(secret) {
+  const a = randomInt(11, 29);
+  const b = randomInt(4, 19);
+  const answer = String(a + b);
+  const exp = String(Math.floor(Date.now() / 1000) + CHALLENGE_TTL_SECONDS);
+  const sig = await signValue(secret, `math:${exp}:${answer}`);
+  return {
+    prompt: `${a} + ${b} = ?`,
+    challengeToken: `${exp}.${sig}`,
+  };
+}
+
+async function verifyMathChallenge(secret, challengeToken, userAnswer) {
+  if (typeof challengeToken !== "string" || typeof userAnswer !== "string") return false;
+  const [expStr, sig] = challengeToken.split(".");
+  if (!expStr || !sig) return false;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
+  const expected = await signValue(secret, `math:${expStr}:${userAnswer.trim()}`);
+  return timingSafeEqual(sig, expected);
+}
+
+function turnstileGateHtml(challenge) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vidya Saarthi • Cloudflare Security Check</title>
+  <title>Vidya Saarthi • Cloudflare 2-Step Security Check</title>
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
   <style>
     body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:#0b1220; color:#eaf3ff; font-family:system-ui,-apple-system,sans-serif; }
-    .card { max-width:420px; width:90%; padding:28px; border-radius:16px; background:#121c30; border:1px solid #243656; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,.45); }
+    .card { max-width:430px; width:90%; padding:28px; border-radius:16px; background:#121c30; border:1px solid #243656; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,.45); }
     .badge { display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:600; background:#132a4f; color:#6cb6ff; margin-bottom:14px; }
     h1 { font-size:20px; margin:0 0 8px; }
-    p { font-size:14px; color:#9bb3d3; margin:0 0 20px; line-height:1.5; }
+    p { font-size:14px; color:#9bb3d3; margin:0 0 18px; line-height:1.5; }
     .cf-turnstile { display:flex; justify-content:center; min-height:65px; }
+    .step2 { display:none; margin-top:16px; padding-top:16px; border-top:1px solid #243656; }
+    .prompt { font-size:18px; font-weight:700; color:#ffd580; margin:8px 0 12px; letter-spacing:0.5px; }
+    .row { display:flex; gap:8px; justify-content:center; }
+    input { width:110px; padding:10px 12px; border-radius:8px; border:1px solid #35507d; background:#0b1220; color:#fff; font-size:16px; text-align:center; }
+    button { padding:10px 18px; border-radius:8px; border:none; background:#1268f3; color:#fff; font-size:14px; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:0.6; cursor:not-allowed; }
     #status { margin-top:14px; font-size:13px; color:#7ee787; min-height:18px; }
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="badge">Cloudflare Edge Shield</div>
+    <div class="badge">Cloudflare Edge Shield • 2-Step Gate</div>
     <h1>Vidya Saarthi Security Verification</h1>
-    <p>Verifying your connection before opening the Vidya Saarthi portal...</p>
-    <div class="cf-turnstile" data-sitekey="${TURNSTILE_SITEKEY}" data-theme="dark" data-callback="onTurnstilePass"></div>
+    <p id="subtitle">Step 1 of 2: Complete Cloudflare human verification.</p>
+    <div id="step1" class="cf-turnstile" data-sitekey="${TURNSTILE_SITEKEY}" data-theme="dark" data-callback="onTurnstilePass"></div>
+    <div id="step2" class="step2">
+      <div style="font-size:13px;color:#9bb3d3;">Step 2 of 2: Solve this quick security check to unlock login</div>
+      <div id="mathPrompt" class="prompt">${challenge.prompt}</div>
+      <div class="row">
+        <input id="answerInput" type="number" inputmode="numeric" placeholder="Answer" />
+        <button id="verifyBtn" type="button" onclick="submitSecondStep()">Verify</button>
+      </div>
+    </div>
     <div id="status"></div>
   </div>
   <script>
-    async function onTurnstilePass(token) {
+    let turnstileToken = "";
+    let challengeToken = ${JSON.stringify(challenge.challengeToken)};
+    function onTurnstilePass(token) {
+      turnstileToken = token;
+      document.getElementById("subtitle").textContent = "Step 1 verified. Complete Step 2 below.";
+      document.getElementById("step2").style.display = "block";
+      document.getElementById("answerInput").focus();
+    }
+    async function submitSecondStep() {
       const status = document.getElementById("status");
-      status.textContent = "Verified. Opening Vidya Saarthi...";
+      const btn = document.getElementById("verifyBtn");
+      const answer = document.getElementById("answerInput").value.trim();
+      if (!turnstileToken) {
+        status.style.color = "#ff7b72";
+        status.textContent = "Please complete Step 1 first.";
+        return;
+      }
+      if (!answer) {
+        status.style.color = "#ff7b72";
+        status.textContent = "Please enter the answer.";
+        return;
+      }
+      btn.disabled = true;
+      status.style.color = "#6cb6ff";
+      status.textContent = "Verifying both checks with Cloudflare...";
       const res = await fetch("/__shield/verify", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token })
+        body: JSON.stringify({ token: turnstileToken, challengeToken, answer })
       });
       if (res.ok) {
+        status.style.color = "#7ee787";
+        status.textContent = "Both checks passed. Opening Vidya Saarthi...";
         window.location.reload();
       } else {
+        btn.disabled = false;
         status.style.color = "#ff7b72";
-        status.textContent = "Verification failed. Please refresh and try again.";
+        status.textContent = "Incorrect or expired check. Refreshing...";
+        setTimeout(() => window.location.reload(), 900);
       }
     }
+    document.getElementById("answerInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitSecondStep();
+    });
   </script>
 </body>
 </html>`;
@@ -195,7 +268,7 @@ export async function onRequest(context) {
 
   if (url.pathname === "/__shield/health") {
     return new Response(
-      JSON.stringify({ status: "ok", shield: "vidya-saarthi-pages-shield", turnstile: Boolean(env?.TURNSTILE_SECRET) }),
+      JSON.stringify({ status: "ok", shield: "vidya-saarthi-pages-shield", turnstile: Boolean(env?.TURNSTILE_SECRET), twoStepGate: true }),
       {
         status: 200,
         headers: {
@@ -217,12 +290,23 @@ export async function onRequest(context) {
     }
     const body = await request.json().catch(() => ({}));
     const token = typeof body?.token === "string" ? body.token : "";
-    if (!token) {
-      return new Response(JSON.stringify({ ok: false, error: "MISSING_TOKEN" }), {
+    const challengeToken = typeof body?.challengeToken === "string" ? body.challengeToken : "";
+    const answer = typeof body?.answer === "string" ? body.answer : "";
+    if (!token || !challengeToken || !answer) {
+      return new Response(JSON.stringify({ ok: false, error: "MISSING_VERIFICATION_FIELDS" }), {
         status: 400,
         headers: { "content-type": "application/json" },
       });
     }
+
+    const mathOk = await verifyMathChallenge(secret, challengeToken, answer);
+    if (!mathOk) {
+      return new Response(JSON.stringify({ ok: false, error: "SECOND_CHALLENGE_FAILED" }), {
+        status: 403,
+        headers: { "content-type": "application/json" },
+      });
+    }
+
     const form = new URLSearchParams({ secret, response: token });
     if (ip) form.set("remoteip", ip);
 
@@ -255,7 +339,8 @@ export async function onRequest(context) {
   if (env?.TURNSTILE_SECRET && isPageNavigation(url.pathname, request)) {
     const verified = await hasValidGateCookie(request, env.TURNSTILE_SECRET);
     if (!verified) {
-      return new Response(turnstileGateHtml(), {
+      const challenge = await createMathChallenge(env.TURNSTILE_SECRET);
+      return new Response(turnstileGateHtml(challenge), {
         status: 200,
         headers: {
           "content-type": "text/html; charset=utf-8",
