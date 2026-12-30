@@ -1018,6 +1018,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   List<Map<String, dynamic>> _staff = [], _rows = [], _contractAlerts = [];
   Map<String, Map<String, dynamic>> _structures = {};
+  Map<String, String> _attendanceSummaryByStaff = {};
   bool _loading = true, _local = true, _monthClosed=false;
   String _search = '', _role = 'Teacher';
   String? _error;
@@ -1092,13 +1093,42 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       alerts.sort((a,b)=>(a['daysLeft'] as int).compareTo(b['daysLeft'] as int));
       final query = FirebaseFirestore.instance.collection('teacher_salary').where('month',isEqualTo:month);
       final salary = await query.get();
+      final attSummary = <String, String>{};
+      try {
+        final attSnap = await FirebaseFirestore.instance.collection('teacher_attendance').get();
+        final presentCounts = <String, int>{};
+        final absentCounts = <String, int>{};
+        for (final doc in attSnap.docs) {
+          final d = doc.data();
+          if (d['deleted'] == true || d['_syncDeleted'] == true) continue;
+          final date = d['date']?.toString() ?? '';
+          if (!date.startsWith('$month-')) continue;
+          final tid = (d['teacherId'] ?? d['staffId'] ?? '').toString();
+          if (tid.isEmpty) continue;
+          final st = (d['status'] ?? '').toString().trim().toLowerCase();
+          if (st == 'present' || st == 'p' || st == 'late') {
+            presentCounts[tid] = (presentCounts[tid] ?? 0) + 1;
+          } else if (st == 'absent' || st == 'a') {
+            absentCounts[tid] = (absentCounts[tid] ?? 0) + 1;
+          }
+        }
+        for (final p in people) {
+          final pid = p['id']?.toString() ?? '';
+          final altId = (p['teacherId'] ?? p['employeeId'] ?? '').toString();
+          final pCnt = (presentCounts[pid] ?? 0) + (altId.isNotEmpty && altId != pid ? (presentCounts[altId] ?? 0) : 0);
+          final aCnt = (absentCounts[pid] ?? 0) + (altId.isNotEmpty && altId != pid ? (absentCounts[altId] ?? 0) : 0);
+          if (pCnt > 0 || aCnt > 0) {
+            attSummary[pid] = '$pCnt P${aCnt > 0 ? ' • $aCnt A' : ''}';
+          }
+        }
+      } catch (_) {}
       final branding=(await FirebaseFirestore.instance.collection('school_config').doc('school_profile_cache').get()).data();
       final local = await FirebaseFirestore.instance.localPersistenceEnabled();
       final closed=await StaffPayroll.monthClosed(_profile,month);
       StaffPayroll._sameSchool(_profile);
       if (mounted && generation == _loadGeneration) setState(() {
         _schoolName=branding?['schoolName']?.toString()??'';
-        _staff = people; _rows = salary.docs.map((d) => {...d.data(), 'id': d.id}).toList(); _structures = structureMap; _contractAlerts=alerts; _local = local; _monthClosed=closed;
+        _staff = people; _rows = salary.docs.map((d) => {...d.data(), 'id': d.id}).toList(); _structures = structureMap; _attendanceSummaryByStaff = attSummary; _contractAlerts=alerts; _local = local; _monthClosed=closed;
       });
       if(mounted&&generation==_loadGeneration){
         _monthSubscription=FirebaseFirestore.instance.collection('school_settings').doc(StaffPayroll.monthControlId(month)).snapshots().listen((snapshot){
@@ -1284,13 +1314,17 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
     final baseOtherDed = existingOtherDed > 0 ? existingOtherDed : 0;
     final absentDays = (attendanceView['verifiedAbsentDays'] as num?)?.toInt() ?? 0;
     final workingDaysCount = (attendanceView['workingDays'] as num?)?.toInt() ?? 0;
-    final holidayDaysCount = (30 - workingDaysCount) > 0 ? (30 - workingDaysCount) : 0;
-    final dailyPaise = (basic / 30).round();
-    final fullHolidayDed = holidayDaysCount * dailyPaise;
+    final holidayDaysCount = (workingDaysCount > 0 && workingDaysCount < 30) ? (30 - workingDaysCount) : 0;
+    final dailyPaise = workingDaysCount > 0
+        ? (basic / workingDaysCount).round()
+        : (basic / 30).round();
+    final fullHolidayDed = holidayDaysCount * (basic / 30).round();
     final fullAbsentDed = attendanceDeduction > 0 ? attendanceDeduction : (absentDays * dailyPaise);
 
     var payHoliday = true;
     var waiveAbsent = attendanceDeduction == 0;
+    var paymentMode = 'Cash';
+    final isDraftPreset = row['isDraftPreset'] == true;
     final bonusCtrl = TextEditingController(
       text: ((row['bonusPaise'] as num?)?.toInt() ?? 0) > 0
           ? StaffPayroll.format((row['bonusPaise'] as num).toInt())
@@ -1360,28 +1394,30 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    CheckboxListTile(
-                      dense: true,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      contentPadding: EdgeInsets.zero,
-                      value: payHoliday,
-                      title: const Text(
-                        'Pay for School Holidays (No Holiday Deduction)',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    if (holidayDaysCount > 0)
+                      CheckboxListTile(
+                        dense: true,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                        value: payHoliday,
+                        title: const Text(
+                          'Pay for School Holidays (No Holiday Deduction)',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                        onChanged: saving ? null : (v) => setD(() => payHoliday = v ?? true),
                       ),
-                      onChanged: saving ? null : (v) => setD(() => payHoliday = v ?? true),
-                    ),
-                    CheckboxListTile(
-                      dense: true,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      contentPadding: EdgeInsets.zero,
-                      value: waiveAbsent,
-                      title: const Text(
-                        'Waive Absent Deduction (Full Pay / No Deduction)',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    if (fullAbsentDed > 0)
+                      CheckboxListTile(
+                        dense: true,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                        value: waiveAbsent,
+                        title: const Text(
+                          'Waive Absent Deduction (Full Pay / No Deduction)',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                        onChanged: saving ? null : (v) => setD(() => waiveAbsent = v ?? false),
                       ),
-                      onChanged: saving ? null : (v) => setD(() => waiveAbsent = v ?? false),
-                    ),
                     const SizedBox(height: 10),
                     Row(
                       children: [
@@ -1409,6 +1445,18 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: paymentMode,
+                      decoration: const InputDecoration(labelText: 'Payment Mode'),
+                      items: const [
+                        DropdownMenuItem(value: 'Cash', child: Text('Cash')),
+                        DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+                        DropdownMenuItem(value: 'Bank transfer', child: Text('Bank transfer')),
+                        DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
+                      ],
+                      onChanged: saving ? null : (v) => setD(() => paymentMode = v ?? 'Cash'),
                     ),
                     const SizedBox(height: 10),
                     TextField(
@@ -1474,8 +1522,9 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
                           final totalDedPaise = calcHolidayDed() + calcAbsentDed() + calcExtraDed();
                           final currentBonus = (row['bonusPaise'] as num?)?.toInt() ?? 0;
                           final currentDed = (row['deductionPaise'] as num?)?.toInt() ?? 0;
-                          if (bonusPaise != currentBonus || totalDedPaise != currentDed) {
-                            await StaffPayroll.save(
+                          var targetRowId = row['id']?.toString() ?? '';
+                          if (isDraftPreset || bonusPaise != currentBonus || totalDedPaise != currentDed) {
+                            final savedRow = await StaffPayroll.save(
                               _profile,
                               person,
                               month,
@@ -1485,14 +1534,15 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
                               overtime: overtime,
                               deduction: totalDedPaise,
                             );
+                            targetRowId = savedRow['id']?.toString() ?? targetRowId;
                           }
                           await StaffPayroll.recordPayment(
                             _profile,
-                            row['id'].toString(),
+                            targetRowId,
                             payableNowPaise,
                             paymentId: paymentId,
                             date: DateTime.now(),
-                            mode: 'Bank transfer',
+                            mode: paymentMode,
                             reference: noteCtrl.text.trim(),
                           );
                           if (ctx.mounted) Navigator.pop(ctx, true);
@@ -2249,29 +2299,30 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
 
   Future<void> _payPreset(Map<String, dynamic> person, Map<String, dynamic> preset) async {
     if (_working || _monthClosed) return;
-    setState(() { _working = true; _error = null; });
-    try {
-      final month = StaffPayroll.monthKey(_month);
-      final effective = WindowsEmploymentSalaryProfile.effectiveBasicPaise(preset, month);
-      final basic = effective > 0 ? effective : ((preset['basicPaise'] as num?)?.toInt() ?? 0);
-      if (basic <= 0) {
-        if (mounted) setState(() => _working = false);
-        await _salary(person, null);
-        return;
-      }
-      final allow = (preset['allowancePaise'] as num?)?.toInt() ?? 0;
-      final ded = (preset['deductionPaise'] as num?)?.toInt() ?? 0;
-      await StaffPayroll.save(_profile, person, month, basic: basic, allowance: allow, bonus: 0, overtime: 0, deduction: ded);
-      final snap = await FirebaseFirestore.instance.collection('teacher_salary').where('month', isEqualTo: month).get();
-      final updatedRows = snap.docs.map((d) => {...d.data(), 'id': d.id}).toList();
-      if (mounted) setState(() { _rows = updatedRows; _working = false; });
-      final created = updatedRows.where((r) => StaffPayroll._matchesEmployee(r, person)).firstOrNull;
-      if (created != null && mounted) {
-        await _payment(created);
-      }
-    } catch (e) {
-      if (mounted) setState(() { _error = '$e'; _working = false; });
+    final month = StaffPayroll.monthKey(_month);
+    final effective = WindowsEmploymentSalaryProfile.effectiveBasicPaise(preset, month);
+    final basic = effective > 0 ? effective : ((preset['basicPaise'] as num?)?.toInt() ?? 0);
+    if (basic <= 0) {
+      await _salary(person, null);
+      return;
     }
+    final allow = (preset['allowancePaise'] as num?)?.toInt() ?? 0;
+    final ded = (preset['deductionPaise'] as num?)?.toInt() ?? 0;
+    final draftRow = <String, dynamic>{
+      'id': '',
+      'isDraftPreset': true,
+      'staffId': person['id']?.toString() ?? '',
+      'name': person['name']?.toString() ?? '',
+      'role': StaffPayroll.displayCategory(person),
+      'month': month,
+      'basicPaise': basic,
+      'allowancePaise': allow,
+      'bonusPaise': 0,
+      'overtimePaise': 0,
+      'deductionPaise': ded,
+      'paidPaise': 0,
+    };
+    await _payment(draftRow);
   }
 
   DataRow _tableRow(Map<String,dynamic> person,List<Map<String,dynamic>> rows) {
@@ -2314,7 +2365,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
           Text(roleLine,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontFamily:'Segoe UI',fontSize:11,color:WindowsAppearance.foreground(Colors.white54))),
         ]),
       ])),
-      DataCell(Tooltip(message:'Read-only verified attendance summary. Missing scans are not treated as absence.',child:Text(row?['attendanceSummary']?.toString()??'—',maxLines:1))),
+      DataCell(Tooltip(message:'Read-only verified attendance summary. Missing scans are not treated as absence.',child:Text(row?['attendanceSummary']?.toString() ?? _attendanceSummaryByStaff[person['id']?.toString() ?? ''] ?? '—',maxLines:1))),
       DataCell(Text(amountVal(grossPaise))),DataCell(Text(amountVal(deductionPaise))),DataCell(Text((row==null && !hasPreset)?'—':'₹${StaffPayroll.format(netPaise)}',style:const TextStyle(fontWeight:FontWeight.bold))),
       DataCell(Row(mainAxisSize:MainAxisSize.min,children:[
         Chip(label:Text(row?['salaryLocked']==true?'$status • Locked':status),backgroundColor:color.withValues(alpha:.2)),
@@ -2342,14 +2393,35 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
             child:const Text('View Slip'),
           ),
         const SizedBox(width:4),
-        IconButton(
-          tooltip:row==null?'Set Salary':(StaffPayroll.paid(row)>0?'Correction Payment':'Edit Salary'),
-          icon:const Icon(Icons.more_vert_rounded,size:19),
-          onPressed:_working||_monthClosed?null:(){
-            if(row==null){_salary(person,null);}
-            else if(StaffPayroll.paid(row)>0){_correctPayment(row);}
-            else{_salary(person,row);}
+        PopupMenuButton<String>(
+          tooltip: 'Staff Actions',
+          icon: const Icon(Icons.more_vert_rounded, size: 19),
+          enabled: !_working,
+          onSelected: (value) {
+            if (value == 'edit') _salary(person, row);
+            if (value == 'correct' && row != null) _correctPayment(row);
+            if (value == 'reverse' && row != null) _correctPayment(row, reverse: true);
+            if (value == 'structure') _editStructure(person);
+            if (value == 'advance') _advance(person);
+            if (value == 'history') _history(row ?? {'staffId': person['id'], 'name': person['name'], 'teacherId': person['teacherId']});
+            if (value == 'lock' && row != null) _toggleSalaryLock(row);
+            if (value == 'print' && row != null) _output(row: row);
           },
+          itemBuilder: (_) => [
+            if (!_monthClosed && (row == null || (row['salaryLocked'] != true && StaffPayroll.paid(row) == 0)))
+              PopupMenuItem(value: 'edit', child: Text(row == null ? 'Set Salary' : 'Edit Salary')),
+            if (!_monthClosed && row != null && StaffPayroll.paid(row) > 0) ...[
+              const PopupMenuItem(value: 'correct', child: Text('Correction Payment')),
+              const PopupMenuItem(value: 'reverse', child: Text('Reverse Payment')),
+            ],
+            const PopupMenuItem(value: 'structure', child: Text('Employment & Structure')),
+            const PopupMenuItem(value: 'advance', child: Text('Advance / Loan Ledger')),
+            const PopupMenuItem(value: 'history', child: Text('Payment History')),
+            if (row != null)
+              PopupMenuItem(value: 'lock', child: Text(row['salaryLocked'] == true ? 'Unlock Salary' : 'Approve & Lock Salary')),
+            if (row != null)
+              const PopupMenuItem(value: 'print', child: Text('Print Payslip')),
+          ],
         ),
       ])),
     ]);
