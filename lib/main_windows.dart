@@ -843,8 +843,14 @@ class _WindowsLocalLoginScreenState extends State<WindowsLocalLoginScreen> {
       description: 'Sign in with your local Admin ID and Password to unlock the Windows app.',
       children: [
         TextField(
+          key: const ValueKey('local-admin-id'),
           controller: _adminId,
           enabled: !_busy,
+          autocorrect: false,
+          enableSuggestions: false,
+          enableIMEPersonalizedLearning: false,
+          smartDashesType: SmartDashesType.disabled,
+          smartQuotesType: SmartQuotesType.disabled,
           decoration: const InputDecoration(
             labelText: 'Local Admin ID',
             prefixIcon: Icon(Icons.person_outline_rounded),
@@ -852,9 +858,15 @@ class _WindowsLocalLoginScreenState extends State<WindowsLocalLoginScreen> {
         ),
         const SizedBox(height: 12),
         TextField(
+          key: const ValueKey('local-admin-password'),
           controller: _password,
           enabled: !_busy,
           obscureText: _obscure,
+          autocorrect: false,
+          enableSuggestions: false,
+          enableIMEPersonalizedLearning: false,
+          smartDashesType: SmartDashesType.disabled,
+          smartQuotesType: SmartQuotesType.disabled,
           onSubmitted: (_) => _login(),
           decoration: InputDecoration(
             labelText: 'Local Password',

@@ -395,6 +395,9 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
                   enabled: !busy,
                   autocorrect: false,
                   enableSuggestions: false,
+                  enableIMEPersonalizedLearning: false,
+                  smartDashesType: SmartDashesType.disabled,
+                  smartQuotesType: SmartQuotesType.disabled,
                   decoration: const InputDecoration(
                     labelText: 'School login email',
                   ),
@@ -407,6 +410,9 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
                   obscureText: !showPassword,
                   enableSuggestions: false,
                   autocorrect: false,
+                  enableIMEPersonalizedLearning: false,
+                  smartDashesType: SmartDashesType.disabled,
+                  smartQuotesType: SmartQuotesType.disabled,
                   onSubmitted: (_) async {
                     if (busy) return;
                     setState(() { busy = true; error = null; });

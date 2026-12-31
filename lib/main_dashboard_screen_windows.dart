@@ -9752,10 +9752,12 @@ class _AnalyticsLinePainter extends _AnalyticsPainterBase {
 
     final path = Path();
     final fill = Path();
+    var lastX = chart.left;
     for (var i = 0; i < values.length; i++) {
       final x = values.length <= 1
           ? chart.left
           : chart.left + chart.width * i / (values.length - 1);
+      lastX = x;
       final y = chart.bottom -
           (values[i].clamp(0, safeMax).toDouble() / safeMax) * chart.height;
       if (i == 0) {
@@ -9768,7 +9770,7 @@ class _AnalyticsLinePainter extends _AnalyticsPainterBase {
       }
       canvas.drawCircle(Offset(x, y), 3.1, Paint()..color = color);
     }
-    fill.lineTo(chart.right, chart.bottom);
+    fill.lineTo(lastX, chart.bottom);
     fill.close();
     canvas.drawPath(
       fill,
@@ -9796,6 +9798,12 @@ class _AnalyticsLinePainter extends _AnalyticsPainterBase {
       drawText(canvas, '100%', const Offset(2, 7));
       drawText(canvas, '50%', Offset(7, chart.top + chart.height / 2 - 5));
       drawText(canvas, '0%', Offset(13, chart.bottom - 5));
+    } else {
+      final top = safeMax <= 2.0 ? 2.0 : safeMax;
+      final mid = (top / 2).round().toString();
+      drawText(canvas, top.round().toString(), const Offset(2, 7));
+      drawText(canvas, mid, Offset(2, chart.top + chart.height / 2 - 5));
+      drawText(canvas, '0', Offset(13, chart.bottom - 5));
     }
   }
 
@@ -9821,7 +9829,7 @@ class _AnalyticsBarPainter extends _AnalyticsPainterBase {
     final chart = chartRect(size);
     drawGrid(canvas, size, chart);
     final highest = values.fold<double>(0, (a, b) => a > b ? a : b);
-    final maxValue = highest <= 0 ? 1.0 : highest * 1.2;
+    final maxValue = highest <= 0 ? 2.0 : max(2.0, highest * 1.2);
     final slot = chart.width / values.length;
     final barWidth = slot * .56;
 
@@ -9877,7 +9885,7 @@ class _AnalyticsPassFailPainter extends _AnalyticsPainterBase {
       final value = item.pass > item.fail ? item.pass : item.fail;
       return value > best ? value : best;
     });
-    final maxValue = highest <= 0 ? 1.0 : highest * 1.2;
+    final maxValue = highest <= 0 ? 2.0 : max(2.0, highest * 1.2);
     final slot = chart.width / values.length;
     final barWidth = slot * .23;
 

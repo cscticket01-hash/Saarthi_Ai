@@ -176,7 +176,15 @@ class ManagedSchoolSession {
         changed.value++;
         return session;
       }
-      final auth=await cloud.send('POST',Uri.https('identitytoolkit.googleapis.com','/v1/accounts:signInWithPassword',{'key':platformApiKey}),body:{'email':email.trim(),'password':password,'returnSecureToken':true});
+      late final Map<String, dynamic> auth;
+      try {
+        auth = await cloud.send('POST',Uri.https('identitytoolkit.googleapis.com','/v1/accounts:signInWithPassword',{'key':platformApiKey}),body:{'email':email.trim(),'password':password,'returnSecureToken':true});
+      } on CentralCloudException catch (e) {
+        final msg = (e.status == 400 || e.status == 401)
+            ? 'Cloudflare sign-in failed: Invalid email or password. Retry the same school; existing data is retained.'
+            : 'Cloudflare sign-in failed (HTTP ${e.status}). Retry the same school; existing data is retained.';
+        throw CentralCloudException(e.status, 'school_cloud', msg);
+      }
       if(auth['idToken'] is! String||auth['refreshToken'] is! String||auth['localId'] is! String)throw StateError('School login failed');
       await ManagedDeviceCredentials.proof(accountUid:auth['localId'],endpoint:endpoint);
       final authenticated=CentralSchoolCloud(client:ManagedDeviceClient(cloud.client,endpoint,accountUid:auth['localId']),endpoint:endpoint,closeClient:false);
@@ -400,7 +408,15 @@ class ManagedSchoolSession {
     if(saved['managed']!=true||saved['email']?.toString().toLowerCase()!=email.trim().toLowerCase())throw StateError('Use the currently logged-in school account.');
     final cloud=CentralSchoolCloud(endpoint:saved['endpoint'],expectedSchoolId:saved['schoolId'],client:ManagedDeviceClient(client ?? http.Client(), saved['endpoint'].toString(),accountUid:saved['uid'].toString()));
     try{
-      final auth=await cloud.send('POST',Uri.https('identitytoolkit.googleapis.com','/v1/accounts:signInWithPassword',{'key':platformApiKey}),body:{'email':email.trim(),'password':password,'returnSecureToken':true});
+      late final Map<String, dynamic> auth;
+      try {
+        auth = await cloud.send('POST',Uri.https('identitytoolkit.googleapis.com','/v1/accounts:signInWithPassword',{'key':platformApiKey}),body:{'email':email.trim(),'password':password,'returnSecureToken':true});
+      } on CentralCloudException catch (e) {
+        final msg = (e.status == 400 || e.status == 401)
+            ? 'Cloudflare sign-in failed: Invalid email or password. Retry the same school; existing data is retained.'
+            : 'Cloudflare sign-in failed (HTTP ${e.status}). Retry the same school; existing data is retained.';
+        throw CentralCloudException(e.status, 'school_cloud', msg);
+      }
       if(auth['localId']!=saved['uid']||auth['idToken'] is! String)throw StateError('School identity changed.');
       final session=await cloud.api({'action':'managed/session','schoolId':saved['schoolId']},token:auth['idToken']);
       if(session['uid']!=saved['uid']||session['schoolId']!=saved['schoolId'])throw StateError('School authentication mapping changed.');
