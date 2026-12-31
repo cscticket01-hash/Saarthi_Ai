@@ -46,15 +46,26 @@ class WindowsAppReset {
     }
   }
 
-  /// Optionally creates a sealed local backup, resets all credentials/sessions,
-  /// and wipes local database and media files.
-  static Future<String?> eraseLocalTestData({bool createBackup = false}) async {
+  /// Optionally creates a sealed local backup, clears school Google Drive
+  /// folders and cloud data, resets credentials/sessions, and wipes local DB.
+  static Future<String?> eraseLocalTestData({
+    bool createBackup = false,
+    void Function(double progress, String label)? onProgress,
+  }) async {
     String? backupPath;
     if (createBackup) {
+      onProgress?.call(0.15, 'Saving sealed local backup…');
       backupPath = await WindowsLocalStorage.createBackup();
     }
+    onProgress?.call(0.30, 'Cleaning Google Drive & cloud school data…');
+    try {
+      await CentralSchoolCloud.eraseSchoolDriveAndCloudData(onProgress: onProgress);
+    } catch (_) {}
+    onProgress?.call(0.75, 'Resetting app locks and sessions…');
     await reset();
+    onProgress?.call(0.90, 'Wiping local school database and cache…');
     await WindowsLocalStorage.eraseAllLocalData();
+    onProgress?.call(1.0, 'Complete!');
     return backupPath;
   }
 }

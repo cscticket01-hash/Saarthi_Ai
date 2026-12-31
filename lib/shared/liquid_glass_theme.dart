@@ -319,6 +319,17 @@ ThemeData mobileLiquidGlassTheme() {
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
+    fontFamily: 'VidyaCardRoboto',
+    fontFamilyFallback: const ['VidyaNotoDevanagari', 'VidyaNotoBengali'],
+    textTheme: Typography.material2021(platform: TargetPlatform.android).white
+        .apply(fontFamily: 'VidyaCardRoboto')
+        .copyWith(
+          headlineLarge: Typography.material2021(platform: TargetPlatform.android).white.headlineLarge?.copyWith(fontFamily: 'VidyaCardPoppins'),
+          headlineMedium: Typography.material2021(platform: TargetPlatform.android).white.headlineMedium?.copyWith(fontFamily: 'VidyaCardPoppins'),
+          headlineSmall: Typography.material2021(platform: TargetPlatform.android).white.headlineSmall?.copyWith(fontFamily: 'VidyaCardPoppins'),
+          titleLarge: Typography.material2021(platform: TargetPlatform.android).white.titleLarge?.copyWith(fontFamily: 'VidyaCardPoppins'),
+          titleMedium: Typography.material2021(platform: TargetPlatform.android).white.titleMedium?.copyWith(fontFamily: 'VidyaCardPoppins'),
+        ),
     colorScheme: scheme,
     scaffoldBackgroundColor: Colors.transparent,
     canvasColor: const Color(0xE6002225),

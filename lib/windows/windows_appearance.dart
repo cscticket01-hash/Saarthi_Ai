@@ -275,14 +275,21 @@ class WindowsAppearance {
           TargetPlatform.macOS: _InstantPageTransitionsBuilder(),
         },
       ),
-      fontFamily: font,
-      fontFamilyFallback: const ['Nirmala UI', 'Segoe UI', 'Arial'],
+      fontFamily: 'VidyaCardRoboto',
+      fontFamilyFallback: const ['VidyaNotoDevanagari', 'VidyaNotoBengali', 'Nirmala UI', 'Segoe UI', 'Arial'],
       colorScheme: scheme,
       textTheme: Typography.material2021(platform: TargetPlatform.windows).black
           .apply(
-            fontFamily: font,
+            fontFamily: 'VidyaCardRoboto',
             bodyColor: scheme.onSurface,
             displayColor: scheme.onSurface,
+          )
+          .copyWith(
+            headlineLarge: Typography.material2021(platform: TargetPlatform.windows).black.headlineLarge?.copyWith(fontFamily: 'VidyaCardPoppins', color: scheme.onSurface),
+            headlineMedium: Typography.material2021(platform: TargetPlatform.windows).black.headlineMedium?.copyWith(fontFamily: 'VidyaCardPoppins', color: scheme.onSurface),
+            headlineSmall: Typography.material2021(platform: TargetPlatform.windows).black.headlineSmall?.copyWith(fontFamily: 'VidyaCardPoppins', color: scheme.onSurface),
+            titleLarge: Typography.material2021(platform: TargetPlatform.windows).black.titleLarge?.copyWith(fontFamily: 'VidyaCardPoppins', color: scheme.onSurface),
+            titleMedium: Typography.material2021(platform: TargetPlatform.windows).black.titleMedium?.copyWith(fontFamily: 'VidyaCardPoppins', color: scheme.onSurface),
           ),
       iconTheme: IconThemeData(color: scheme.onSurfaceVariant),
       dividerColor: scheme.outlineVariant,

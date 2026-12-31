@@ -1195,6 +1195,61 @@ class CentralSchoolCloud {
     );
   }
 
+  /// Deletes ONLY the Google Drive folders tagged with this school's schoolId
+  /// (never touching unrelated personal Drive files) and clears cloud binding.
+  static Future<void> eraseSchoolDriveAndCloudData({
+    void Function(double progress, String label)? onProgress,
+  }) async {
+    final data = await saved();
+    if (data.isEmpty) return;
+    final school = data['schoolId']?.toString() ?? '';
+    final endpoint = data['endpoint']?.toString() ?? '';
+    final googleToken = data['googleAccessToken']?.toString() ?? '';
+    if (school.isNotEmpty && googleToken.isNotEmpty) {
+      onProgress?.call(0.35, 'Removing school folders from Google Drive…');
+      final cloud = CentralSchoolCloud(endpoint: endpoint, expectedSchoolId: school);
+      try {
+        final list = await cloud.send(
+          'GET',
+          Uri.https('www.googleapis.com', '/drive/v3/files', {
+            'q':
+                "trashed = false and mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='schoolId' and value='$school' }",
+            'fields': 'files(id)',
+          }),
+          token: googleToken,
+        );
+        final files = (list['files'] as List? ?? []).whereType<Map>();
+        for (final f in files) {
+          final fid = f['id']?.toString() ?? '';
+          if (fid.isEmpty) continue;
+          try {
+            await cloud.send(
+              'PATCH',
+              Uri.https('www.googleapis.com', '/drive/v3/files/$fid'),
+              token: googleToken,
+              body: {'trashed': true},
+            );
+          } catch (_) {}
+        }
+      } catch (_) {
+      } finally {
+        cloud.close();
+      }
+    }
+    if (school.isNotEmpty && endpoint.isNotEmpty) {
+      onProgress?.call(0.55, 'Erasing school data from Cloudflare…');
+      try {
+        final token = await firebaseToken();
+        final cloud = CentralSchoolCloud(endpoint: endpoint, expectedSchoolId: school);
+        try {
+          await cloud.api({'action': 'managed/erase-school-data', 'schoolId': school}, token: token);
+        } finally {
+          cloud.close();
+        }
+      } catch (_) {}
+    }
+  }
+
   void close() {
     cancelled = true;
     if (closeClient) client.close();

@@ -180,6 +180,7 @@ class IdCardLayout {
               style: pw.TextStyle(
                 font: font,
                 fontSize: fitted.fontSize,
+                height: 1.25,
                 color: color,
                 fontStyle: italic ? pw.FontStyle.italic : pw.FontStyle.normal,
                 decoration: underline ? pw.TextDecoration.underline : null,

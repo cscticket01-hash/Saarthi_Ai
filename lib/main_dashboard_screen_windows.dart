@@ -519,6 +519,25 @@ class WindowsSectionLocks {
     required String password,
   }) async {
     if(password.isEmpty||password.length>128)return false;
+    final storageKey=await _passwordKey(sectionKey);
+    final stored=await _secure.read(key:storageKey);
+    if(stored!=null&&stored.isNotEmpty) {
+      if(stored.startsWith('$_hashPrefix:')) {
+        final segments=stored.split(':');
+        if(segments.length==3&&
+            RegExp(r'^[A-Za-z0-9_-]{22}$').hasMatch(segments[1])&&
+            RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(segments[2])) {
+          final candidate=await compute(_deriveSectionLockPassword,
+            {'password':password,'salt':segments[1]});
+          if(_constantTimeEquals(candidate,segments[2])) return true;
+        }
+      } else if(_constantTimeEquals(stored,password)) {
+        try {
+          await _secure.write(key:storageKey,value:await _hashPassword(password));
+        } catch (_) {}
+        return true;
+      }
+    }
     if (await _isManaged) {
       try {
         final res = await _securityCall({
@@ -528,7 +547,7 @@ class WindowsSectionLocks {
         });
         if (res['verified'] == true) {
           try {
-            await _secure.write(key: await _passwordKey(sectionKey), value: await _hashPassword(password));
+            await _secure.write(key: storageKey, value: await _hashPassword(password));
             await _secure.write(key: await _enabledKey(sectionKey), value: 'true');
           } catch (_) {}
           return true;
@@ -538,25 +557,7 @@ class WindowsSectionLocks {
         if (const {401, 403, 429}.contains(e.status)) return false;
       } catch (_) {}
     }
-    final storageKey=await _passwordKey(sectionKey);
-    final stored=await _secure.read(key:storageKey);
-    if(stored==null||stored.isEmpty)return false;
-    if(stored.startsWith('$_hashPrefix:')) {
-      final segments=stored.split(':');
-      if(segments.length!=3||
-          !RegExp(r'^[A-Za-z0-9_-]{22}$').hasMatch(segments[1])||
-          !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(segments[2]))return false;
-      final candidate=await compute(_deriveSectionLockPassword,
-        {'password':password,'salt':segments[1]});
-      return _constantTimeEquals(candidate,segments[2]);
-    }
-    if(!_constantTimeEquals(stored,password))return false;
-    // A previously saved six-character lock still unlocks; only new
-    // passwords must meet the current minimum length.
-    try {
-      await _secure.write(key:storageKey,value:await _hashPassword(password));
-    } catch (_) {/* Do not lock out a valid legacy credential on migration. */}
-    return true;
+    return false;
   }
 
   static Future<void> addPassword({

@@ -104,24 +104,54 @@ class WindowsPreferencesReset {
     );
     password.dispose();
     if (confirmed != true || !context.mounted) return;
+    double progressValue = 0.05;
+    String progressLabel = 'Preparing to erase school data…';
+    StateSetter? setProgressState;
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Row(
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(width: 20),
-              Expanded(child: Text('Erasing local test data…')),
-            ],
-          ),
-        ),
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setProgress) {
+          setProgressState = setProgress;
+          final pct = (progressValue * 100).round().clamp(0, 100);
+          return PopScope(
+            canPop: false,
+            child: AlertDialog(
+              title: const Text('Erasing Data'),
+              content: SizedBox(
+                width: 380,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LinearProgressIndicator(value: progressValue),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(child: Text(progressLabel, style: const TextStyle(fontSize: 12.5))),
+                        Text('$pct%', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
     try {
-      final backupPath = await WindowsAppReset.eraseLocalTestData(createBackup: saveBackup);
+      final backupPath = await WindowsAppReset.eraseLocalTestData(
+        createBackup: saveBackup,
+        onProgress: (p, label) {
+          if (!context.mounted) return;
+          setProgressState?.call(() {
+            progressValue = p;
+            progressLabel = label;
+          });
+        },
+      );
       if (!context.mounted) return;
       if (backupPath != null) {
         ScaffoldMessenger.of(context).showSnackBar(

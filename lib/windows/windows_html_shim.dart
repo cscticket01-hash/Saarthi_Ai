@@ -25,7 +25,18 @@ Future<void> clearAppLoginSessions() async {
     await for (final entry in directory.list(followLinks: false)) {
       final name = entry.path.split(io.Platform.pathSeparator).last;
       if (entry is! io.File || !name.startsWith('portal_session_') || !name.endsWith('.json')) continue;
-      final raw = jsonDecode(await entry.readAsString());
+      dynamic raw;
+      try {
+        final text = (await entry.readAsString()).trim();
+        if (text.isEmpty) {
+          await entry.writeAsString('{}', flush: true);
+          continue;
+        }
+        raw = jsonDecode(text);
+      } catch (_) {
+        await entry.writeAsString('{}', flush: true);
+        continue;
+      }
       if (raw is! Map) continue;
       final values = Map<String, dynamic>.from(raw);
       values.removeWhere((key, _) => key.startsWith('saarthi_portal_') || key == 'vidya_windows_language_v1');

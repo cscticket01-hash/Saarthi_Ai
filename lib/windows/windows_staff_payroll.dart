@@ -1020,7 +1020,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
   Map<String, Map<String, dynamic>> _structures = {};
   Map<String, String> _attendanceSummaryByStaff = {};
   bool _loading = true, _local = true, _monthClosed=false;
-  String _search = '', _role = 'Teacher';
+  String _search = '', _role = 'Teacher', _paymentFilter = 'Available';
   String? _error;
   String _schoolName='';
   final Set<String> _selected = {};
@@ -2048,11 +2048,19 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
       deductions += ded;
     }
     final paidCount=rows.where((r)=>StaffPayroll.paid(r)>=StaffPayroll.total(r)).length;
-    final people=_staff.where((s){
+    bool isPersonPaid(Map<String, dynamic> s) {
+      final matches = rows.where((r) => StaffPayroll._matchesEmployee(r, s)).toList();
+      return matches.isNotEmpty &&
+          matches.every((r) => StaffPayroll.paid(r) >= StaffPayroll.total(r));
+    }
+    final rolePeople = _staff.where((s){
       final cat = StaffPayroll.displayCategory(s);
       final matchesRole = _role == 'Teacher' ? cat == 'Teacher' : cat != 'Teacher';
       return matchesRole && '${s['name']} ${s['employeeId']} ${s['id']} ${s['designation']}'.toLowerCase().contains(_search.toLowerCase());
     }).toList();
+    final availableCount = rolePeople.where((s) => !isPersonPaid(s)).length;
+    final paidListCount = rolePeople.length - availableCount;
+    final people = rolePeople.where((s) => _paymentFilter == 'Paid' ? isPersonPaid(s) : !isPersonPaid(s)).toList();
     final teacherCount = _staff.where((s) => StaffPayroll.displayCategory(s) == 'Teacher').length;
     final otherStaffCount = _staff.length - teacherCount;
     final dark=Theme.of(context);
@@ -2143,6 +2151,47 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
                   ],
                 ),
               ),
+              const SizedBox(width: 12),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: WindowsAppearance.background(const Color(0xFF131A26)),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: WindowsAppearance.outline(Colors.white).withValues(alpha: 0.18)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final f in [('Available', 'Available ($availableCount)'), ('Paid', 'Paid ($paidListCount)')])
+                      InkWell(
+                        borderRadius: BorderRadius.circular(7),
+                        onTap: () => setState(() => _paymentFilter = f.$1),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(7),
+                            color: _paymentFilter == f.$1
+                                ? (f.$1 == 'Paid' ? const Color(0xFF14312B) : const Color(0xFF1D3557))
+                                : null,
+                          ),
+                          child: Text(
+                            f.$2,
+                            style: TextStyle(
+                              fontFamily: 'Segoe UI',
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: _paymentFilter == f.$1
+                                  ? (f.$1 == 'Paid' ? const Color(0xFF00D9A5) : Colors.white)
+                                  : WindowsAppearance.foreground(Colors.white60),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
               const Spacer(),
               SizedBox(
                 width: 280,
@@ -2159,7 +2208,7 @@ class _StaffSalaryScreenState extends State<StaffSalaryScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          if(people.isEmpty) Padding(padding:EdgeInsets.all(30),child:Text('No staff found. Add teachers in Teachers and non-teaching staff in Other Staff.')),
+          if(people.isEmpty) Padding(padding:const EdgeInsets.all(30),child:Text(_paymentFilter == 'Paid' ? 'No paid staff for this month yet.' : 'All staff for this category have been paid for this month.')),
           Container(
             width: double.infinity,
             decoration:BoxDecoration(

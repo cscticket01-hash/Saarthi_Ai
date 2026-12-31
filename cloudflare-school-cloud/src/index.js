@@ -276,7 +276,7 @@ export async function handleSchoolCloud(request, env, deps = {}) {
   }
 
   const action = String(body?.action || "");
-  if (action === "managed/license/activate" || action === "license/activate") {
+  if (action === "managed/license/activate" || action === "managed/licence/activate" || action === "license/activate") {
     const authHeader = request.headers.get("authorization") || "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     if (!token) {
@@ -323,6 +323,63 @@ export async function handleSchoolCloud(request, env, deps = {}) {
       return json(200, { success: true, schoolId, activated: true, expiresAt, licenseId: licenseHash, backend: "cloudflare_d1" }, origin, allowedOrigins);
     } catch (e) {
       return json(e.status || 503, { success: false, message: e.message || "Activation failed" }, origin, allowedOrigins);
+    }
+  }
+
+  if (action === "managed/erase-school-data") {
+    const authHeader = request.headers.get("authorization") || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!token) {
+      return json(401, { success: false, message: "School authentication required" }, origin, allowedOrigins);
+    }
+    let verified;
+    try {
+      verified = await verifyToken(token, env.FIREBASE_PROJECT_ID || "saarthi-ai-df12b");
+    } catch {
+      return json(401, { success: false, message: "Invalid or expired token" }, origin, allowedOrigins);
+    }
+    try {
+      const schoolId = String(body?.schoolId || "");
+      if (!SCHOOL_ID_RE.test(schoolId)) fail(400, "Invalid school ID");
+      const [schoolDoc, memberDoc] = await Promise.all([
+        d1GetDoc(env, `platform_schools/${schoolId}`, fetchImpl),
+        d1GetDoc(env, `school_memberships/${verified.uid}`, fetchImpl),
+      ]);
+      const ownsSchool =
+        (schoolDoc.exists && schoolDoc.data?.authUid === verified.uid) ||
+        (memberDoc.exists && memberDoc.data?.active === true && memberDoc.data?.schoolId === schoolId);
+      if (!ownsSchool) {
+        fail(403, "Only the authenticated school owner can erase this school's data");
+      }
+      const now = Date.now();
+      await d1Commit(
+        env,
+        {
+          writes: [
+            {
+              op: "set",
+              path: `platform_schools/${schoolId}`,
+              data: { folderId: null, storageReady: false, erasedAt: now },
+              merge: true,
+            },
+            {
+              op: "set",
+              path: `platform_audit/${randomHex(16)}`,
+              data: { action, schoolId, actor: verified.uid, at: now },
+              merge: false,
+            },
+          ],
+        },
+        fetchImpl,
+      );
+      if (env.DB) {
+        await env.DB.prepare("DELETE FROM permanent_docs WHERE path LIKE ? OR path = ?")
+          .bind(`schools/${schoolId}/%`, `school_data/${schoolId}`)
+          .run();
+      }
+      return json(200, { success: true, schoolId, erased: true }, origin, allowedOrigins);
+    } catch (e) {
+      return json(e.status || 503, { success: false, message: e.message || "Cloud erase failed" }, origin, allowedOrigins);
     }
   }
   const mobileAction = String(body?.request?.action || "");

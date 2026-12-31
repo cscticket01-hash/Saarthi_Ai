@@ -464,7 +464,13 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
                                   allowPairing: false,
                                 );
                           } catch (e) {
-                            if (mounted) setState(() => error = '$e'.replaceFirst('Bad state: ', '').replaceFirst('FormatException: ', ''));
+                            final msg = '$e'.replaceFirst('Bad state: ', '').replaceFirst('FormatException: ', '');
+                            final limitHit = msg.contains('DEVICE_LIMIT_REACHED') || msg.contains('Five PCs are already authorized');
+                            if (mounted) {
+                              setState(() => error = limitHit
+                                  ? 'अधिकतम 5 कंप्यूटर पहले से सक्रिय हैं। नया PC जोड़ने के लिए पहले उन 5 में से किसी 1 को Device Management से लॉगआउट/रिवोक करें।'
+                                  : msg);
+                            }
                           } finally {
                             if (mounted) setState(() => busy = false);
                           }
