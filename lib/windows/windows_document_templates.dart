@@ -2224,7 +2224,7 @@ class _SchoolDocumentTemplatesScreenState
                 style:TextStyle(fontSize:12)),
             ),
           ],
-          if (_loading && !WindowsDocumentTemplates.personKind(_kind)) const LinearProgressIndicator(),
+          if (_loading) const LinearProgressIndicator(),
           if(!_loading&&_catalogError==null&&WindowsDocumentTemplates.personKind(_kind)&&_visibleIndices.isEmpty)
             const Text('No verified ID templates for this category are available.'),
           Expanded(
@@ -2235,9 +2235,8 @@ class _SchoolDocumentTemplatesScreenState
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
               ),
-              itemCount: _loading&&WindowsDocumentTemplates.personKind(_kind)?3:_visibleIndices.length,
+              itemCount: _loading ? 0 : _visibleIndices.length,
               itemBuilder: (ctx, n) {
-                if(_loading&&WindowsDocumentTemplates.personKind(_kind))return const TemplateSkeletonCard();
                 final i = _visibleIndices[n];
                 final chosen = _chosen();
                 final active = i == chosen;
