@@ -180,7 +180,7 @@ class _MobileComplaintScreenState extends State<MobileComplaintScreen> {
                       children: [
                         Text(row['message'].toString()),
                         Text(
-                          '${row['status']} • ${DateTime.fromMillisecondsSinceEpoch((row['createdAt'] as num).toInt()).toLocal()}',
+                          '${row['status']} • ${DateTime.fromMillisecondsSinceEpoch(row['createdAt'] is num ? (row['createdAt'] as num).toInt() : DateTime.now().millisecondsSinceEpoch).toLocal()}',
                         ),
                         if ((row['reply'] ?? '').toString().isNotEmpty)
                           Text('School: ${row['reply']}'),

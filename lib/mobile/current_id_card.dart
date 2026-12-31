@@ -42,6 +42,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
   static const _downloads = MethodChannel('vidyasaarthi/id_card_download');
   late final SchoolLink _link;
   late final StreamSubscription<RemoteMessage> _signals;
+  static final Map<String, _Card> _memoryCardCache = {};
   _Card? _card;
   bool _loading = true;
   bool _refreshing = false;
@@ -71,6 +72,8 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
         unawaited(_refresh());
       }
     });
+    _card = _memoryCardCache['${_link.projectId}:${_link.personId}'];
+    if (_card != null) _loading = false;
     unawaited(_refreshOnOpen());
   }
 
@@ -94,8 +97,10 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
   }
 
   Future<void> _refreshOnOpen() async {
-    await _claimDailyPing();
-    await _refresh();
+    final shouldPing = await _claimDailyPing();
+    if (_card == null || shouldPing) {
+      await _refresh();
+    }
   }
 
   @override
@@ -334,6 +339,7 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
           backgrounds: backgrounds,
           qr: _link.rawQr,
         );
+        _memoryCardCache['${_link.projectId}:${_link.personId}'] = _card!;
       });
       final layout = _card!;
       await Future.wait(
@@ -356,6 +362,9 @@ class _MobileCurrentIdCardState extends State<MobileCurrentIdCard>
               qr: visible.qr,
             ),
           );
+          if (_card != null) {
+            _memoryCardCache['${_link.projectId}:${_link.personId}'] = _card!;
+          }
         }),
       );
     } catch (error) {

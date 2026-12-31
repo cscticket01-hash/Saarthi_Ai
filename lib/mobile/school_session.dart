@@ -1325,10 +1325,12 @@ class SchoolSession {
           'linkToken': current.linkToken, 'sessionToken': schoolToken, 'deviceId': deviceId,
         });
         unchanged();
-        // Expired edge grants renew through the original authenticated broker.
-        // A transport failure remains durable retry work, not a fresh submission.
-        if (edgeResponse.statusCode == 409 &&
-            _decodeSchoolResponse(edgeResponse.body)['message'] == 'Refresh attendance approval') {
+        // Expired or rejected edge grants fall back to the authenticated broker
+        // instead of wiping the local session; transport failures still retry.
+        if (edgeResponse.statusCode == 401 ||
+            edgeResponse.statusCode == 403 ||
+            (edgeResponse.statusCode == 409 &&
+                _decodeSchoolResponse(edgeResponse.body)['message'] == 'Refresh attendance approval')) {
           _cloudflareLane = null; edgeResponse = null;
         }
       }

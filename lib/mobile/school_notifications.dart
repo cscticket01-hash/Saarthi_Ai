@@ -7,7 +7,10 @@ class SchoolNotifications {
   static final _opened=StreamController<void>.broadcast();
   static Stream<void> get opened=>_opened.stream;
   static final _plugin = FlutterLocalNotificationsPlugin();
+  static bool _initialized = false;
   static Future<void> initialize() async {
+    if (_initialized) return;
+    _initialized = true;
     await _plugin.initialize(const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher')),
       onDidReceiveNotificationResponse:(response){

@@ -264,7 +264,7 @@ class _TeacherClassAttendanceScreenState extends State<TeacherClassAttendanceScr
         Expanded(child:_students.isEmpty?const Center(child:Text('No verified students in this class.')):
           visibleStudents.isEmpty?const Center(child:Text('No students match your search.')):
           ListView.builder(itemCount:visibleStudents.length,itemBuilder:(ctx,i){
-            final p=visibleStudents[i],id=p['documentId'] as String;
+            final p=visibleStudents[i],id=p['documentId']?.toString() ?? '';
             return Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),
               child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
                 crossAxisAlignment:CrossAxisAlignment.start,children:[

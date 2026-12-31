@@ -44,10 +44,13 @@ import 'documents/school_document_renderer.dart';
 
 @pragma('vm:entry-point')
 Future<void> _backgroundNotice(RemoteMessage message) async {
+  WidgetsFlutterBinding.ensureInitialized();
   await SchoolSession.instance.restore();
   if (!SchoolSession.instance.loggedIn) return;
   try {
-    await Firebase.initializeApp();
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp();
+    }
     if (SchoolNotifications.belongsToSession(
       message.data,
       SchoolSession.instance.link?.projectId,
@@ -590,9 +593,11 @@ class _SchoolLoginState extends State<_SchoolLogin> {
   }
 
   Future<void> _loadScannedSchoolName(SchoolLink link) async {
-    final name = await SchoolSession.instance.fetchSchoolNameForLink(link);
-    if (!mounted || !identical(_link, link) || name == null || name.isEmpty) return;
-    setState(() => _schoolName = name);
+    try {
+      final name = await SchoolSession.instance.fetchSchoolNameForLink(link);
+      if (!mounted || !identical(_link, link) || name == null || name.isEmpty) return;
+      setState(() => _schoolName = name);
+    } catch (_) {}
   }
 
   Future<void> _login({bool resend = false, bool schoolCode = false}) async {
@@ -953,7 +958,7 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                   ],
                   if (_schoolCode && _otpRequestId != null) ...[
                     Text(
-                      'School request reference: ${_otpRequestId!.substring(0, 8)} — Call or ask your school to read the 6-digit code for this reference.',
+                      'School request reference: ${_otpRequestId!.length >= 8 ? _otpRequestId!.substring(0, 8) : _otpRequestId!} — Call or ask your school to read the 6-digit code for this reference.',
                     ),
                     const SizedBox(height: 10),
                   ],
@@ -1372,7 +1377,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
       if (cover == null) {
         try {
           final reply = await _s.schoolCall('mobile_asset', {'kind': 'cover'});
-          cover = _decodeBase64Image(reply['base64']);
+          cover = _decodeBase64Image(reply['base64'] ?? reply['dataUrl']);
           if (cover != null) {
             unawaited(cache.write(coverKey, cover, revision: coverRev));
           }
@@ -1941,6 +1946,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                             unawaited(_load(afterSignal: true));
                           }
                         } catch (e) {
+                          if (!ctx.mounted) return;
                           setModal(() {
                             sending = false;
                             err = e.toString().replaceFirst('Bad state: ', '');
@@ -2610,8 +2616,12 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                     ],
                   ),
                 ),
-                Text(
-                  '${time(r['entryCapturedAt'] ?? r['checkIn'])} → ${time(r['exitCapturedAt'] ?? r['checkOut'])}',
+                Flexible(
+                  child: Text(
+                    '${time(r['entryCapturedAt'] ?? r['checkIn'])} → ${time(r['exitCapturedAt'] ?? r['checkOut'])}',
+                    textAlign: TextAlign.end,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
             ),
@@ -3405,6 +3415,8 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
                               _schoolCoverBytes!,
                               fit: BoxFit.cover,
                               gaplessPlayback: true,
+                              errorBuilder: (_, __, ___) =>
+                                  const SizedBox.shrink(),
                             )
                           : schoolCoverUrl.startsWith('http')
                               ? Image.network(
@@ -4153,7 +4165,7 @@ class _SchoolDashboardState extends State<_SchoolDashboard>
               ),
             ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _page,
+        selectedIndex: _page.clamp(0, pages.length - 1),
         onDestinationSelected: (i) {
           setState(() => _page = i);
           if (i == 1 && _attendanceSummary == null) {
