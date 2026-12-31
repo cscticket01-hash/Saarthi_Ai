@@ -118,6 +118,10 @@ Future<void> main() async {
   runApp(const VidyaSaarthiWindowsApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(applyWindowsNativeTitleBar());
+    final overlayContext = _schoolNavigatorKey.currentState?.overlay?.context;
+    if (overlayContext != null && overlayContext.mounted) {
+      unawaited(WindowsUpdateManager.promptIfAvailable(overlayContext));
+    }
   });
   WindowsRuntimeDiagnostics.record('startup.app_started');
   }catch(error,stack){

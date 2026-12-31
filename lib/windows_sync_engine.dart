@@ -2209,8 +2209,8 @@ class WindowsSyncEngine with WidgetsBindingObserver {
         googleBackendId: '',
         blocked: true,
         message: localEnabled
-            ? 'Remote school data hidden: Firebase + Google dono connect karein. Local Data ON hai.'
-            : 'Remote school data hidden: Firebase + Google dono connect karein. Local Data OFF hai.',
+            ? 'Remote school data hidden: School Cloud (Cloudflare) + Google Drive dono connect karein. Local Data ON hai.'
+            : 'Remote school data hidden: School Cloud (Cloudflare) + Google Drive dono connect karein. Local Data OFF hai.',
       );
     }
 
