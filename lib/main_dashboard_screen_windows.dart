@@ -14235,7 +14235,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
             children: [
               _amountSummaryBox(
@@ -14247,7 +14247,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
                       : (isDonation ? const Color(0xFFFBBF24) : const Color(0xFF00D9A5)),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               _amountSummaryBox(
                 label: 'Remaining Due',
                 amount: studentSelected ? liveRemaining : 0,
@@ -14340,7 +14340,7 @@ Future<Map<String, dynamic>> _getClassFeeSettings(
               ),
             ),
           ],
-          const SizedBox(height: 14),
+          const Divider(height: 22, color: Colors.white10),
           TextField(
             controller: _receivedAmountController,
             readOnly: !partialActive,
@@ -21718,7 +21718,23 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                   const SnackBar(content: Text('Enter a valid calendar date.')));
                                 return;
                               }
-                              setDialogState(() => saving = true);
+                                final customFeeText = customFeeCtrl.text.trim();
+                                double? parsedCustomFee;
+                                if (customFeeText.isNotEmpty) {
+                                  final validFormat = RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(customFeeText);
+                                  final val = double.tryParse(customFeeText);
+                                  if (!validFormat || val == null || val <= 0) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        backgroundColor: WindowsAppearance.background(Colors.redAccent),
+                                        content: const Text('Enter a valid Custom Monthly Fee (> 0, max 2 decimals).'),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  parsedCustomFee = val;
+                                }
+                                setDialogState(() => saving = true);
 
                               try {
                                 final scriptUrl =
@@ -21806,9 +21822,8 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                   if (religionCtrl.text.trim().isNotEmpty) 'religion': religionCtrl.text.trim(),
                                   if (casteCtrl.text.trim().isNotEmpty) 'caste': casteCtrl.text.trim(),
                                   if (aadhaarText.isNotEmpty) 'aadhaarNumber': aadhaarText,
-                                  if (customFeeCtrl.text.trim().isNotEmpty &&
-                                      (double.tryParse(customFeeCtrl.text.trim()) ?? 0) > 0)
-                                    'customMonthlyFee': double.parse(customFeeCtrl.text.trim())
+                                  if (parsedCustomFee != null)
+                                    'customMonthlyFee': parsedCustomFee
                                   else
                                     'customMonthlyFee': FieldValue.delete(),
                                   'updatedAt': FieldValue.serverTimestamp(),

@@ -16847,6 +16847,11 @@ if (result['success'] != true) {
     final stateCtrl = TextEditingController(text: data['state']?.toString() ?? '');
     final admissionCtrl = TextEditingController(text: data['joiningDate']?.toString() ?? '');
     final dobCtrl = TextEditingController(text: data['dateOfBirth']?.toString() ?? '');
+    final customFeeCtrl = TextEditingController(
+      text: data['customMonthlyFee'] is num && (data['customMonthlyFee'] as num) > 0
+          ? data['customMonthlyFee'].toString()
+          : '',
+    );
 
     final existingPhotoUrl = data['photoUrl']?.toString().trim() ?? '';
     Uint8List? selectedPhotoBytes;
@@ -17092,6 +17097,13 @@ if (result['success'] != true) {
                         style: const TextStyle(color: Colors.white),
                         decoration: _dialogInput('Date of Birth'),
                       ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: customFeeCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        style: const TextStyle(color: Colors.white),
+                        decoration: _dialogInput('Custom Monthly Fee (Optional, ₹)'),
+                      ),
                     ],
                   ),
                 ),
@@ -17133,6 +17145,22 @@ if (result['success'] != true) {
                       onPressed: saving
                           ? null
                           : () async {
+                              final customFeeText = customFeeCtrl.text.trim();
+                              double? parsedCustomFee;
+                              if (customFeeText.isNotEmpty) {
+                                final validFormat = RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(customFeeText);
+                                final val = double.tryParse(customFeeText);
+                                if (!validFormat || val == null || val <= 0) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      backgroundColor: Colors.redAccent,
+                                      content: Text('Enter a valid Custom Monthly Fee (> 0, max 2 decimals).'),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                parsedCustomFee = val;
+                              }
                               setDialogState(() => saving = true);
 
                               try {
@@ -17215,6 +17243,10 @@ if (result['success'] != true) {
                                   'pinCode': pinCtrl.text.trim(),
                                   'joiningDate': admissionCtrl.text.trim(),
                                   'dateOfBirth': dobCtrl.text.trim(),
+                                  if (parsedCustomFee != null)
+                                    'customMonthlyFee': parsedCustomFee
+                                  else
+                                    'customMonthlyFee': FieldValue.delete(),
                                   'updatedAt': FieldValue.serverTimestamp(),
                                 };
 
