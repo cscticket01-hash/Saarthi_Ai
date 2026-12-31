@@ -193,6 +193,31 @@ class WindowsLocalStorage {
     return destination.path;
   }
 
+  /// Removes local school database files, media cache, and custom path config
+  /// while keeping sealed Backups/ intact.
+  static Future<void> eraseAllLocalData() async {
+    final db = await databaseFile();
+    for (final file in [db, File('${db.path}.bak')]) {
+      if (await file.exists()) await file.delete();
+    }
+    final sqlite = await sqliteFile();
+    for (final file in [
+      sqlite,
+      File('${sqlite.path}-wal'),
+      File('${sqlite.path}-shm'),
+    ]) {
+      if (await file.exists()) await file.delete();
+    }
+    final localFiles = await localFilesDirectory();
+    if (await localFiles.exists()) {
+      await localFiles.delete(recursive: true);
+    }
+    for (final cfg in [_configFile, File('${_configFile.path}.previous')]) {
+      if (await cfg.exists()) await cfg.delete();
+    }
+    _customDataPath = null;
+  }
+
   static Future<void> changeLocation(String newPath) async {
     final clean = newPath.trim().replaceAll(RegExp(r'[\\/]+$'), '');
     if (clean.isEmpty) {

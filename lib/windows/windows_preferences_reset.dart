@@ -42,4 +42,98 @@ class WindowsPreferencesReset {
       }
     }
   }
+
+  static Future<void> confirmAndEraseLocalTestData(BuildContext context) async {
+    final password = TextEditingController();
+    bool saveBackup = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('Erase Local Test Data'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Removes all local school databases, cached files, logins, and app preferences from this PC so you can start completely fresh.',
+                ),
+                const SizedBox(height: 12),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: saveBackup,
+                  onChanged: (v) => setDialog(() => saveBackup = v ?? true),
+                  title: const Text('Save sealed local backup before erasing'),
+                  subtitle: const Text('Stored safely in VidyaSaarthi\\Backups'),
+                ),
+                if (WindowsLocalSecurity.configured) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: password,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Current Local Password'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+              onPressed: () {
+                if (WindowsLocalSecurity.configured && !WindowsLocalSecurity.verifyPassword(password.text)) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Current Settings Password galat hai.')),
+                  );
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Erase Local Test Data'),
+            ),
+          ],
+        ),
+      ),
+    );
+    password.dispose();
+    if (confirmed != true || !context.mounted) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(width: 20),
+              Expanded(child: Text('Erasing local test data…')),
+            ],
+          ),
+        ),
+      ),
+    );
+    try {
+      final backupPath = await WindowsAppReset.eraseLocalTestData(createBackup: saveBackup);
+      if (!context.mounted) return;
+      if (backupPath != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Backup saved at: $backupPath')),
+        );
+      }
+      Navigator.of(context).pushNamedAndRemoveUntil('/school-login', (_) => false);
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erase failed: $e')));
+      }
+    }
+  }
 }

@@ -390,25 +390,23 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
                 const Text('Use the school account created by your developer.', textAlign: TextAlign.center),
                 const SizedBox(height: 16),
                 TextField(
+                  key: const ValueKey('school-login-email'),
                   controller: email,
                   enabled: !busy,
                   autocorrect: false,
                   enableSuggestions: false,
-                  enableIMEPersonalizedLearning: false,
-                  keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(
                     labelText: 'School login email',
                   ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  key: const ValueKey('school-login-password'),
                   controller: password,
                   enabled: !busy,
                   obscureText: !showPassword,
                   enableSuggestions: false,
                   autocorrect: false,
-                  enableIMEPersonalizedLearning: false,
-                  keyboardType: TextInputType.visiblePassword,
                   onSubmitted: (_) async {
                     if (busy) return;
                     setState(() { busy = true; error = null; });

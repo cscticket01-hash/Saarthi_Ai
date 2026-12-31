@@ -1,6 +1,7 @@
 import '../windows_secure_storage.dart';
 import 'windows_ui_localization.dart';
 import 'windows_local_settings.dart';
+import 'windows_local_storage.dart';
 import 'windows_local_session.dart';
 import 'windows_local_auth.dart';
 import 'windows_firebase_sync.dart';
@@ -8,6 +9,7 @@ import '../windows_sync_engine.dart';
 import 'windows_connection_center.dart';
 import 'windows_platform_client.dart';
 import 'windows_license_gate.dart';
+import '../windows_connect/central_school_cloud.dart';
 import 'windows_html_shim.dart' as html;
 
 class WindowsAppReset {
@@ -30,6 +32,8 @@ class WindowsAppReset {
       }
       await WindowsLocalSecurity.clearAppLock();
       await FirebaseAuth.instance.signOut();
+      await secure.delete(key: CentralSchoolCloud.key);
+      CentralSchoolCloud.clearFirebaseToken();
       await WindowsLocalSession.resetAppSession();
       await html.clearAppLoginSessions();
       WindowsUiLanguage.change('en');
@@ -40,5 +44,17 @@ class WindowsAppReset {
       WindowsPlatformClient.instance.resumeAfterAppReset();
       _busy = false;
     }
+  }
+
+  /// Optionally creates a sealed local backup, resets all credentials/sessions,
+  /// and wipes local database and media files.
+  static Future<String?> eraseLocalTestData({bool createBackup = false}) async {
+    String? backupPath;
+    if (createBackup) {
+      backupPath = await WindowsLocalStorage.createBackup();
+    }
+    await reset();
+    await WindowsLocalStorage.eraseAllLocalData();
+    return backupPath;
   }
 }

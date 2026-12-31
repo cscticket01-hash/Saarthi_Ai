@@ -9313,13 +9313,20 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                     Expanded(child: strengthCard),
                     const SizedBox(width: 14),
                     Expanded(child: financeCard),
-                    const SizedBox(width: 14),
-                    Expanded(child: attendanceExamCard),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
-              donationCard,
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: attendanceExamCard),
+                    const SizedBox(width: 14),
+                    Expanded(child: donationCard),
+                  ],
+                ),
+              ),
             ],
           );
         }
@@ -23203,6 +23210,15 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                   label: const Text('Reset app settings'),
                   onPressed: () => WindowsPreferencesReset.confirmAndReset(context),
                 );
+                final eraseDataButton = OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.redAccent,
+                    side: const BorderSide(color: Colors.redAccent),
+                  ),
+                  icon: const Icon(Icons.delete_forever_outlined),
+                  label: const Text('Erase Local Test Data'),
+                  onPressed: () => WindowsPreferencesReset.confirmAndEraseLocalTestData(context),
+                );
                 final twoCol = !widget.connectionsOnly && constraints.maxWidth >= 960;
                 return SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
@@ -23235,7 +23251,11 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                       const SizedBox(height: 18),
                                       Align(
                                         alignment: Alignment.centerLeft,
-                                        child: resetButton,
+                                        child: Wrap(
+                                          spacing: 10,
+                                          runSpacing: 10,
+                                          children: [resetButton, eraseDataButton],
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -23254,7 +23274,11 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                 if (!widget.connectionsOnly) const _AdvancedStudentUidSettingsPanel(),
                                 if (!widget.connectionsOnly) ...[
                                   const SizedBox(height: 20),
-                                  resetButton,
+                                  Wrap(
+                                    spacing: 10,
+                                    runSpacing: 10,
+                                    children: [resetButton, eraseDataButton],
+                                  ),
                                 ],
                               ],
                             ),
