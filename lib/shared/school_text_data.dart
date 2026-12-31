@@ -4,9 +4,10 @@ const schoolMediaFields = <String>{
   'photoUrl', 'photoBase64', 'photoMimeType', 'idCardUrl',
   'logoUrl', 'logoFileId', 'logoBase64', 'logoMimeType', 'logoFileName',
   'sealUrl', 'sealFileId', 'sealBase64', 'sealMimeType', 'sealFileName',
+  'coverUrl', 'coverFileId', 'coverBase64', 'coverMimeType', 'coverFileName',
   'principalSignatureUrl', 'principalSignatureFileId',
   'principalSignatureBase64', 'principalSignatureMimeType',
-  'principalSignatureFileName', 'schoolLogoUrl', 'schoolSealUrl',
+  'principalSignatureFileName', 'schoolLogoUrl', 'schoolSealUrl', 'schoolCoverUrl',
   'reportCardUrl', 'reportCardFileId', 'receiptPdfUrl', 'pdfBase64',
   'fileUrl', 'fileId', 'fileBase64', 'downloadUrl', 'driveUrl', 'sheetUrl',
 };

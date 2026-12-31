@@ -9565,13 +9565,57 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
               ],
             ),
             SizedBox(height: gap),
-            Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: [
-                SizedBox(
-                  width: bottomWidth,
-                  child: _chartCard(
+            if (bottomWidth < constraints.maxWidth - 1)
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _chartCard(
+                        title: 'Pass vs Fail Trend',
+                        subtitle: 'Monthly exam results',
+                        icon: Icons.bar_chart_rounded,
+                        color: WindowsAppearance.foreground(Colors.orangeAccent),
+                        trend: _trend(
+                          data.passFailByMonth.map((e) => e.pass).toList(),
+                        ),
+                        chart: _AnalyticsPassFailChart(
+                          values: _chartValues('Pass vs Fail Trend', data.passFailByMonth),
+                          labels: _chartLabels('Pass vs Fail Trend'),
+                        ),
+                        footer: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _legend('Pass Students', const Color(0xFF53E6A6)),
+                            const SizedBox(width: 18),
+                            _legend('Fail Students', Colors.redAccent),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: gap),
+                    Expanded(
+                      child: _chartCard(
+                        title: 'New Admissions',
+                        subtitle: 'Monthly admission records',
+                        icon: Icons.person_add_alt_1_rounded,
+                        color: WindowsAppearance.foreground(const Color(0xFF00B7FF)),
+                        trend: _trend(data.admissionsByMonth),
+                        chart: _AnalyticsLineChart(
+                          values: _chartValues('New Admissions', data.admissionsByMonth),
+                          labels: _chartLabels('New Admissions'),
+                          color: WindowsAppearance.foreground(const Color(0xFF28A9F0)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _chartCard(
                     title: 'Pass vs Fail Trend',
                     subtitle: 'Monthly exam results',
                     icon: Icons.bar_chart_rounded,
@@ -9592,10 +9636,8 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                       ],
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: bottomWidth,
-                  child: _chartCard(
+                  SizedBox(height: gap),
+                  _chartCard(
                     title: 'New Admissions',
                     subtitle: 'Monthly admission records',
                     icon: Icons.person_add_alt_1_rounded,
@@ -9607,9 +9649,8 @@ class _AdminAnalyticsScreenState extends State<AdminAnalyticsScreen> {
                       color: WindowsAppearance.foreground(const Color(0xFF28A9F0)),
                     ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
           ],
         );
       },
