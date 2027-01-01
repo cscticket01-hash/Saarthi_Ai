@@ -159,18 +159,26 @@ function json(status, body) {
   });
 }
 
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/healthz") {
+      const clientId = String(env.SAARTHI_GOOGLE_DESKTOP_CLIENT_ID || "").trim();
       const configured =
-        CLIENT_PATTERN.test(env.SAARTHI_GOOGLE_DESKTOP_CLIENT_ID || "") &&
+        CLIENT_PATTERN.test(clientId) &&
         typeof env.SAARTHI_GOOGLE_DESKTOP_CLIENT_SECRET === "string" &&
         env.SAARTHI_GOOGLE_DESKTOP_CLIENT_SECRET.trim().length > 0;
+      const clientIdFingerprint = CLIENT_PATTERN.test(clientId) ? await sha256Hex(clientId) : "";
       return json(200, {
         status: "ok",
-        service: "vidya-saarthi-oauth-cloudflare",
+        service: "saarthi-oauth-exchange",
         oauthConfigured: configured,
+        ...(clientIdFingerprint ? { clientIdFingerprint } : {}),
       });
     }
 

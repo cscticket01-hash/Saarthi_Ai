@@ -59,11 +59,20 @@ test("refresh returns 503 when OAuth secrets are not yet configured", async () =
   assert.equal(result.body.error, "server_configuration_error");
 });
 
-test("Worker /healthz returns 200 with oauthConfigured flag", async () => {
+test("Worker /healthz returns 200 with oauthConfigured flag and clientIdFingerprint", async () => {
   const req = new Request("https://vidya-saarthi-oauth.workers.dev/healthz");
   const res = await worker.fetch(req, {});
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.status, "ok");
+  assert.equal(body.service, "saarthi-oauth-exchange");
   assert.equal(body.oauthConfigured, false);
+
+  const res2 = await worker.fetch(req, {
+    SAARTHI_GOOGLE_DESKTOP_CLIENT_ID: "12345-test.apps.googleusercontent.com",
+    SAARTHI_GOOGLE_DESKTOP_CLIENT_SECRET: "secret-xyz",
+  });
+  const body2 = await res2.json();
+  assert.equal(body2.oauthConfigured, true);
+  assert.match(body2.clientIdFingerprint, /^[a-f0-9]{64}$/);
 });
