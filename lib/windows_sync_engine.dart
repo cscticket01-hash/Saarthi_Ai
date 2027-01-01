@@ -78,12 +78,13 @@ class WindowsSyncEngine with WidgetsBindingObserver {
   DateTime? _transferReadAfter;
   bool _transferReadBusy = false;
   Timer? _driveDeliveryTimer;
-  Future<void> _refreshDriveDeliveries() async {
+  Future<void> _refreshDriveDeliveries({bool force = false}) async {
     if (!_initialized || isPaused || _resetPaused || !ManagedSchoolSession.enabled ||
         !validSchoolId(_activeSchoolSyncId)) return;
     final school = _activeSchoolSyncId, profile = FirebaseFirestore.instance.activeProfileId;
     try {
       await WindowsDriveDeliveryQueue.poll(school,
+        force: force,
         canAdmit: () => _initialized && !isPaused && !_resetPaused &&
             FirebaseFirestore.instance.activeProfileId == profile && _activeSchoolSyncId == school,
         call: (action, body) => ManagedSchoolSession.callForSchool(school, action, body),
@@ -3774,7 +3775,7 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     try {
       await SchoolCloudEngine.current.verify();
       await syncNow();
-      await _refreshDriveDeliveries();
+      await _refreshDriveDeliveries(force: true);
       await refreshDetails();
     } finally {
       _manualSync = false;

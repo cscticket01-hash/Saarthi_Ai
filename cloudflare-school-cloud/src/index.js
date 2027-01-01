@@ -5,6 +5,7 @@ import {
   verifyFirebaseIdToken,
   verifyPasswordPbkdf2,
 } from "./firebase-rest.js";
+import { getManagedHandler } from "./managed-worker.js";
 
 const SCHOOL_ID_RE = /^vs-[a-f0-9]{32}$/;
 const HEX64_RE = /^[a-f0-9]{64}$/;
@@ -741,6 +742,34 @@ export async function handleSchoolCloud(request, env, deps = {}) {
       return json(
         e.status || 503,
         { success: false, ...(e.code ? { code: e.code } : {}), message: e.message || "Operation failed" },
+        origin,
+        allowedOrigins,
+      );
+    }
+  }
+
+  if (
+    typeof action === "string" &&
+    action.startsWith("managed/") &&
+    env.DB &&
+    env.SAARTHI_MANAGED_STORAGE_KEY &&
+    env.SAARTHI_CF_SYNC_KEY
+  ) {
+    try {
+      const headers = {};
+      for (const [k, v] of request.headers.entries()) {
+        headers[k.toLowerCase()] = v;
+      }
+      const handleManaged = getManagedHandler(env);
+      const result = await handleManaged({ method: "POST", headers, body });
+      return json(200, result, origin, allowedOrigins);
+    } catch (e) {
+      const status = [400, 401, 403, 404, 405, 409, 412, 413, 422, 429, 502, 503, 504].includes(e?.status)
+        ? e.status
+        : 503;
+      return json(
+        status,
+        { success: false, ...(e?.code ? { code: e.code } : {}), message: e?.message || "Managed school request failed" },
         origin,
         allowedOrigins,
       );

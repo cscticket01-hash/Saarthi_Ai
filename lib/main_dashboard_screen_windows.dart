@@ -25148,7 +25148,7 @@ class _AdvancedStudentUidSettingsPanelState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Universal UID • Legacy TEST settings',
+                      'Student & Staff Unique ID (UID)',
                       style: TextStyle(fontFamily: 'Segoe UI', 
                         color: WindowsAppearance.foreground(Colors.white),
                         fontSize: 15,
@@ -25157,7 +25157,7 @@ class _AdvancedStudentUidSettingsPanelState
                     ),
                     SizedBox(height: 3),
                     Text(
-                      'Fees identity + optional ID Card UID preview',
+                      'Har student aur staff ke liye ek permanent ID number',
                       style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white38), fontSize: 10.5),
                     ),
                   ],
@@ -25170,7 +25170,7 @@ class _AdvancedStudentUidSettingsPanelState
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  _uidMasterEnabled ? 'TEST ON' : 'TEST OFF',
+                  _uidMasterEnabled ? 'ACTIVE' : 'OFF',
                   style: TextStyle(fontFamily: 'Segoe UI', 
                     color: statusColor,
                     fontSize: 9,
@@ -25199,14 +25199,14 @@ class _AdvancedStudentUidSettingsPanelState
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: WindowsAppearance.outline(Colors.orangeAccent.withOpacity(0.18))),
               ),
-              child:  Text(
-                'Abhi TEST mode hai. Default example TEST-000001 hai. Assigned TEST UID delete hone ke baad reuse nahi hoga.',
+              child: Text(
+                'Har student ko ek unique ID (jaise TEST-000001) milti hai. Ek baar kisi ko milne ke baad wahi ID dobara kisi aur ko nahi di jati.',
                 style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white60), fontSize: 11, height: 1.45),
               ),
             ),
             const SizedBox(height: 14),
             Text(
-              'Universal UID format (preview only)',
+              'Auto ID Format (Udaharan)',
               style: TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.w800,
                 color: WindowsAppearance.foreground(Colors.white)),
             ),
@@ -25218,7 +25218,7 @@ class _AdvancedStudentUidSettingsPanelState
                 final displayName = liveName.isNotEmpty ? liveName : _universalSchoolName;
                 return Text(
                   displayName.isEmpty
-                      ? 'Save your school name in School Profile first.'
+                      ? 'Pehle School Profile me apna School Name save karein.'
                       : 'School: $displayName',
                   style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white60)),
                 );
@@ -25226,22 +25226,20 @@ class _AdvancedStudentUidSettingsPanelState
             ),
             const SizedBox(height: 6),
             Text(
-              'STU-SCHOOL4-NAME4-000001  •  Students\n'
-              'TCH-SCHOOL4-NAME4-000001  •  Teachers\n'
-              'STF-SCHOOL4-NAME4-000001  •  Office & Other Staff (shared counter)',
+              'STU-...  → Students  •  TCH-...  → Teachers  •  STF-...  → Staff',
               style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white70), fontSize: 11),
             ),
             if(_universalStatusLoading||_universalStatus!=null)Text(
-              _universalStatusLoading ? 'Checking Cloudflare UID authority…'
+              _universalStatusLoading ? 'Cloud UID status check ho raha hai…'
                 : _universalStatus!['state']=='test_ready'
-                  ? 'Isolated UID TEST authority ready. Production activation remains gated.'
+                  ? 'Cloud UID server tayyar hai.'
                   : _universalStatus!['state']=='recovery_required'
-                    ? 'UID recovery proof required. New reservations are blocked.'
-                    : 'Verified migration required before Universal UID activation.',
+                    ? 'UID recovery zaroori hai; nayi ID abhi roki gayi hai.'
+                    : 'Cloud verification ke baad live UID chalu hoga.',
               style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.orangeAccent), fontSize: 11),
             ),
             if (_universalStatus?['counters'] is Map)
-              Text('Cloudflare next serials: STU ${(_universalStatus!['counters'] as Map)['STU']} · TCH ${(_universalStatus!['counters'] as Map)['TCH']} · STF ${(_universalStatus!['counters'] as Map)['STF']}',
+              Text('Agla Serial Number: Students ${(_universalStatus!['counters'] as Map)['STU']} · Teachers ${(_universalStatus!['counters'] as Map)['TCH']} · Staff ${(_universalStatus!['counters'] as Map)['STF']}',
                 style: TextStyle(color: WindowsAppearance.foreground(Colors.white70),fontSize:11)),
             TextButton.icon(
               onPressed: _universalStatusLoading
@@ -25257,23 +25255,23 @@ class _AdvancedStudentUidSettingsPanelState
             TextField(
               controller: _uidStartController,
               enabled: !_uidEverActivated && !_uidMasterEnabled,
-              style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
+              style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
               decoration: _uidInput(
-                'Starting UID — Example: TEST-000001',
+                'Shuruati ID Format (jaise TEST-000001)',
                 Icons.tag_rounded,
               ),
             ),
             const SizedBox(height: 8),
             Text(
               _uidEverActivated
-                  ? 'Sequence locked. Next UID: ${_formatTestStudentUid(_uidPrefix, _uidPadding, _uidNextNumber)}'
-                  : 'Class 1 Roll 1 se numbering start hogi, phir Class/Roll order me aage badegi.',
-              style:  TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white38), fontSize: 10.5),
+                  ? 'Numbering lock ho chuki hai. Agli ID: ${_formatTestStudentUid(_uidPrefix, _uidPadding, _uidNextNumber)}'
+                  : 'Class 1 Roll 1 se numbering shuru hogi, phir Class aur Roll ke hisab se aage badhegi.',
+              style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white38), fontSize: 10.5),
             ),
             if (_uidLastIssued.isNotEmpty) ...[
               const SizedBox(height: 5),
               Text(
-                'Last issued TEST UID: $_uidLastIssued',
+                'Aakhiri di gayi ID: $_uidLastIssued',
                 style: TextStyle(fontFamily: 'Segoe UI', 
                   color: WindowsAppearance.foreground(Color(0xFF00D9A5)),
                   fontSize: 10.5,
@@ -25285,8 +25283,8 @@ class _AdvancedStudentUidSettingsPanelState
             _toggle(
               title: 'Enable Student UID',
               subtitle: _uidMasterEnabled
-                  ? 'TEST UID assignment active hai.'
-                  : 'ON karne par 20 sec warning + Admin Panel Password verification hoga.',
+                  ? 'Chalu hai: sabhi students ko unique ID mil rahi hai.'
+                  : 'Chalu karne ke liye Admin Password verify karna hoga.',
               value: _uidMasterEnabled,
               onChanged: _setUidMasterEnabled,
             ),
@@ -25294,8 +25292,8 @@ class _AdvancedStudentUidSettingsPanelState
             _toggle(
               title: 'Use Student UID for Fees',
               subtitle: _uidMasterEnabled
-                  ? 'ON: fee ledger TEST UID se link hoga.'
-                  : 'Pehle master Student UID ON karein.',
+                  ? 'Chalu hai: Fees record Student UID se juda rahega.'
+                  : 'Pehle upar Student UID chalu karein.',
               value: _uidFeesEnabled,
               enabled: _uidMasterEnabled,
               onChanged: (value) => _setUidFeatureFlag('feesEnabled', value),
@@ -25304,8 +25302,8 @@ class _AdvancedStudentUidSettingsPanelState
             _toggle(
               title: 'Show Student UID on ID Card',
               subtitle: _uidMasterEnabled
-                  ? 'ON: ID Card par same TEST UID dikhai dega.'
-                  : 'Pehle master Student UID ON karein.',
+                  ? 'Chalu hai: ID Card par Student UID print hoga.'
+                  : 'Pehle upar Student UID chalu karein.',
               value: _uidIdCardEnabled,
               enabled: _uidMasterEnabled,
               onChanged: (value) => _setUidFeatureFlag('idCardEnabled', value),

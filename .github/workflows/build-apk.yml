@@ -688,6 +688,7 @@ jobs:
         SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         GRADLE_OPTS: -Dorg.gradle.vfs.watch=false
+        SAARTHI_SCHOOL_CLOUD_URL: ${{ vars.SAARTHI_SCHOOL_CLOUD_URL || 'https://vidya-saarthi-school-cloud.vidya-saarthi-cscticket01.workers.dev/school-cloud' }}
       run: |
         if echo "${{ github.event.head_commit.message }}" | grep -q '\[android-patch\]'; then
           shorebird patch android -t lib/main_android.dart \
@@ -696,7 +697,8 @@ jobs:
             --dart-define=APP_BUILD=${{ github.run_number }} \
             --dart-define=APP_PLATFORM="android" \
             --dart-define=APP_VERSION_CODE="${{ github.run_number }}" \
-            --dart-define=APP_VERSION_NAME="1.0.${{ github.run_number }}"
+            --dart-define=APP_VERSION_NAME="1.0.${{ github.run_number }}" \
+            --dart-define=SAARTHI_SCHOOL_CLOUD_URL="$SAARTHI_SCHOOL_CLOUD_URL"
         else
           shorebird release android --artifact apk -t lib/main_android.dart \
             --build-name="1.0.${{ github.run_number }}" \
@@ -705,7 +707,8 @@ jobs:
             --dart-define=APP_BUILD=${{ github.run_number }} \
             --dart-define=APP_PLATFORM="android" \
             --dart-define=APP_VERSION_CODE="${{ github.run_number }}" \
-            --dart-define=APP_VERSION_NAME="1.0.${{ github.run_number }}"
+            --dart-define=APP_VERSION_NAME="1.0.${{ github.run_number }}" \
+            --dart-define=SAARTHI_SCHOOL_CLOUD_URL="$SAARTHI_SCHOOL_CLOUD_URL"
         fi
     - name: Build Vidya Saarthi Release APK
       if: steps.shorebird_cfg.outputs.enabled != 'true'
@@ -713,6 +716,7 @@ jobs:
       env:
         ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         GRADLE_OPTS: -Dorg.gradle.vfs.watch=false
+        SAARTHI_SCHOOL_CLOUD_URL: ${{ vars.SAARTHI_SCHOOL_CLOUD_URL || 'https://vidya-saarthi-school-cloud.vidya-saarthi-cscticket01.workers.dev/school-cloud' }}
       run: |
         flutter build apk -t lib/main_android.dart \
           --release \
@@ -722,7 +726,8 @@ jobs:
           --build-number="${{ github.run_number }}" \
           --dart-define=APP_PLATFORM="android" \
           --dart-define=APP_VERSION_CODE="${{ github.run_number }}" \
-          --dart-define=APP_VERSION_NAME="1.0.${{ github.run_number }}"
+          --dart-define=APP_VERSION_NAME="1.0.${{ github.run_number }}" \
+          --dart-define=SAARTHI_SCHOOL_CLOUD_URL="$SAARTHI_SCHOOL_CLOUD_URL"
     - name: Verify APK
       shell: bash
       run: |

@@ -105,7 +105,8 @@ class ManagementPassSession {
   static const _deviceKey = 'vs_mobile_device';
   static const String _endpoint = String.fromEnvironment(
     'SAARTHI_SCHOOL_CLOUD_URL',
-    defaultValue: 'https://saarthi-oauth-staging.onrender.com/school-cloud',
+    defaultValue:
+        'https://vidya-saarthi-school-cloud.vidya-saarthi-cscticket01.workers.dev/school-cloud',
   );
 
   final FlutterSecureStorage _secure = const FlutterSecureStorage();

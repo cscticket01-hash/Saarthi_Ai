@@ -652,7 +652,11 @@ class _SchoolLoginState extends State<_SchoolLogin> {
           if (options['required'] == true) {
             final masked = (options['maskedEmail'] as String? ?? '').trim();
             if (masked.isEmpty) {
-              setState(() => _maskedEmail = '');
+              setState(() {
+                _maskedEmail = '';
+                _error =
+                    'This student does not have a linked email ID. Link an email ID first to generate an OTP, or use Get Code from School.';
+              });
               return;
             }
             final sent = await session.emailLoginChallenge(
@@ -996,18 +1000,19 @@ class _SchoolLoginState extends State<_SchoolLogin> {
                       ),
                     ],
                   ] else ...[
-                    if (_link!.managed) ...[
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : () => _login(schoolCode: true),
-                        icon: const Icon(Icons.qr_code_2),
-                        label: const Text('Get Code from School'),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (_otpRequestId != null && !_schoolCode)
+                    if (_otpRequestId != null)
                       TextButton(
-                        onPressed: _busy ? null : () => _login(resend: true),
-                        child: const Text('Resend email code'),
+                        onPressed: _busy
+                            ? null
+                            : () => _login(
+                                  resend: true,
+                                  schoolCode: _schoolCode,
+                                ),
+                        child: Text(
+                          _schoolCode
+                              ? 'Resend school code'
+                              : 'Resend email code',
+                        ),
                       ),
                     FilledButton(
                       onPressed: _busy ? null : () => _login(),

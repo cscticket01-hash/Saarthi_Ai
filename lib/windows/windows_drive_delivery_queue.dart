@@ -395,6 +395,7 @@ class WindowsDriveDeliveryQueue {
     bool Function()? canAdmit,
     DateTime Function()? clock,
     VoidCallback? onLocalSettlement,
+    bool force = false,
   }) async {
     if (_busy || canAdmit?.call() == false) return;
     final now = clock ?? DateTime.now;
@@ -423,8 +424,9 @@ class WindowsDriveDeliveryQueue {
               return item['schoolId'] == school &&
                   item['liveProtocol'] == 1 && item['edgeDeliveryVersion'] != 1 &&
                   item['state'] == 'pending' &&
-                  (item['nextPollAt'] as num? ?? 0) <=
-                      now().millisecondsSinceEpoch;
+                  (force ||
+                      (item['nextPollAt'] as num? ?? 0) <=
+                          now().millisecondsSinceEpoch);
             }).toList()..sort(
               (a, b) => (a.data()['nextPollAt'] as num? ?? 0).compareTo(
                 b.data()['nextPollAt'] as num? ?? 0,
@@ -527,7 +529,7 @@ class WindowsDriveDeliveryQueue {
           final v = row.data();
           return v['schoolId'] == school && v['edgeDeliveryVersion'] == 1 &&
               v['state'] == 'pending' &&
-              (v['nextPollAt'] as num? ?? 0) <= now().millisecondsSinceEpoch;
+              (force || (v['nextPollAt'] as num? ?? 0) <= now().millisecondsSinceEpoch);
         }).toList()..sort((a,b) =>
             (a.data()['nextPollAt'] as num? ?? 0)
                 .compareTo(b.data()['nextPollAt'] as num? ?? 0));

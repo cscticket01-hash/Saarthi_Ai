@@ -1558,11 +1558,17 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
             builder: (context, _) { WindowsAppearance.watch(context); return  Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: FilledButton.icon(
-                onPressed: busy || db.activeProfileId != origin
+                onPressed: busy ||
+                        db.activeProfileId != origin ||
+                        (syncCommandRunning &&
+                            !engine.isPaused &&
+                            ((engine.details.value['pending'] as num? ?? 0) <=
+                                0))
                     ? null
                     : () =>
                           (engine.isSyncing || syncCommandRunning) &&
-                              ((engine.details.value['pending'] as num? ?? 0) > 0) &&
+                              ((engine.details.value['pending'] as num? ?? 0) >
+                                  0) &&
                               !engine.isPaused
                           ? _run(
                               () => (widget.pauseRequest ?? engine.pauseSync)(
@@ -1570,18 +1576,31 @@ class _WindowsSyncControlCenterState extends State<WindowsSyncControlCenter> {
                               ),
                             )
                           : _startManualSync(),
-                icon: Icon(
-                  (engine.isSyncing || syncCommandRunning) &&
-                          ((engine.details.value['pending'] as num? ?? 0) > 0) &&
-                          !engine.isPaused
-                      ? Icons.pause
-                      : Icons.sync,
-                ),
+                icon:
+                    syncCommandRunning &&
+                        !engine.isPaused &&
+                        ((engine.details.value['pending'] as num? ?? 0) <= 0)
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        (engine.isSyncing || syncCommandRunning) &&
+                                ((engine.details.value['pending'] as num? ??
+                                        0) >
+                                    0) &&
+                                !engine.isPaused
+                            ? Icons.pause
+                            : Icons.sync,
+                      ),
                 label: Text(
                   (engine.isSyncing || syncCommandRunning) &&
                           ((engine.details.value['pending'] as num? ?? 0) > 0) &&
                           !engine.isPaused
                       ? 'Pause Sync'
+                      : syncCommandRunning && !engine.isPaused
+                      ? 'Syncing...'
                       : 'Sync Now',
                 ),
               ),

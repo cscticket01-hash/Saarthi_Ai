@@ -7,11 +7,27 @@
   "vars": {
     "FIREBASE_PROJECT_ID": "saarthi-ai-df12b",
     "ALLOWED_ORIGINS": "https://vidyasaarthi.pages.dev,https://vidyasaarthi.web.app,http://localhost:8787,http://127.0.0.1:8787",
-    "LEGACY_UPSTREAM_URL": "https://saarthi-oauth-staging.onrender.com/school-cloud"
+    "SAARTHI_CF_SYNC_URL": "https://vidya-saarthi-sync.vidya-saarthi-cscticket01.workers.dev"
   },
   "ai": {
     "binding": "AI"
   },
+  "services": [
+    {
+      "binding": "SYNC_WORKER",
+      "service": "vidya-saarthi-sync"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "ID_LIBRARY_R2",
+      "bucket_name": "saarthi-id-library-prod"
+    },
+    {
+      "binding": "SYNC_R2",
+      "bucket_name": "saarthi-sync-r2-prod"
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

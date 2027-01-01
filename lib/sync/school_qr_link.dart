@@ -99,7 +99,11 @@ class SchoolLink {
       String person;
       try { person = utf8.decode(base64Url.decode(base64Url.normalize(parts[3])), allowMalformed:false); }
       catch (_) { throw const SchoolQrException('Invalid compact person ID.'); }
-      const endpoint = String.fromEnvironment('SAARTHI_SCHOOL_CLOUD_URL', defaultValue:'https://saarthi-oauth-staging.onrender.com/school-cloud');
+      const endpoint = String.fromEnvironment(
+        'SAARTHI_SCHOOL_CLOUD_URL',
+        defaultValue:
+            'https://vidya-saarthi-school-cloud.vidya-saarthi-cscticket01.workers.dev/school-cloud',
+      );
       final validated = parse(jsonEncode({'app':'VIDYA_SAARTHI','v':2,'managed':true,
         'schoolId':'vs-${parts[1]}','centralEndpoint':endpoint,'type':_roleFromCode(parts[2]),
         'personId':person,'linkToken':parts[4]}));
@@ -115,7 +119,11 @@ class SchoolLink {
       final id=d['schoolId']?.toString()??'',endpoint=d['centralEndpoint']?.toString()??'';
       final issue=d['cardIssueId']?.toString()??'';
       if(issue.isNotEmpty&&!RegExp(r'^[a-f0-9]{64}$').hasMatch(issue))throw const SchoolQrException('Invalid issued card identity.');
-      const allowed=String.fromEnvironment('SAARTHI_SCHOOL_CLOUD_URL', defaultValue:'https://saarthi-oauth-staging.onrender.com/school-cloud');
+      const allowed = String.fromEnvironment(
+        'SAARTHI_SCHOOL_CLOUD_URL',
+        defaultValue:
+            'https://vidya-saarthi-school-cloud.vidya-saarthi-cscticket01.workers.dev/school-cloud',
+      );
       final role=d['type']?.toString()??'',person=d['personId']?.toString()??'',token=d['linkToken']?.toString()??'';
       if (role == 'school') throw const SchoolQrException('Scan a school member ID card. A school setup QR cannot be used for attendance.', 'WRONG_QR_KIND');
       if (endpoint != allowed) throw const SchoolQrException('This card belongs to a different server environment. Use the app supplied by the issuing school; do not replace the card.', 'SERVER_ENVIRONMENT_MISMATCH');

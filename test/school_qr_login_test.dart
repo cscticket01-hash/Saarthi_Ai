@@ -212,7 +212,7 @@ void main() {
     for(final entry in codes.entries){
       final stable='p-${List.filled(64,'a').join()}';
       final fields=<String,dynamic>{'managed':true,'schoolId':'vs-${List.filled(32,'a').join()}',
-        'centralEndpoint':'https://saarthi-oauth-staging.onrender.com/school-cloud',
+        'centralEndpoint':'https://vidya-saarthi-school-cloud.vidya-saarthi-cscticket01.workers.dev/school-cloud',
         'type':entry.key,'personId':stable,'linkToken':List.filled(43,entry.value).join()};
       final raw=SchoolLink.encodeCompact(fields),link=SchoolLink.parse(raw);
       expect(raw,startsWith('VS3|'));expect(raw.split('|')[2],entry.value);
