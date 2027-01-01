@@ -15,6 +15,7 @@ import 'sync/notice_time.dart';
 import 'windows/windows_notice_action_menu.dart';
 import 'windows/windows_payment_confirmation.dart';
 import 'windows/windows_person_avatar.dart';
+import 'shared/aadhaar_validator.dart';
 import 'shared/india_address_fields.dart';
 import 'shared/search_debouncer.dart';
 import 'shared/app_resilience.dart' hide SearchDebouncer;
@@ -17946,7 +17947,7 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                             return;
                           }
                           final aadhaarText = aadhaarCtrl.text.trim();
-                          if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+                          if (aadhaarText.isNotEmpty && !AadhaarValidator.isValid(aadhaarText)) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(content: Text('Enter a valid 12-digit Aadhaar Number.')),
                             );
@@ -19466,7 +19467,7 @@ class _AddTeacherScreenState
       return;
     }
     final aadhaarText = _aadhaarCtrl.text.trim();
-    if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+    if (aadhaarText.isNotEmpty && !AadhaarValidator.isValid(aadhaarText)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Enter a valid 12-digit Aadhaar Number.')),
       );
@@ -20624,7 +20625,7 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                             return;
                           }
                           final aadhaarText = aadhaarCtrl.text.trim();
-                          if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+                          if (aadhaarText.isNotEmpty && !AadhaarValidator.isValid(aadhaarText)) {
                             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                               backgroundColor: WindowsAppearance.background(Colors.redAccent),
                               content: const Text('Enter a valid 12-digit Aadhaar Number.'),
@@ -21813,7 +21814,7 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                 return;
                               }
                               final aadhaarText = aadhaarCtrl.text.trim();
-                              if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+                              if (aadhaarText.isNotEmpty && !AadhaarValidator.isValid(aadhaarText)) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(content: Text('Enter a valid 12-digit Aadhaar Number.')));
                                 return;

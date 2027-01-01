@@ -8,6 +8,7 @@ import 'windows_gender_ratio.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'windows_appearance.dart';
+import '../shared/aadhaar_validator.dart';
 import '../shared/india_address_fields.dart';
 import '../windows_connect/school_drive_images.dart';
 import 'windows_document_templates.dart';
@@ -1042,6 +1043,12 @@ class _WindowsManagementAccessScreenState
                             setDlg(() => err = '$e');
                             return;
                           }
+                        }
+                        final cleanAadhaarCheck = aadhaarCtrl.text.trim();
+                        if (cleanAadhaarCheck.isNotEmpty &&
+                            !AadhaarValidator.isValid(cleanAadhaarCheck)) {
+                          setDlg(() => err = 'Enter a valid 12-digit Aadhaar Number.');
+                          return;
                         }
                         Navigator.pop(ctx, true);
                       },

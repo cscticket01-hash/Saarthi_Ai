@@ -7,6 +7,7 @@ import 'windows_employment_salary_profile.dart';
 import 'windows_admin_security.dart';
 import 'windows_school_identity.dart';
 import 'windows_appearance.dart';
+import '../shared/aadhaar_validator.dart';
 import '../shared/india_address_fields.dart';
 import 'windows_document_templates.dart';
 
@@ -903,7 +904,7 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                           final datesProblem = validateTeacherOptionalFields(email: email.text.trim(), birthDate: birth.text, joiningDate: joining.text, previous: existing);
                           if (datesProblem != null) throw FormatException(datesProblem);
                           final aadhaarText = aadhaar.text.trim();
-                          if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+                          if (aadhaarText.isNotEmpty && !AadhaarValidator.isValid(aadhaarText)) {
                             throw const FormatException('Enter a valid 12-digit Aadhaar Number.');
                           }
                           final panText = pan.text.trim().toUpperCase();
