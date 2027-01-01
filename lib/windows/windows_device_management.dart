@@ -180,6 +180,19 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
         for(final row in devices) if(incoming.containsKey(row['deviceIdentity'])) incoming.remove(row['deviceIdentity'])!,
         ...incoming.values,
       ]);
+      if (pendingRevoke != null && cacheScope != null) {
+        final target = incoming[pendingRevoke];
+        final done = target == null ||
+            (pendingActionKind == 'block' && target['status'] == 'blocked') ||
+            (pendingActionKind == 'unblock' && target['status'] != 'blocked') ||
+            ((pendingActionKind ?? 'revoke') == 'revoke' && target['status'] != 'active');
+        if (done) {
+          try { await WindowsDeviceDirectoryCache.setPendingRevoke(cacheScope!, null); } catch (_) {}
+          if (mounted && session == ManagedSchoolSession.changed.value && generation == readGeneration) {
+            setState(() { pendingRevoke = null; pendingActionKind = null; });
+          }
+        }
+      }
       if (!mounted || session != ManagedSchoolSession.changed.value || generation!=readGeneration) return;
       setState(() {
         serverTime = response['serverTime'] is int ? response['serverTime'] as int : null;
@@ -268,7 +281,15 @@ class _WindowsDeviceManagementState extends State<WindowsDeviceManagement>
         await WindowsDeviceDirectoryCache.setPendingRevoke(cacheScope!, null);
       }
       if (!mounted || session != ManagedSchoolSession.changed.value) return;
-      setState(() { busy = false; revoking=false; verified = false;
+      final updatedDevice = Map<String, dynamic>.from(result['device'] as Map);
+      setState(() {
+        busy = false;
+        revoking = false;
+        verified = false;
+        devices = [
+          for (final d in devices)
+            if (d['deviceIdentity'] == identity) {...d, ...updatedDevice} else d,
+        ];
         if (pendingRevoke == identity) { pendingRevoke = null; pendingActionKind = null; }
       });
       await load(silent:true);

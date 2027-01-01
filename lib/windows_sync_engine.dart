@@ -3774,6 +3774,8 @@ class WindowsSyncEngine with WidgetsBindingObserver {
     try {
       await SchoolCloudEngine.current.verify();
       await syncNow();
+      await _refreshDriveDeliveries();
+      await refreshDetails();
     } finally {
       _manualSync = false;
     }
