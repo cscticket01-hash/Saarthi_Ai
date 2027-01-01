@@ -68,11 +68,24 @@ function istMinutes(ms = Date.now()) {
 }
 
 function normalizeDob(raw) {
+  if (raw && typeof raw === 'object') {
+    if (typeof raw.__vsTimestamp === 'string') return normalizeDob(raw.__vsTimestamp);
+    if (typeof raw._seconds === 'number') {
+      return new Date(raw._seconds * 1000 + 19800000).toISOString().slice(0, 10);
+    }
+  }
   const s = String(raw || '').trim();
   const m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return iso ? iso[0] : s.toLowerCase();
+  if (iso) return iso[0];
+  if (s) {
+    const parsed = Date.parse(s);
+    if (Number.isFinite(parsed)) {
+      return new Date(parsed + 19800000).toISOString().slice(0, 10);
+    }
+  }
+  return s.toLowerCase();
 }
 
 function classNumber(value) {

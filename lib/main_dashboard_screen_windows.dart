@@ -2031,7 +2031,15 @@ Future<Object?> _showWindowsAdminDrawer(BuildContext context, {
                 ? () => navigator.pop(_WindowsAdminDrawerAction.analytics)
                 : null,
             onLogout: () => navigator.pop(_WindowsAdminDrawerAction.logout),
-            onSelected: (page) => navigator.pop(page)),
+            onSelected: (page) {
+              if (page == WindowsAdminPage.dashboard &&
+                  activePage != null &&
+                  activePage != WindowsAdminPage.dashboard) {
+                Navigator.of(context).popUntil((r) => r.isFirst);
+                return;
+              }
+              navigator.pop(page);
+            }),
           ),
         ),
       ),
@@ -20482,27 +20490,49 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                               ),
                               const SizedBox(height: 10),
                               districtField,
-                              if (helperText != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Text(helperText, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, color: WindowsAppearance.foreground(Colors.white54))),
-                                ),
                               const SizedBox(height: 10),
                               Row(
                                 children: [
                                   Expanded(
-                                    child: TextField(
-                                      controller: religionCtrl,
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      initialValue: const ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'].contains(religionCtrl.text.trim())
+                                          ? religionCtrl.text.trim()
+                                          : null,
+                                      dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
                                       style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                                       decoration: _inputDecoration('Religion'),
+                                      items: const [
+                                        DropdownMenuItem(value: 'Hindu', child: Text('Hindu')),
+                                        DropdownMenuItem(value: 'Muslim', child: Text('Muslim')),
+                                        DropdownMenuItem(value: 'Christian', child: Text('Christian')),
+                                        DropdownMenuItem(value: 'Sikh', child: Text('Sikh')),
+                                        DropdownMenuItem(value: 'Buddhist', child: Text('Buddhist')),
+                                        DropdownMenuItem(value: 'Jain', child: Text('Jain')),
+                                        DropdownMenuItem(value: 'Other', child: Text('Other')),
+                                      ],
+                                      onChanged: isSaving ? null : (v) => setDlgState(() => religionCtrl.text = v ?? ''),
                                     ),
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
-                                    child: TextField(
-                                      controller: casteCtrl,
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      initialValue: const ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'].contains(casteCtrl.text.trim())
+                                          ? casteCtrl.text.trim()
+                                          : null,
+                                      dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
                                       style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                                       decoration: _inputDecoration('Caste'),
+                                      items: const [
+                                        DropdownMenuItem(value: 'General', child: Text('General')),
+                                        DropdownMenuItem(value: 'OBC', child: Text('OBC')),
+                                        DropdownMenuItem(value: 'SC', child: Text('SC')),
+                                        DropdownMenuItem(value: 'ST', child: Text('ST')),
+                                        DropdownMenuItem(value: 'EWS', child: Text('EWS')),
+                                        DropdownMenuItem(value: 'Other', child: Text('Other')),
+                                      ],
+                                      onChanged: isSaving ? null : (v) => setDlgState(() => casteCtrl.text = v ?? ''),
                                     ),
                                   ),
                                 ],
@@ -21664,27 +21694,49 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                               ),
                               const SizedBox(height: 10),
                               districtField,
-                              if (helperText != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Text(helperText, style: TextStyle(fontFamily: 'Segoe UI', fontSize: 11, color: WindowsAppearance.foreground(Colors.white54))),
-                                ),
                               const SizedBox(height: 10),
                               Row(
                                 children: [
                                   Expanded(
-                                    child: TextField(
-                                      controller: religionCtrl,
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      initialValue: const ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'].contains(religionCtrl.text.trim())
+                                          ? religionCtrl.text.trim()
+                                          : null,
+                                      dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
                                       style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                                       decoration: _dialogInput('Religion'),
+                                      items: const [
+                                        DropdownMenuItem(value: 'Hindu', child: Text('Hindu')),
+                                        DropdownMenuItem(value: 'Muslim', child: Text('Muslim')),
+                                        DropdownMenuItem(value: 'Christian', child: Text('Christian')),
+                                        DropdownMenuItem(value: 'Sikh', child: Text('Sikh')),
+                                        DropdownMenuItem(value: 'Buddhist', child: Text('Buddhist')),
+                                        DropdownMenuItem(value: 'Jain', child: Text('Jain')),
+                                        DropdownMenuItem(value: 'Other', child: Text('Other')),
+                                      ],
+                                      onChanged: saving ? null : (v) => setDialogState(() => religionCtrl.text = v ?? ''),
                                     ),
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
-                                    child: TextField(
-                                      controller: casteCtrl,
+                                    child: DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      initialValue: const ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'].contains(casteCtrl.text.trim())
+                                          ? casteCtrl.text.trim()
+                                          : null,
+                                      dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
                                       style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
                                       decoration: _dialogInput('Caste'),
+                                      items: const [
+                                        DropdownMenuItem(value: 'General', child: Text('General')),
+                                        DropdownMenuItem(value: 'OBC', child: Text('OBC')),
+                                        DropdownMenuItem(value: 'SC', child: Text('SC')),
+                                        DropdownMenuItem(value: 'ST', child: Text('ST')),
+                                        DropdownMenuItem(value: 'EWS', child: Text('EWS')),
+                                        DropdownMenuItem(value: 'Other', child: Text('Other')),
+                                      ],
+                                      onChanged: saving ? null : (v) => setDialogState(() => casteCtrl.text = v ?? ''),
                                     ),
                                   ),
                                 ],
