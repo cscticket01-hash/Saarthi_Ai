@@ -59,6 +59,8 @@ export 'windows_sync_recovery.dart' show IdCardPreparationFailure;
 class WindowsDocumentTemplates {
   static const manifestName = 'School ID • Manifest Front + Back';
   static const plainSelection = 'plain';
+  static final Map<String, IdCardManifest> _manifestCache = {};
+  static final Map<String, Map<String, Uint8List>> _backgroundsCache = {};
   static bool financialKind(String kind) =>
       const {'receipt', 'reportCard', 'payslip'}.contains(kind);
   static bool personKind(String kind) =>
@@ -179,8 +181,12 @@ class WindowsDocumentTemplates {
       throw StateError('Selected template is not for this person category.');
     final manifestFuture = reviewed != null
         ? Future<IdCardManifest>.value(reviewed)
-        : entry.manifest();
-    final backgroundsFuture = entry.backgrounds();
+        : _manifestCache.containsKey(templateId)
+            ? Future<IdCardManifest>.value(_manifestCache[templateId]!)
+            : entry.manifest().then((m) => _manifestCache[templateId] = m);
+    final backgroundsFuture = _backgroundsCache.containsKey(templateId)
+        ? Future<Map<String, Uint8List>>.value(_backgroundsCache[templateId]!)
+        : entry.backgrounds().then((b) => _backgroundsCache[templateId] = b);
     final loaded = await Future.wait<Object>([manifestFuture, backgroundsFuture]);
     final manifest = loaded[0] as IdCardManifest;
     final backgrounds = loaded[1] as Map<String, Uint8List>;

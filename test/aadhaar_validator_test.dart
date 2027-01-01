@@ -13,8 +13,16 @@ void main() {
     expect(AadhaarValidator.isValid('034123412346'), isFalse);
     expect(AadhaarValidator.isValid('134123412346'), isFalse);
 
-    // Wrong length or non-digits.
+    // Wrong length or non-digits or identical digits.
     expect(AadhaarValidator.isValid('12345'), isFalse);
     expect(AadhaarValidator.isValid('23412341234a'), isFalse);
+    expect(AadhaarValidator.isValid('222222222222'), isFalse);
+
+    // Inline UI errorText messages.
+    expect(AadhaarValidator.errorText(''), isNull);
+    expect(AadhaarValidator.errorText('234123412346'), isNull);
+    expect(AadhaarValidator.errorText('12345'), contains('0 or 1'));
+    expect(AadhaarValidator.errorText('23456'), contains('12 digits'));
+    expect(AadhaarValidator.errorText('234123412345'), contains('Verhoeff checksum'));
   });
 }

@@ -27,15 +27,32 @@ class AadhaarValidator {
   ];
 
   /// Returns `true` when [raw] is a valid 12-digit Aadhaar number (starts with
-  /// 2-9 and satisfies the UIDAI Verhoeff checksum).
+  /// 2-9, not all identical digits, and satisfies the UIDAI Verhoeff checksum).
   static bool isValid(String raw) {
     final digits = raw.trim();
     if (!RegExp(r'^[2-9][0-9]{11}$').hasMatch(digits)) return false;
+    if (digits.split('').toSet().length == 1) return false;
     var c = 0;
     for (var i = 0; i < digits.length; i++) {
       final digit = digits.codeUnitAt(digits.length - 1 - i) - 48;
       c = _d[c][_p[i % 8][digit]];
     }
     return c == 0;
+  }
+
+  /// Inline UI error message for optional Aadhaar text fields.
+  static String? errorText(String raw) {
+    final digits = raw.trim();
+    if (digits.isEmpty) return null;
+    if (digits.startsWith('0') || digits.startsWith('1')) {
+      return 'Aadhaar cannot start with 0 or 1';
+    }
+    if (!RegExp(r'^[0-9]{12}$').hasMatch(digits)) {
+      return 'Enter 12 digits (${digits.length}/12)';
+    }
+    if (!isValid(digits)) {
+      return 'Invalid Aadhaar (Verhoeff checksum failed)';
+    }
+    return null;
   }
 }

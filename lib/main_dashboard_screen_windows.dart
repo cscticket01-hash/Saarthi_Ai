@@ -15,6 +15,7 @@ import 'sync/notice_time.dart';
 import 'windows/windows_notice_action_menu.dart';
 import 'windows/windows_payment_confirmation.dart';
 import 'windows/windows_person_avatar.dart';
+import 'shared/aadhaar_input_field.dart';
 import 'shared/aadhaar_validator.dart';
 import 'shared/india_address_fields.dart';
 import 'shared/search_debouncer.dart';
@@ -17770,15 +17771,15 @@ errorBuilder: (_, __, ___) => _teacherFallback(
                                     decoration: input('Email Address', Icons.email_outlined),
                                   ),
                                   const SizedBox(height: 10),
-                                  TextField(
+                                  AadhaarInputField(
                                     controller: aadhaarCtrl,
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(12),
-                                    ],
                                     style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                                    decoration: input('Aadhaar Number', Icons.credit_card_outlined),
+                                    decorationBuilder: (err, valid) => input('Aadhaar Number', Icons.credit_card_outlined).copyWith(
+                                      errorText: err,
+                                      suffixIcon: valid
+                                          ? const Icon(Icons.verified_outlined, color: Color(0xFF00D9A5), size: 18)
+                                          : null,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -19974,15 +19975,15 @@ class _AddTeacherScreenState
                             decoration: _field('Email Address', Icons.email_outlined),
                           ),
                           const SizedBox(height: 10),
-                          TextField(
+                          AadhaarInputField(
                             controller: _aadhaarCtrl,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                              LengthLimitingTextInputFormatter(12),
-                            ],
                             style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                            decoration: _field('Aadhaar Number', Icons.credit_card_outlined),
+                            decorationBuilder: (err, valid) => _field('Aadhaar Number', Icons.credit_card_outlined).copyWith(
+                              errorText: err,
+                              suffixIcon: valid
+                                  ? const Icon(Icons.verified_outlined, color: Color(0xFF00D9A5), size: 18)
+                                  : null,
+                            ),
                           ),
                           const SizedBox(height: 10),
                           TextField(
@@ -20539,15 +20540,15 @@ class _AllStudentsListScreenState extends State<AllStudentsListScreen> {
                                 ],
                               ),
                               const SizedBox(height: 10),
-                              TextField(
+                              AadhaarInputField(
                                 controller: aadhaarCtrl,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(12),
-                                ],
                                 style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                                decoration: _inputDecoration('Aadhaar Number'),
+                                decorationBuilder: (err, valid) => _inputDecoration('Aadhaar Number').copyWith(
+                                  errorText: err,
+                                  suffixIcon: valid
+                                      ? const Icon(Icons.verified_outlined, color: Color(0xFF00D9A5), size: 18)
+                                      : null,
+                                ),
                               ),
                               const SizedBox(height: 10),
                               TextField(
@@ -21743,15 +21744,15 @@ errorBuilder: (_, __, ___) =>  ColoredBox(
                                 ],
                               ),
                               const SizedBox(height: 10),
-                              TextField(
+                              AadhaarInputField(
                                 controller: aadhaarCtrl,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                  LengthLimitingTextInputFormatter(12),
-                                ],
                                 style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white)),
-                                decoration: _dialogInput('Aadhaar Number'),
+                                decorationBuilder: (err, valid) => _dialogInput('Aadhaar Number').copyWith(
+                                  errorText: err,
+                                  suffixIcon: valid
+                                      ? const Icon(Icons.verified_outlined, color: Color(0xFF00D9A5), size: 18)
+                                      : null,
+                                ),
                               ),
                               const SizedBox(height: 10),
                               TextField(

@@ -8,6 +8,7 @@ import 'windows_gender_ratio.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'windows_appearance.dart';
+import '../shared/aadhaar_input_field.dart';
 import '../shared/aadhaar_validator.dart';
 import '../shared/india_address_fields.dart';
 import '../windows_connect/school_drive_images.dart';
@@ -722,15 +723,15 @@ class _WindowsManagementAccessScreenState
                                   religionCasteSplit,
                                   const SizedBox(width: 12),
                                   Expanded(
-                                    child: TextField(
+                                    child: AadhaarInputField(
                                       controller: aadhaarCtrl,
-                                      keyboardType: TextInputType.number,
-                                      inputFormatters: [
-                                        FilteringTextInputFormatter.digitsOnly,
-                                        LengthLimitingTextInputFormatter(12),
-                                      ],
-                                      decoration: const InputDecoration(
-                                          labelText: 'Aadhaar Number'),
+                                      decorationBuilder: (err, valid) => InputDecoration(
+                                        labelText: 'Aadhaar Number',
+                                        errorText: err,
+                                        suffixIcon: valid
+                                            ? const Icon(Icons.verified_outlined, color: Color(0xFF00D9A5), size: 18)
+                                            : null,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: 12),

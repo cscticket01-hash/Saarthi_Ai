@@ -123,7 +123,7 @@ class GoogleAuthorization {
           request.response.write(
             '<!doctype html><html><head><title>Vidya Saarthi Sign-In Complete</title></head>'
             '<body style="font-family:Segoe UI,sans-serif;background:#0b141a;color:#00d9a5;padding:32px">'
-            '<h3>Google sign-in complete!</h3><p style="color:#fff">Returning to Vidya Saarthi automatically...</p>'
+            '<h3>Google permission received</h3><p style="color:#fff">Verifying connection in Vidya Saarthi...</p>'
             '<script>setTimeout(function(){window.close();},400);</script></body></html>',
           );
           if (Platform.isWindows) {
@@ -336,8 +336,8 @@ public static class WinMove {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 }
 "@
-for (\$i = 0; \$i -lt 5; \$i++) {
-  Start-Sleep -Milliseconds 250
+for (\$i = 0; \$i -lt 20; \$i++) {
+  Start-Sleep -Milliseconds 50
   \$wins = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object {
     \$_.MainWindowHandle -ne [IntPtr]::Zero -and (
       \$_.MainWindowTitle -like '*Google*' -or

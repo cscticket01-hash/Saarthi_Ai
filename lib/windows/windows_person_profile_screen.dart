@@ -10,6 +10,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../shared/aadhaar_input_field.dart';
+import '../shared/aadhaar_validator.dart';
 import '../shared/india_address_fields.dart';
 import 'windows_appearance.dart';
 import 'windows_gender_ratio.dart';
@@ -620,6 +622,7 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
     final rollCtrl = TextEditingController(text: (_person['rollNo'] ?? '').toString().toUpperCase());
     final fatherCtrl = TextEditingController(text: (_person['fatherName'] ?? _person['parentName'] ?? '').toString().toUpperCase());
     final motherCtrl = TextEditingController(text: (_person['motherName'] ?? '').toString().toUpperCase());
+    final customFeeCtrl = TextEditingController(text: (_person['customMonthlyFee'] ?? '').toString());
 
     final designationCtrl = TextEditingController(
       text: (_person['designation']?.toString().trim().isNotEmpty == true)
@@ -883,29 +886,63 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                                   Row(
                                     children: [
                                       Expanded(
-                                        child: TextField(
-                                          controller: religionCtrl,
+                                        child: DropdownButtonFormField<String>(
+                                          isExpanded: true,
+                                          initialValue: const ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other'].contains(religionCtrl.text.trim())
+                                              ? religionCtrl.text.trim()
+                                              : null,
+                                          dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
                                           decoration: const InputDecoration(labelText: 'Religion'),
+                                          items: const [
+                                            DropdownMenuItem(value: 'Hindu', child: Text('Hindu')),
+                                            DropdownMenuItem(value: 'Muslim', child: Text('Muslim')),
+                                            DropdownMenuItem(value: 'Christian', child: Text('Christian')),
+                                            DropdownMenuItem(value: 'Sikh', child: Text('Sikh')),
+                                            DropdownMenuItem(value: 'Buddhist', child: Text('Buddhist')),
+                                            DropdownMenuItem(value: 'Jain', child: Text('Jain')),
+                                            DropdownMenuItem(value: 'Other', child: Text('Other')),
+                                          ],
+                                          onChanged: (v) => setDlg(() => religionCtrl.text = v ?? ''),
                                         ),
                                       ),
                                       const SizedBox(width: 10),
                                       Expanded(
-                                        child: TextField(
-                                          controller: casteCtrl,
+                                        child: DropdownButtonFormField<String>(
+                                          isExpanded: true,
+                                          initialValue: const ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'].contains(casteCtrl.text.trim())
+                                              ? casteCtrl.text.trim()
+                                              : null,
+                                          dropdownColor: WindowsAppearance.resolve(const Color(0xFF1F2C34)),
                                           decoration: const InputDecoration(labelText: 'Caste'),
+                                          items: const [
+                                            DropdownMenuItem(value: 'General', child: Text('General')),
+                                            DropdownMenuItem(value: 'OBC', child: Text('OBC')),
+                                            DropdownMenuItem(value: 'SC', child: Text('SC')),
+                                            DropdownMenuItem(value: 'ST', child: Text('ST')),
+                                            DropdownMenuItem(value: 'EWS', child: Text('EWS')),
+                                            DropdownMenuItem(value: 'Other', child: Text('Other')),
+                                          ],
+                                          onChanged: (v) => setDlg(() => casteCtrl.text = v ?? ''),
                                         ),
                                       ),
                                     ],
                                   ),
                                   const SizedBox(height: 10),
-                                  TextField(
+                                  AadhaarInputField(
                                     controller: aadhaarCtrl,
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(12),
-                                    ],
-                                    decoration: const InputDecoration(labelText: 'Aadhaar Number'),
+                                    decorationBuilder: (err, valid) => InputDecoration(
+                                      labelText: 'Aadhaar Number',
+                                      errorText: err,
+                                      suffixIcon: valid
+                                          ? const Icon(Icons.verified_outlined, color: Color(0xFF00D9A5), size: 18)
+                                          : null,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: customFeeCtrl,
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    decoration: const InputDecoration(labelText: 'Custom Monthly Fee (Optional, ₹)'),
                                   ),
                                   if (helperText != null)
                                     Padding(
@@ -1043,14 +1080,15 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                                             decoration: const InputDecoration(labelText: 'Email Address'),
                                           ),
                                           const SizedBox(height: 10),
-                                          TextField(
+                                          AadhaarInputField(
                                             controller: aadhaarCtrl,
-                                            keyboardType: TextInputType.number,
-                                            inputFormatters: [
-                                              FilteringTextInputFormatter.digitsOnly,
-                                              LengthLimitingTextInputFormatter(12),
-                                            ],
-                                            decoration: const InputDecoration(labelText: 'Aadhaar Number'),
+                                            decorationBuilder: (err, valid) => InputDecoration(
+                                              labelText: 'Aadhaar Number',
+                                              errorText: err,
+                                              suffixIcon: valid
+                                                  ? const Icon(Icons.verified_outlined, color: Color(0xFF00D9A5), size: 18)
+                                                  : null,
+                                            ),
                                           ),
                                           const SizedBox(height: 10),
                                           TextField(
@@ -1340,14 +1378,15 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                                             decoration: const InputDecoration(labelText: 'Email Address (for OTP)'),
                                           ),
                                           const SizedBox(height: 10),
-                                          TextField(
+                                          AadhaarInputField(
                                             controller: aadhaarCtrl,
-                                            keyboardType: TextInputType.number,
-                                            inputFormatters: [
-                                              FilteringTextInputFormatter.digitsOnly,
-                                              LengthLimitingTextInputFormatter(12),
-                                            ],
-                                            decoration: const InputDecoration(labelText: 'Aadhaar Number'),
+                                            decorationBuilder: (err, valid) => InputDecoration(
+                                              labelText: 'Aadhaar Number',
+                                              errorText: err,
+                                              suffixIcon: valid
+                                                  ? const Icon(Icons.verified_outlined, color: Color(0xFF00D9A5), size: 18)
+                                                  : null,
+                                            ),
                                           ),
                                           const SizedBox(height: 10),
                                           TextField(
@@ -1536,11 +1575,25 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
                 return;
               }
               final aadhaarText = aadhaarCtrl.text.trim();
-              if (aadhaarText.isNotEmpty && !RegExp(r'^[0-9]{12}$').hasMatch(aadhaarText)) {
+              if (aadhaarText.isNotEmpty && !AadhaarValidator.isValid(aadhaarText)) {
                 ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(content: Text('Enter a valid 12-digit Aadhaar Number.')),
+                  const SnackBar(content: Text('Enter a valid 12-digit Aadhaar Number (Verhoeff checksum).')),
                 );
                 return;
+              }
+              if (widget.kind == WindowsPersonProfileKind.student) {
+                final rawCustomFee = customFeeCtrl.text.trim();
+                final parsedCustomFee = rawCustomFee.isEmpty ? null : double.tryParse(rawCustomFee);
+                if (rawCustomFee.isNotEmpty &&
+                    (parsedCustomFee == null ||
+                        !parsedCustomFee.isFinite ||
+                        parsedCustomFee <= 0 ||
+                        (parsedCustomFee * 100 - (parsedCustomFee * 100).round()).abs() > .000001)) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(content: Text('Enter a valid Custom Monthly Fee (> 0, max 2 decimals).')),
+                  );
+                  return;
+                }
               }
               final panText = panCtrl.text.trim().toUpperCase();
               if (widget.kind != WindowsPersonProfileKind.student &&
@@ -1623,6 +1676,10 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         'admissionDate': joiningCtrl.text.trim(),
         'joiningDate': joiningCtrl.text.trim(),
         'pinCode': pinCtrl.text.trim(),
+        if (customFeeCtrl.text.trim().isNotEmpty && double.tryParse(customFeeCtrl.text.trim()) != null)
+          'customMonthlyFee': double.parse(customFeeCtrl.text.trim())
+        else
+          'customMonthlyFee': FieldValue.delete(),
       } else if (widget.kind == WindowsPersonProfileKind.teacher) ...{
         'fatherName': toUpperPersonField(fatherCtrl.text),
         'designation': toUpperPersonField(designationCtrl.text),
@@ -1635,6 +1692,10 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         'dateOfBirth': dobCtrl.text.trim(),
         'joiningDate': joiningCtrl.text.trim(),
         'pinCode': pinCtrl.text.trim(),
+        if (customFeeCtrl.text.trim().isNotEmpty && double.tryParse(customFeeCtrl.text.trim()) != null)
+          'customMonthlyFee': double.parse(customFeeCtrl.text.trim())
+        else
+          'customMonthlyFee': FieldValue.delete(),
         'basicSalary': salaryBasicCtrl.text.trim(),
         'incrementType': incrementType.isEmpty ? 'No Increment' : incrementType,
         'incrementValue': incrementValueCtrl.text.trim(),
@@ -1649,6 +1710,10 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
         'dateOfBirth': dobCtrl.text.trim(),
         'joiningDate': joiningCtrl.text.trim(),
         'pinCode': pinCtrl.text.trim(),
+        if (customFeeCtrl.text.trim().isNotEmpty && double.tryParse(customFeeCtrl.text.trim()) != null)
+          'customMonthlyFee': double.parse(customFeeCtrl.text.trim())
+        else
+          'customMonthlyFee': FieldValue.delete(),
         'basicSalary': salaryBasicCtrl.text.trim(),
         'incrementType': incrementType.isEmpty ? 'No Increment' : incrementType,
         'incrementValue': incrementValueCtrl.text.trim(),

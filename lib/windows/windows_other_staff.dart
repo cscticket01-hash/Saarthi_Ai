@@ -7,6 +7,7 @@ import 'windows_employment_salary_profile.dart';
 import 'windows_admin_security.dart';
 import 'windows_school_identity.dart';
 import 'windows_appearance.dart';
+import '../shared/aadhaar_input_field.dart';
 import '../shared/aadhaar_validator.dart';
 import '../shared/india_address_fields.dart';
 import 'windows_document_templates.dart';
@@ -709,14 +710,15 @@ class _SchoolStaffDirectoryState extends State<SchoolStaffDirectory> {
                                     decoration: const InputDecoration(labelText: 'Email Address (for OTP)'),
                                   ),
                                   const SizedBox(height: 10),
-                                  TextField(
+                                  AadhaarInputField(
                                     controller: aadhaar,
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(12),
-                                    ],
-                                    decoration: const InputDecoration(labelText: 'Aadhaar Number'),
+                                    decorationBuilder: (err, valid) => InputDecoration(
+                                      labelText: 'Aadhaar Number',
+                                      errorText: err,
+                                      suffixIcon: valid
+                                          ? const Icon(Icons.verified_outlined, color: Color(0xFF00D9A5), size: 18)
+                                          : null,
+                                    ),
                                   ),
                                   const SizedBox(height: 10),
                                   TextField(
