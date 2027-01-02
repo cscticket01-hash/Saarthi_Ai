@@ -193,7 +193,7 @@ class WindowsSyncHealthMonitor extends ChangeNotifier {
       }
       final now = DateTime.now();
       final last = _lastServerCheck;
-      if (!_serversBusy && (last == null || now.difference(last) >= const Duration(minutes: 1))) {
+      if (!_serversBusy && (last == null || now.difference(last) >= const Duration(minutes: 30))) {
         _serversBusy = true;
         _lastServerCheck = now;
         // Checking is not a new health result. Keep the last verified state

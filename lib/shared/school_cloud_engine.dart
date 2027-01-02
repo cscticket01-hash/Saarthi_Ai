@@ -281,9 +281,9 @@ class SchoolCloudEngine extends ChangeNotifier {
         // should renew the lease without requiring a full business sync.
         final due = _requireDailyOnline
           ? Duration(minutes: _failures == 0 ? 60 : (_failures == 1 ? 1 : _failures == 2 ? 2 : 5))
-          : Duration(minutes: _failures == 0 ? 15 : (1 << _failures.clamp(0,5)));
+          : Duration(minutes: _failures == 0 ? 720 : (1 << _failures.clamp(0,5)));
         if (_lastVerifyAttempt == null || _clock().difference(_lastVerifyAttempt!) >= due) unawaited(verify());
-        else if(canOpen && !_presenceRunning && (_lastPresence==null || _clock().difference(_lastPresence!)>=const Duration(minutes:10))) {
+        else if(canOpen && !_presenceRunning && (_lastPresence==null || _clock().difference(_lastPresence!)>=const Duration(hours:12))) {
           _presenceRunning=true;_lastPresence=_clock();
           unawaited(_keepPresence().whenComplete(()=>_presenceRunning=false));
         }
