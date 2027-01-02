@@ -35,6 +35,35 @@ class WindowsAdminSetup {
   static Map<String, dynamic> _data = const {};
   static bool? _cachedCompleted;
   static String? _justCompletedIdentity;
+
+  static void clearMemoryCache() {
+    _data = const {};
+    _cachedCompleted = null;
+    _justCompletedIdentity = null;
+  }
+
+  static Future<void> clearForErase() async {
+    clearMemoryCache();
+    final base = Platform.environment['APPDATA'] ??
+        Platform.environment['LOCALAPPDATA'];
+    if (base == null) return;
+    final dir = Directory('$base${Platform.pathSeparator}VidyaSaarthi');
+    if (!await dir.exists()) return;
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is File) {
+        final name = entity.uri.pathSegments.isEmpty
+            ? ''
+            : entity.uri.pathSegments.last;
+        if (name.startsWith(fileVersion) &&
+            (name.endsWith('.json') || name.endsWith('.json.tmp'))) {
+          try {
+            await entity.delete();
+          } catch (_) {}
+        }
+      }
+    }
+  }
+
   static bool consumeCompletedSetup(String schoolId, String uid) {
     if (_justCompletedIdentity != '$schoolId:$uid') return false;
     _justCompletedIdentity = null;

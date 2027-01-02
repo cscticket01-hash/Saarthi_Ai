@@ -475,6 +475,7 @@ export async function handleSchoolCloud(request, env, deps = {}) {
         }
       }
       const singleDocDeletes = [
+        `schools/${schoolId}`,
         `school_data/${schoolId}`,
         `school_sync_delivery/${schoolId}`,
         `school_sync_hints/${schoolId}`,
@@ -504,6 +505,12 @@ export async function handleSchoolCloud(request, env, deps = {}) {
             },
             {
               op: "set",
+              path: `school_entitlements/${schoolId}`,
+              data: { sessionValidAfter: Math.floor(now / 1000) },
+              merge: true,
+            },
+            {
+              op: "set",
               path: `platform_audit/${randomHex(16)}`,
               data: { action, schoolId, actor: verified.uid, at: now, driveFoldersTrashed: driveCleanup.trashed },
               merge: false,
@@ -514,9 +521,10 @@ export async function handleSchoolCloud(request, env, deps = {}) {
       );
       if (env.DB) {
         await env.DB.prepare(
-          "DELETE FROM permanent_docs WHERE path LIKE ? OR path = ? OR path = ? OR path = ? OR path LIKE ? OR path = ? OR path = ? OR path = ? OR path = ?",
+          "DELETE FROM permanent_docs WHERE path = ? OR path LIKE ? OR path = ? OR path = ? OR path = ? OR path LIKE ? OR path = ? OR path = ? OR path = ? OR path = ?",
         )
           .bind(
+            `schools/${schoolId}`,
             `schools/${schoolId}/%`,
             `school_data/${schoolId}`,
             `school_sync_delivery/${schoolId}`,

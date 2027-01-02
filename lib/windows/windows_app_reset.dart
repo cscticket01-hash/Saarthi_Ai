@@ -2,6 +2,7 @@ import '../windows_secure_storage.dart';
 import 'windows_ui_localization.dart';
 import 'windows_local_settings.dart';
 import 'windows_local_admin_security.dart';
+import 'windows_admin_setup.dart';
 import 'windows_local_storage.dart';
 import 'windows_local_session.dart';
 import 'windows_local_auth.dart';
@@ -35,6 +36,7 @@ class WindowsAppReset {
       }
       await WindowsLocalSecurity.clearAppLock();
       await WindowsLocalAdminSecurity.clearAll();
+      WindowsAdminSetup.clearMemoryCache();
       await FirebaseAuth.instance.signOut();
       await secure.delete(key: CentralSchoolCloud.key);
       CentralSchoolCloud.clearFirebaseToken();
@@ -71,6 +73,7 @@ class WindowsAppReset {
     onProgress?.call(0.90, 'Wiping local school database and cache…');
     await FirebaseFirestore.instance.closeForErase();
     await WindowsLocalStorage.eraseAllLocalData();
+    await WindowsAdminSetup.clearForErase();
     onProgress?.call(1.0, 'Complete!');
     return backupPath;
   }

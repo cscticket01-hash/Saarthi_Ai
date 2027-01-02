@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+import '../lib/windows/windows_admin_setup.dart';
+import '../lib/windows/windows_local_admin_security.dart';
 import '../lib/windows_connect/firebase_token_cache.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -274,5 +277,29 @@ void main(){
     expect(tester.widget<TextField>(passwordField).obscureText, true);
     expect(passwordController.text, 'abcZdef');
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('WindowsAdminSetup.clearForErase deletes admin_setup_v1 cache and clears App Lock & Admin Lock', () async {
+    final base = Platform.environment['APPDATA'] ?? Platform.environment['LOCALAPPDATA'];
+    expect(base, isNotNull);
+    final dir = Directory('$base${Platform.pathSeparator}VidyaSaarthi');
+    await dir.create(recursive: true);
+    final schoolId = 'vs-0000000000000000000000000000test';
+    final cacheFile = File('${dir.path}${Platform.pathSeparator}${WindowsAdminSetup.fileVersion}_$schoolId.json');
+    await cacheFile.writeAsString(jsonEncode({
+      'schoolId': schoolId,
+      'schoolName': 'Old School',
+      'principalName': 'Old Principal',
+    }));
+    await WindowsLocalSecurity.create(adminId: 'School app', password: 'password123');
+    expect(WindowsLocalSecurity.configured, isTrue);
+
+    await WindowsLocalSecurity.clearAppLock();
+    await WindowsLocalAdminSecurity.clearAll();
+    await WindowsAdminSetup.clearForErase();
+
+    expect(cacheFile.existsSync(), isFalse);
+    expect(WindowsLocalSecurity.configured, isFalse);
+    expect(await WindowsLocalAdminSecurity.configured(), isFalse);
   });
 }
