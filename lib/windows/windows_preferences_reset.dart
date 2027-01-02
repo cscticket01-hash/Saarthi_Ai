@@ -11,7 +11,7 @@ class WindowsPreferencesReset {
     final password = TextEditingController();
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(
       builder: (ctx, setDialog) => AlertDialog(
-        title: const Text('Reset app settings'),
+        title: const Text('Reset App'),
         content: SizedBox(width: 460, child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text('Remove app passwords, logins, Google Drive and Firebase links, licence activation and app preferences. School data, local files, Drive files and pending work are kept. Reconnect the same school to restore its data. The original trial date stays unchanged.'),
           const SizedBox(height: 16),
@@ -25,7 +25,7 @@ class WindowsPreferencesReset {
               return;
             }
             Navigator.pop(ctx, true);
-          }, child: const Text('Reset app settings'))],
+          }, child: const Text('Reset App'))],
       )));
     password.dispose();
     if (confirmed != true || !context.mounted) return;
@@ -34,7 +34,7 @@ class WindowsPreferencesReset {
     try {
       await reset();
       if (!context.mounted) return;
-      Navigator.of(context).pushNamedAndRemoveUntil('/school-login', (_) => false);
+      Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (e) {
       if (context.mounted) {
         Navigator.of(context).pop();
@@ -50,7 +50,7 @@ class WindowsPreferencesReset {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialog) => AlertDialog(
-          title: const Text('Erase Local Test Data'),
+          title: const Text('Erase All Data'),
           content: SizedBox(
             width: 460,
             child: Column(
@@ -96,7 +96,7 @@ class WindowsPreferencesReset {
                 }
                 Navigator.pop(ctx, true);
               },
-              child: const Text('Erase Local Test Data'),
+              child: const Text('Erase All Data'),
             ),
           ],
         ),
@@ -158,7 +158,7 @@ class WindowsPreferencesReset {
           SnackBar(content: Text('Backup saved at: $backupPath')),
         );
       }
-      Navigator.of(context).pushNamedAndRemoveUntil('/school-login', (_) => false);
+      Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (e) {
       if (context.mounted) {
         Navigator.of(context).pop();

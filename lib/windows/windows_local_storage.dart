@@ -193,12 +193,38 @@ class WindowsLocalStorage {
     return destination.path;
   }
 
+  static Future<void> _deleteFileWithRetry(File file) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (!await file.exists()) return;
+      try {
+        await file.delete();
+        return;
+      } catch (_) {
+        if (attempt == 2) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+    }
+  }
+
+  static Future<void> _deleteDirWithRetry(Directory dir) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (!await dir.exists()) return;
+      try {
+        await dir.delete(recursive: true);
+        return;
+      } catch (_) {
+        if (attempt == 2) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+    }
+  }
+
   /// Removes local school database files, media cache, and custom path config
   /// while keeping sealed Backups/ intact.
   static Future<void> eraseAllLocalData() async {
     final db = await databaseFile();
     for (final file in [db, File('${db.path}.bak')]) {
-      if (await file.exists()) await file.delete();
+      await _deleteFileWithRetry(file);
     }
     final sqlite = await sqliteFile();
     for (final file in [
@@ -206,14 +232,12 @@ class WindowsLocalStorage {
       File('${sqlite.path}-wal'),
       File('${sqlite.path}-shm'),
     ]) {
-      if (await file.exists()) await file.delete();
+      await _deleteFileWithRetry(file);
     }
     final localFiles = await localFilesDirectory();
-    if (await localFiles.exists()) {
-      await localFiles.delete(recursive: true);
-    }
+    await _deleteDirWithRetry(localFiles);
     for (final cfg in [_configFile, File('${_configFile.path}.previous')]) {
-      if (await cfg.exists()) await cfg.delete();
+      await _deleteFileWithRetry(cfg);
     }
     _customDataPath = null;
   }

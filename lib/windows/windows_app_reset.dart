@@ -10,6 +10,8 @@ import 'windows_connection_center.dart';
 import 'windows_platform_client.dart';
 import 'windows_license_gate.dart';
 import '../windows_connect/central_school_cloud.dart';
+import '../windows_local_firestore.dart';
+import '../shared/school_cloud_engine.dart';
 import 'windows_html_shim.dart' as html;
 
 class WindowsAppReset {
@@ -40,6 +42,7 @@ class WindowsAppReset {
       await WindowsPlatformClient.instance.clearLicenseSkipped();
       WindowsLicenseGate.reopenAfterReset();
       await WindowsConnectionCenter.initialize();
+      await SchoolCloudEngine.current.restore();
     } finally {
       WindowsPlatformClient.instance.resumeAfterAppReset();
       _busy = false;
@@ -64,6 +67,7 @@ class WindowsAppReset {
     onProgress?.call(0.75, 'Resetting app locks and sessions…');
     await reset();
     onProgress?.call(0.90, 'Wiping local school database and cache…');
+    await FirebaseFirestore.instance.closeForErase();
     await WindowsLocalStorage.eraseAllLocalData();
     onProgress?.call(1.0, 'Complete!');
     return backupPath;

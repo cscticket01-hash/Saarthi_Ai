@@ -143,6 +143,7 @@ class FirebaseFirestore {
   /// the startup gate; this validates its saved identity against the live store.
   String? _persistenceBinding;
   Future<void> changeLocalStorageLocation(String path) => _database.changeStorageLocation(path);
+  Future<void> closeForErase() => _database.closeForErase();
   Future<void> reconcileDeletedOwnerDocuments() => _database.reconcileDeletedOwnerDocuments();
   Future<int>? _persistenceResolution;
 
@@ -1563,6 +1564,19 @@ class _LocalSchoolDatabase {
     });
     _writeTail=next.then<void>((_) {},onError:(Object _,StackTrace __) {});
     return next;
+  }
+  Future<void> closeForErase() {
+    final task = _writeTail.then((_) async {
+      await _sqlite?.close();
+      _sqlite = null;
+      _openingSqlite = null;
+      _sqlitePath = null;
+      _memoryRoot = <String, dynamic>{'version': 2};
+      _activeProfileId = 'unbound';
+      _activeIdentity = const <String, dynamic>{};
+    });
+    _writeTail = task.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return task;
   }
   Future<File> _file() => WindowsLocalStorage.databaseFile();
 

@@ -374,9 +374,31 @@ export async function handleSchoolCloud(request, env, deps = {}) {
         fetchImpl,
       );
       if (env.DB) {
-        await env.DB.prepare("DELETE FROM permanent_docs WHERE path LIKE ? OR path = ?")
-          .bind(`schools/${schoolId}/%`, `school_data/${schoolId}`)
+        await env.DB.prepare(
+          "DELETE FROM permanent_docs WHERE path LIKE ? OR path = ? OR path = ? OR path = ? OR path LIKE ? OR path = ? OR path = ? OR path = ?",
+        )
+          .bind(
+            `schools/${schoolId}/%`,
+            `school_data/${schoolId}`,
+            `school_sync_delivery/${schoolId}`,
+            `school_sync_hints/${schoolId}`,
+            `school_sync_hints/${schoolId}/%`,
+            `school_storage_private/${schoolId}`,
+            `school_theme_state/${schoolId}`,
+            `school_admin_security/${schoolId}`,
+          )
           .run();
+      }
+      if (env.SYNC_R2) {
+        for (const prefix of [`${schoolId}/`, `schools/${schoolId}/`]) {
+          let cursor;
+          do {
+            const listed = await env.SYNC_R2.list({ prefix, cursor });
+            const keys = (listed?.objects || []).map((o) => o.key);
+            if (keys.length) await env.SYNC_R2.delete(keys);
+            cursor = listed?.truncated ? listed.cursor : undefined;
+          } while (cursor);
+        }
       }
       return json(200, { success: true, schoolId, erased: true }, origin, allowedOrigins);
     } catch (e) {
@@ -767,6 +789,7 @@ export async function handleSchoolCloud(request, env, deps = {}) {
       const status = [400, 401, 403, 404, 405, 409, 412, 413, 422, 429, 502, 503, 504].includes(e?.status)
         ? e.status
         : 503;
+      console.error("[school-cloud]", status, body?.action || "", e?.code || "", e?.message || "");
       return json(
         status,
         { success: false, ...(e?.code ? { code: e.code } : {}), message: e?.message || "Managed school request failed" },

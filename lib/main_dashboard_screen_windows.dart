@@ -23311,7 +23311,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                       );
                 final resetButton = OutlinedButton.icon(
                   icon: const Icon(Icons.restore_rounded),
-                  label: const Text('Reset app settings'),
+                  label: const Text('Reset App'),
                   onPressed: () => WindowsPreferencesReset.confirmAndReset(context),
                 );
                 final eraseDataButton = OutlinedButton.icon(
@@ -23320,7 +23320,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                     side: const BorderSide(color: Colors.redAccent),
                   ),
                   icon: const Icon(Icons.delete_forever_outlined),
-                  label: const Text('Erase Local Test Data'),
+                  label: const Text('Erase All Data'),
                   onPressed: () => WindowsPreferencesReset.confirmAndEraseLocalTestData(context),
                 );
                 final twoCol = !widget.connectionsOnly && constraints.maxWidth >= 960;
