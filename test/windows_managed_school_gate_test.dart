@@ -339,5 +339,25 @@ void main(){
     await tester.tap(find.byKey(const ValueKey('update-banner-skip')));
     await tester.pump();
     expect(find.text('New Update Available'), findsNothing);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              Positioned(
+                top: 14,
+                right: 16,
+                child: WindowsUpdateCornerNotification(
+                  showCheckButtonWhenUpToDate: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('login-check-update-btn')), findsOneWidget);
   });
 }

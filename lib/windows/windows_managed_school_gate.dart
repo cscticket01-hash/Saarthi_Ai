@@ -495,7 +495,9 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
         const Positioned(
           top: 14,
           right: 16,
-          child: WindowsUpdateCornerNotification(),
+          child: WindowsUpdateCornerNotification(
+            showCheckButtonWhenUpToDate: true,
+          ),
         ),
       ],
     ),

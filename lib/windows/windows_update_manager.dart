@@ -688,25 +688,35 @@ class _WindowsUpdateSettingsCardState extends State<WindowsUpdateSettingsCard> {
 /// Top-right push-notification-style update banner shared across both
 /// the School Login page and the active Windows Dashboard.
 class WindowsUpdateCornerNotification extends StatefulWidget {
-  const WindowsUpdateCornerNotification({super.key});
+  const WindowsUpdateCornerNotification({
+    super.key,
+    this.showCheckButtonWhenUpToDate = false,
+  });
+
+  final bool showCheckButtonWhenUpToDate;
 
   static final ValueNotifier<WindowsUpdateInfo?> availableUpdate =
       ValueNotifier<WindowsUpdateInfo?>(null);
   static String? _skippedVersion;
   static bool _checkDispatched = false;
 
-  static Future<void> checkOnce() async {
-    if (_checkDispatched) return;
-    if (Platform.environment['FLUTTER_TEST'] == 'true') return;
+  static Future<WindowsUpdateCheckResult?> checkNow({bool force = false}) async {
+    if (!force && _checkDispatched) return null;
+    if (Platform.environment['FLUTTER_TEST'] == 'true') return null;
     _checkDispatched = true;
     try {
       final result = await WindowsUpdateManager.checkForUpdate();
       final info = result.info;
-      if (info != null && info.latestVersion != _skippedVersion) {
+      if (info != null && (force || info.latestVersion != _skippedVersion)) {
         availableUpdate.value = info;
       }
-    } catch (_) {}
+      return result;
+    } catch (_) {
+      return null;
+    }
   }
+
+  static Future<void> checkOnce() => checkNow(force: false);
 
   static void skipCurrent() {
     _skippedVersion = availableUpdate.value?.latestVersion;
@@ -720,10 +730,28 @@ class WindowsUpdateCornerNotification extends StatefulWidget {
 
 class _WindowsUpdateCornerNotificationState
     extends State<WindowsUpdateCornerNotification> {
+  bool _checking = false;
+
   @override
   void initState() {
     super.initState();
     unawaited(WindowsUpdateCornerNotification.checkOnce());
+  }
+
+  Future<void> _manualCheck() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    try {
+      final res = await WindowsUpdateCornerNotification.checkNow(force: true);
+      if (!mounted) return;
+      if (res != null && res.info == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(res.message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
@@ -732,7 +760,27 @@ class _WindowsUpdateCornerNotificationState
     return ValueListenableBuilder<WindowsUpdateInfo?>(
       valueListenable: WindowsUpdateCornerNotification.availableUpdate,
       builder: (context, info, _) {
-        if (info == null) return const SizedBox.shrink();
+        if (info == null) {
+          if (!widget.showCheckButtonWhenUpToDate) {
+            return const SizedBox.shrink();
+          }
+          return OutlinedButton.icon(
+            key: const ValueKey('login-check-update-btn'),
+            onPressed: _checking ? null : _manualCheck,
+            icon: _checking
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.system_update_alt_rounded, size: 16),
+            label: Text(
+              _checking
+                  ? 'Checking update...'
+                  : 'v$windowsAppVersion • Check Update',
+            ),
+          );
+        }
         return ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 340),
           child: Material(
