@@ -31,95 +31,38 @@
       z-index: 9999;
       display: flex;
       flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
       background: #F1F6FF;
-      padding: 24px 32px;
-      box-sizing: border-box;
       transition: opacity 0.22s ease;
     }
     #vs-skeleton-shell.hidden {
       opacity: 0;
       pointer-events: none;
     }
-    .vs-sk-topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      max-width: 1120px;
-      width: 100%;
-      margin: 0 auto;
+    .vs-loader-ring {
+      width: 36px;
+      height: 36px;
+      border: 3px solid #D6E3FA;
+      border-top-color: #1D4ED8;
+      border-radius: 50%;
+      animation: vs-spin 0.8s linear infinite;
     }
-    .vs-sk-brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
+    .vs-loader-text {
+      color: #334155;
+      font-size: 14px;
+      font-weight: 500;
     }
-    .vs-sk-center {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+    @keyframes vs-spin {
+      to { transform: rotate(360deg); }
     }
-    .vs-sk-card {
-      width: 100%;
-      max-width: 420px;
-      background: #FFFFFF;
-      border: 1px solid #DDE7FA;
-      border-radius: 20px;
-      padding: 32px 28px;
-      box-sizing: border-box;
-      box-shadow: 0 12px 32px rgba(22, 42, 85, 0.06);
-    }
-    .vs-sk-box {
-      position: relative;
-      overflow: hidden;
-      background: #E4ECF9;
-      border-radius: 8px;
-    }
-    .vs-sk-box::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      transform: translateX(-100%);
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
-      animation: vs-shimmer 1.35s infinite;
-    }
-    @keyframes vs-shimmer {
-      100% { transform: translateX(100%); }
-    }
-    .vs-sk-logo { width: 42px; height: 42px; border-radius: 12px; }
-    .vs-sk-title { width: 132px; height: 16px; margin-bottom: 6px; }
-    .vs-sk-sub { width: 88px; height: 11px; }
-    .vs-sk-pill { width: 156px; height: 32px; border-radius: 999px; }
-    .vs-sk-h1 { width: 210px; height: 22px; margin: 18px 0 8px; }
-    .vs-sk-h2 { width: 260px; height: 13px; margin-bottom: 24px; }
-    .vs-sk-input { width: 100%; height: 52px; border-radius: 14px; margin-bottom: 14px; }
-    .vs-sk-link { width: 120px; height: 13px; margin: 4px 0 20px auto; }
-    .vs-sk-btn { width: 100%; height: 48px; border-radius: 14px; background: #C7DAFA; }
   </style>
 </head>
 <body>
   <div id="vs-skeleton-shell" aria-label="Loading Vidya Saarthi">
-    <div class="vs-sk-topbar">
-      <div class="vs-sk-brand">
-        <div class="vs-sk-box vs-sk-logo"></div>
-        <div>
-          <div class="vs-sk-box vs-sk-title"></div>
-          <div class="vs-sk-box vs-sk-sub"></div>
-        </div>
-      </div>
-      <div class="vs-sk-box vs-sk-pill"></div>
-    </div>
-    <div class="vs-sk-center">
-      <div class="vs-sk-card">
-        <div class="vs-sk-box vs-sk-logo"></div>
-        <div class="vs-sk-box vs-sk-h1"></div>
-        <div class="vs-sk-box vs-sk-h2"></div>
-        <div class="vs-sk-box vs-sk-input"></div>
-        <div class="vs-sk-box vs-sk-input"></div>
-        <div class="vs-sk-box vs-sk-link"></div>
-        <div class="vs-sk-box vs-sk-btn"></div>
-      </div>
-    </div>
+    <div class="vs-loader-ring" aria-hidden="true"></div>
+    <div class="vs-loader-text">Loading Vidya Saarthi…</div>
   </div>
   <script>
     window.addEventListener("flutter-first-frame", function () {

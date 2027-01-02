@@ -6,6 +6,7 @@ import '../shared/school_cloud_engine.dart';
 import 'windows_service_status.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../windows_connect/managed_school_session.dart';
 import '../main_dashboard_screen_windows.dart' show WindowsLicenseSettingsPanel, WindowsLicenseStore;
@@ -234,6 +235,11 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
                     TextField(
                       controller: licence,
                       enabled: !_activatingLicence,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.deny(RegExp(r'[\x00-\x1f\x7f]')),
+                      ],
                       decoration: InputDecoration(
                         labelText: renewalRequired ? 'Replacement key (only if newly issued)' : 'School licence key',
                       ),
@@ -387,7 +393,8 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final loginScaffold = Scaffold(
     appBar: AppBar(title: const Text('Vidya Saarthi • School Login')),
     body: Stack(
       children: [
@@ -407,11 +414,16 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
                   key: const ValueKey('school-login-email'),
                   controller: email,
                   enabled: !busy,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
                   autocorrect: false,
                   enableSuggestions: false,
                   enableIMEPersonalizedLearning: false,
                   smartDashesType: SmartDashesType.disabled,
                   smartQuotesType: SmartQuotesType.disabled,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.deny(RegExp(r'[\x00-\x1f\x7f]')),
+                  ],
                   decoration: const InputDecoration(
                     labelText: 'School login email',
                   ),
@@ -422,11 +434,16 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
                   controller: password,
                   enabled: !busy,
                   obscureText: !showPassword,
+                  keyboardType: TextInputType.visiblePassword,
+                  textInputAction: TextInputAction.done,
                   enableSuggestions: false,
                   autocorrect: false,
                   enableIMEPersonalizedLearning: false,
                   smartDashesType: SmartDashesType.disabled,
                   smartQuotesType: SmartQuotesType.disabled,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.deny(RegExp(r'[\x00-\x1f\x7f]')),
+                  ],
                   onSubmitted: (_) async {
                     if (busy) return;
                     setState(() { busy = true; error = null; });
@@ -513,4 +530,9 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
       ],
     ),
   );
+    if (Overlay.maybeOf(context) != null) return loginScaffold;
+    return Overlay(
+      initialEntries: [OverlayEntry(builder: (_) => loginScaffold)],
+    );
+  }
 }

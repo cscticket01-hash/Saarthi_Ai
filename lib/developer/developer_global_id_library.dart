@@ -7,7 +7,6 @@ import '../platform/managed_developer_service.dart';
 import 'developer_global_id_review_editor.dart';
 import 'developer_global_id_preview.dart';
 import 'developer_global_id_mapping_tracker.dart';
-import '../shared/template_loading_skeleton.dart';
 
 /// Source library only. Mapping review must finish before a school can use a PDF.
 /// PR #461: verified published templates and shared demo previews.
@@ -431,7 +430,7 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
             TextButton(onPressed:()=>update(()=>request=_preview(row)),child:const Text('Retry preview')),
           ]);
         }
-        if(!snapshot.hasData)return const SizedBox(height:160,child:TemplateSkeleton(child:SkeletonBlock(width:double.infinity,height:160)));
+        if(!snapshot.hasData)return const SizedBox(height:160,child:Center(child:CircularProgressIndicator()));
         final data=snapshot.data!,images=data['images'] as Map<String,Uint8List>;
         return SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
           Text(data['mode']=='verified'?'Fictional final print preview':'Private original PDF • not published'),
@@ -485,9 +484,8 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
         final itemWidth=(width-(columns-1)*16)/columns;
         return Wrap(spacing:16,runSpacing:16,children:[
           if(firstLoad)
-            for(var i=0;i<columns.clamp(1,3);i++)
-              SizedBox(width:itemWidth,child:const TemplateSkeletonCard(compact:true)),
-          if(pending)SizedBox(width:itemWidth,child:Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[const SizedBox(height:96,child:TemplateSkeleton(child:SkeletonBlock(width:double.infinity,height:96))),Text(uploadingName!,maxLines:2,overflow:TextOverflow.ellipsis),const Text('Uploading / analyzing PDF'),const LinearProgressIndicator()])))),
+            const Padding(padding:EdgeInsets.symmetric(vertical:24),child:Center(child:CircularProgressIndicator())),
+          if(pending)SizedBox(width:itemWidth,child:Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[const SizedBox(height:96,child:Center(child:CircularProgressIndicator())),Text(uploadingName!,maxLines:2,overflow:TextOverflow.ellipsis),const Text('Uploading / analyzing PDF'),const LinearProgressIndicator()])))),
           for(final row in visible.skip(page*_pageSize).take(_pageSize))
             SizedBox(width:itemWidth,child:_templateCard(row)),
         ]);
@@ -514,7 +512,7 @@ class _DeveloperGlobalIdLibraryState extends State<DeveloperGlobalIdLibrary> {
             child:FutureBuilder<Map<String,dynamic>>(future:_preview(row),builder:(_,snapshot){
               if(snapshot.hasData)return _previewImage(snapshot.data!);
               if(snapshot.hasError)return const Center(child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.picture_as_pdf_outlined,size:36),Text('Preview unavailable')]));
-              return const TemplateSkeleton(child:SkeletonBlock(width:double.infinity,height:double.infinity));
+              return const Center(child:CircularProgressIndicator());
             })))),
           Positioned(top:8,left:8,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
             decoration:BoxDecoration(color:colors.surface,borderRadius:BorderRadius.circular(8)),

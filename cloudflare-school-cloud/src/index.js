@@ -917,7 +917,7 @@ export async function handleSchoolCloud(request, env, deps = {}) {
 
   if (
     typeof action === "string" &&
-    (action.startsWith("managed/") || action.startsWith("developer/managed/id-library/")) &&
+    (action.startsWith("managed/") || action.startsWith("developer/managed/")) &&
     env.DB &&
     env.SAARTHI_MANAGED_STORAGE_KEY &&
     env.SAARTHI_CF_SYNC_KEY

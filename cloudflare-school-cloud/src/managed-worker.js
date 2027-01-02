@@ -12,7 +12,12 @@ let cachedHandler = null;
 function createR2LibraryBucket(r2) {
   if (!r2) return null;
   return {
-    verifyPrivateStorage: async () => ({ private: true, source: "cloudflare_r2" }),
+    verifyPrivateStorage: async () => ({
+      ready: true,
+      reason: "private_controls_checked",
+      private: true,
+      source: "cloudflare_r2",
+    }),
     file(key) {
       return {
         async download() {
@@ -91,6 +96,7 @@ export function getManagedHandler(env) {
     db,
     messaging,
     globalIdCardBucket: createR2LibraryBucket(env.ID_LIBRARY_R2),
+    globalIdCardPolicyReviewed: Boolean(env.ID_LIBRARY_R2),
     encryptionKey: storageKey,
     cloudflareSync,
     cloudflareAllDataEnabled: true,

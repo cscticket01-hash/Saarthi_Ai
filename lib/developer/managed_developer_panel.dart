@@ -1,6 +1,5 @@
 import 'managed_school_live_view.dart';
 import 'developer_global_id_library.dart';
-import '../shared/template_loading_skeleton.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -374,7 +373,7 @@ class _GlobalFeatureCardState extends State<_GlobalFeatureCard>{
       IconButton(onPressed:_busy?null:_load,tooltip:'Refresh',icon:const Icon(Icons.refresh)),
      ]),
      const Divider(),
-     if(_busy&&_verified==null)const TemplateSkeleton(child:TemplateFeatureSkeleton()),
+     if(_busy&&_verified==null)const Padding(padding:EdgeInsets.symmetric(vertical:16),child:Center(child:CircularProgressIndicator())),
      if(_busy&&_verified!=null)const Text('Checking feature status…'),
      if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
      if(_verified!=null)...[
