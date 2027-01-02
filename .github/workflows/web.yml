@@ -333,7 +333,7 @@ jobs:
           cp cloudflare-pages/_redirects build/web/_redirects
 
       - name: Verify and deploy free central Firebase rules
-        if: github.event_name != 'workflow_run' && !contains(github.event.head_commit.message, '[hosting-only]')
+        if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[hosting-only]')
         run: |
           npm --prefix functions install
           npm --prefix functions test
