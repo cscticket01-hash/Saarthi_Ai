@@ -395,10 +395,18 @@ class ManagedSchoolSession {
       expectedSchoolId:saved['schoolId'],
     );
     try {
-      final reply = await cloud.send('POST',
-        Uri.https('identitytoolkit.googleapis.com','/v1/accounts:signInWithPassword',
-          {'key':platformApiKey}),
-        body:{'email':saved['email'],'password':password,'returnSecureToken':true});
+      late final Map<String, dynamic> reply;
+      try {
+        reply = await cloud.send('POST',
+          Uri.https('identitytoolkit.googleapis.com','/v1/accounts:signInWithPassword',
+            {'key':platformApiKey}),
+          body:{'email':saved['email'],'password':password,'returnSecureToken':true});
+      } on CentralCloudException catch (e) {
+        if (e.status == 400 || e.status == 401) {
+          throw StateError('Invalid password.');
+        }
+        rethrow;
+      }
       if(reply['localId'] != saved['uid'] || reply['idToken'] is! String) {
         throw StateError('The school login does not match this account.');
       }
