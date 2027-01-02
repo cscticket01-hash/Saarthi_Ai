@@ -317,6 +317,8 @@ jobs:
         run: |
           flutter build windows `
             --release `
+            --obfuscate `
+            --split-debug-info=build/windows/debug-info `
             --build-name=${{ steps.app_version.outputs.version }} `
             -t lib/main_windows.dart `
             --dart-define=APP_VERSION=${{ steps.app_version.outputs.version }} `

@@ -720,6 +720,8 @@ jobs:
       run: |
         flutter build apk -t lib/main_android.dart \
           --release \
+          --obfuscate \
+          --split-debug-info=build/app/debug-info \
             --dart-define=APP_VERSION=1.0.${{ github.run_number }} \
             --dart-define=APP_BUILD=${{ github.run_number }} \
           --build-name="1.0.${{ github.run_number }}" \
