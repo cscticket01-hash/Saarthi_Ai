@@ -32,6 +32,7 @@ import 'windows/windows_local_storage.dart';
 import 'windows_local_firestore.dart';
 import 'windows/windows_connection_center.dart';
 import 'windows/windows_admin_setup.dart';
+import 'windows/windows_update_manager.dart';
 import 'windows/windows_admin_security.dart';
 import 'windows/windows_update_manager.dart';
 
@@ -442,7 +443,16 @@ class _WindowsStartupFlowState extends State<WindowsStartupFlow> {
               ),
             ),
           const Expanded(
-            child: WindowsStartupGate(child: WindowsLocalDashboardGate()),
+            child: Stack(
+              children: [
+                WindowsStartupGate(child: WindowsLocalDashboardGate()),
+                Positioned(
+                  top: 14,
+                  right: 16,
+                  child: WindowsUpdateCornerNotification(),
+                ),
+              ],
+            ),
           ),
         ],
       );

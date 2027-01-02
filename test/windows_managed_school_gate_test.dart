@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import '../lib/windows/windows_admin_setup.dart';
 import '../lib/windows/windows_local_admin_security.dart';
+import '../lib/windows/windows_update_manager.dart';
 import '../lib/windows_connect/firebase_token_cache.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -301,5 +302,42 @@ void main(){
     expect(cacheFile.existsSync(), isFalse);
     expect(WindowsLocalSecurity.configured, isFalse);
     expect(await WindowsLocalAdminSecurity.configured(), isFalse);
+  });
+
+  testWidgets('WindowsUpdateCornerNotification shows Skip and Install Now and Skip hides banner', (tester) async {
+    WindowsUpdateCornerNotification.availableUpdate.value = const WindowsUpdateInfo(
+      latestVersion: '2.1.999',
+      minimumVersion: '2.1.0',
+      downloadUrl: 'https://example.com/setup.exe',
+      releaseNotes: 'Test release',
+      forceUpdate: false,
+      sha256Digest: '0000',
+    );
+    addTearDown(() => WindowsUpdateCornerNotification.availableUpdate.value = null);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              Positioned(
+                top: 14,
+                right: 16,
+                child: WindowsUpdateCornerNotification(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('New Update Available'), findsOneWidget);
+    expect(find.text('Version v2.1.999 is ready to install.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('update-banner-skip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('update-banner-install')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('update-banner-skip')));
+    await tester.pump();
+    expect(find.text('New Update Available'), findsNothing);
   });
 }

@@ -3,6 +3,7 @@ import 'windows_runtime_diagnostics.dart';
 import 'windows_verified_update.dart';
 import 'windows_release_selection.dart';
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -680,6 +681,142 @@ class _WindowsUpdateSettingsCardState extends State<WindowsUpdateSettingsCard> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Top-right push-notification-style update banner shared across both
+/// the School Login page and the active Windows Dashboard.
+class WindowsUpdateCornerNotification extends StatefulWidget {
+  const WindowsUpdateCornerNotification({super.key});
+
+  static final ValueNotifier<WindowsUpdateInfo?> availableUpdate =
+      ValueNotifier<WindowsUpdateInfo?>(null);
+  static String? _skippedVersion;
+  static bool _checkDispatched = false;
+
+  static Future<void> checkOnce() async {
+    if (_checkDispatched) return;
+    if (Platform.environment['FLUTTER_TEST'] == 'true') return;
+    _checkDispatched = true;
+    try {
+      final result = await WindowsUpdateManager.checkForUpdate();
+      final info = result.info;
+      if (info != null && info.latestVersion != _skippedVersion) {
+        availableUpdate.value = info;
+      }
+    } catch (_) {}
+  }
+
+  static void skipCurrent() {
+    _skippedVersion = availableUpdate.value?.latestVersion;
+    availableUpdate.value = null;
+  }
+
+  @override
+  State<WindowsUpdateCornerNotification> createState() =>
+      _WindowsUpdateCornerNotificationState();
+}
+
+class _WindowsUpdateCornerNotificationState
+    extends State<WindowsUpdateCornerNotification> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(WindowsUpdateCornerNotification.checkOnce());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WindowsAppearance.watch(context);
+    return ValueListenableBuilder<WindowsUpdateInfo?>(
+      valueListenable: WindowsUpdateCornerNotification.availableUpdate,
+      builder: (context, info, _) {
+        if (info == null) return const SizedBox.shrink();
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Material(
+            elevation: 10,
+            borderRadius: BorderRadius.circular(14),
+            color: WindowsAppearance.background(const Color(0xFF13222B)),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: WindowsAppearance.foreground(const Color(0xFF00D9A5))
+                      .withValues(alpha: 0.45),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.system_update_alt_rounded,
+                        size: 20,
+                        color: WindowsAppearance.foreground(
+                          const Color(0xFF00D9A5),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'New Update Available',
+                          style: TextStyle(
+                            fontFamily: 'Segoe UI',
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: WindowsAppearance.foreground(Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Version v${info.latestVersion} is ready to install.',
+                    style: TextStyle(
+                      fontFamily: 'Segoe UI',
+                      fontSize: 12,
+                      color: WindowsAppearance.foreground(
+                        const Color(0xFFCBD5E1),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        key: const ValueKey('update-banner-skip'),
+                        onPressed: WindowsUpdateCornerNotification.skipCurrent,
+                        child: const Text('Skip'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        key: const ValueKey('update-banner-install'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: WindowsAppearance.primary,
+                          foregroundColor: WindowsAppearance.onPrimary,
+                        ),
+                        onPressed: () => WindowsUpdateManager.showUpdateDialog(
+                          context,
+                          info,
+                        ),
+                        icon: const Icon(Icons.download_rounded, size: 16),
+                        label: const Text('Install Now'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

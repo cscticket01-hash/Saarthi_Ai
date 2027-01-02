@@ -11,6 +11,7 @@ import '../windows_connect/managed_school_session.dart';
 import '../main_dashboard_screen_windows.dart' show WindowsLicenseSettingsPanel, WindowsLicenseStore;
 import '../windows_sync_engine.dart';
 import 'windows_admin_setup.dart';
+import 'windows_update_manager.dart';
 
 class WindowsManagedSchoolGate extends StatefulWidget {
   const WindowsManagedSchoolGate({
@@ -377,17 +378,19 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Vidya Saarthi • School Login')),
-    body: Center(
-      child: SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('Use the school account created by your developer.', textAlign: TextAlign.center),
+    body: Stack(
+      children: [
+        Center(
+          child: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 430),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('Use the school account created by your developer.', textAlign: TextAlign.center),
                 const SizedBox(height: 16),
                 TextField(
                   key: const ValueKey('school-login-email'),
@@ -488,6 +491,13 @@ class _WindowsManagedSchoolLoginState extends State<WindowsManagedSchoolLogin> {
           ),
         ),
       ),
+    ),
+        const Positioned(
+          top: 14,
+          right: 16,
+          child: WindowsUpdateCornerNotification(),
+        ),
+      ],
     ),
   );
 }
