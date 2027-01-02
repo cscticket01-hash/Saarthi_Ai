@@ -9,6 +9,34 @@ const { createCloudflareSync } = cloudflareSyncMod;
 let cachedKey = "";
 let cachedHandler = null;
 
+function createR2LibraryBucket(r2) {
+  if (!r2) return null;
+  return {
+    verifyPrivateStorage: async () => ({ private: true, source: "cloudflare_r2" }),
+    file(key) {
+      return {
+        async download() {
+          const obj = await r2.get(key);
+          if (!obj) throw Object.assign(new Error("Object not found"), { code: 404 });
+          return [Buffer.from(await obj.arrayBuffer())];
+        },
+        async save(bytes, opts = {}) {
+          const existing = opts?.preconditionOpts?.ifGenerationMatch === 0 ? await r2.head(key) : null;
+          if (existing) throw Object.assign(new Error("Precondition failed"), { code: 412 });
+          await r2.put(key, bytes, {
+            httpMetadata: opts?.metadata?.contentType
+              ? { contentType: opts.metadata.contentType, cacheControl: opts.metadata.cacheControl }
+              : undefined,
+          });
+        },
+        async delete() {
+          await r2.delete(key);
+        },
+      };
+    },
+  };
+}
+
 export function getManagedHandler(env) {
   const projectId = String(env.FIREBASE_PROJECT_ID || "saarthi-ai-df12b").trim();
   const syncKey = String(env.SAARTHI_CF_SYNC_KEY || "").trim();
@@ -19,7 +47,7 @@ export function getManagedHandler(env) {
   const clientId = String(env.SAARTHI_GOOGLE_DESKTOP_CLIENT_ID || "").trim();
   const clientSecret = String(env.SAARTHI_GOOGLE_DESKTOP_CLIENT_SECRET || "").trim();
 
-  const cacheKey = `${projectId}|${syncUrl}|${Boolean(syncKey)}|${Boolean(storageKey)}|${Boolean(clientId)}|${Boolean(clientSecret)}`;
+  const cacheKey = `${projectId}|${syncUrl}|${Boolean(syncKey)}|${Boolean(storageKey)}|${Boolean(clientId)}|${Boolean(clientSecret)}|${Boolean(env.ID_LIBRARY_R2)}`;
   if (cachedHandler && cachedKey === cacheKey) return cachedHandler;
 
   const db = createD1Firestore(env.DB);
@@ -62,6 +90,7 @@ export function getManagedHandler(env) {
     auth,
     db,
     messaging,
+    globalIdCardBucket: createR2LibraryBucket(env.ID_LIBRARY_R2),
     encryptionKey: storageKey,
     cloudflareSync,
     cloudflareAllDataEnabled: true,
