@@ -203,7 +203,7 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
                     renewalRequired
                         ? 'Licence expired. Ask the developer to renew the existing key, then check renewed access. Your saved school data remains intact.'
                         : trialAvailable
-                            ? 'Use your school licence key, or continue the five-day free trial.'
+                            ? 'Use your school licence key, or continue the 15-day free trial.'
                             : 'School access needs verification or a valid licence. Enter a new key only if the developer replaced it.',
                     textAlign: TextAlign.center,
                   ),
@@ -261,7 +261,7 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
                           }
                         });
                       },
-                      child: Text(_continuingTrial ? 'Verifying trial...' : 'Continue 5-day trial'),
+                      child: Text(_continuingTrial ? 'Verifying trial...' : 'Continue 15-day trial'),
                     ),
                     const SizedBox(height: 8),
                   ],
@@ -320,7 +320,7 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
               color: WindowsAppearance.background(Colors.red.shade900),
               child: ListTile(
                 title: Text(
-                  'Five-day trial • Ends $date',
+                  '15-day trial • Ends $date',
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
                 ),
                 onTap: () => showDialog<void>(

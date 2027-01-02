@@ -147,7 +147,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('setup-submit')));
     await tester.tap(find.byKey(const ValueKey('setup-submit')));
     await tester.pump();
-    expect(find.text('Enter your school licence key, or choose Skip for the valid five-day trial.'), findsOneWidget);
+    expect(find.text('Enter your school licence key, or choose Skip for the valid 15-day trial.'), findsOneWidget);
     expect(find.textContaining('contact number and an App Lock'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });

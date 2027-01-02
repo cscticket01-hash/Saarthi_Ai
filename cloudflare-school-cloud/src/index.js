@@ -1,3 +1,4 @@
+import { createDecipheriv } from "node:crypto";
 import {
   hashPasswordPbkdf2,
   mintServiceAccountAccessToken,
@@ -29,6 +30,107 @@ function checkOtpRateLimit(ip, now = Date.now()) {
   }
   entry.count += 1;
   return entry.count <= OTP_MAX_ATTEMPTS;
+}
+
+function unprotectStorageSecret(v, key) {
+  if (!v) return "";
+  if (typeof v === "string") return v;
+  if (!/^[a-f0-9]{64}$/i.test(key || "")) return "";
+  try {
+    const c = createDecipheriv(
+      "aes-256-gcm",
+      Buffer.from(key, "hex"),
+      Buffer.from(v.iv, "hex"),
+    );
+    c.setAuthTag(Buffer.from(v.tag, "hex"));
+    return Buffer.concat([c.update(Buffer.from(v.body, "base64")), c.final()]).toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+async function exchangeGoogleRefreshToken(clientId, clientSecret, refreshToken, fetchImpl) {
+  if (!clientId || !clientSecret || !refreshToken) return "";
+  try {
+    const resp = await fetchImpl("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(15000),
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+      }).toString(),
+    });
+    if (!resp.ok) return "";
+    const data = await resp.json();
+    return typeof data?.access_token === "string" ? data.access_token : "";
+  } catch {
+    return "";
+  }
+}
+
+async function trashSchoolDriveFolders(env, schoolId, extraFolderIds = [], fetchImpl = fetch) {
+  const clientId = String(env.SAARTHI_GOOGLE_DESKTOP_CLIENT_ID || "").trim();
+  const clientSecret = String(env.SAARTHI_GOOGLE_DESKTOP_CLIENT_SECRET || "").trim();
+  const encryptionKey = String(env.SAARTHI_MANAGED_STORAGE_KEY || "").trim();
+  if (!clientId || !clientSecret) return { trashed: 0 };
+
+  let storageDoc;
+  try {
+    storageDoc = await d1GetDoc(env, `school_storage_private/${schoolId}`, fetchImpl);
+  } catch {
+    return { trashed: 0 };
+  }
+  const data = storageDoc?.exists ? storageDoc.data || {} : {};
+  const mainRefresh = unprotectStorageSecret(data.refreshToken, encryptionKey);
+  const targets = new Map();
+  const addTarget = (folderId, tokenEnc) => {
+    const id = typeof folderId === "string" ? folderId.trim() : "";
+    if (!id) return;
+    const rt = unprotectStorageSecret(tokenEnc, encryptionKey) || mainRefresh;
+    if (rt && !targets.has(id)) targets.set(id, rt);
+  };
+  addTarget(data.rootFolderId, data.refreshToken);
+  for (const fid of extraFolderIds) addTarget(fid, data.refreshToken);
+  if (Array.isArray(data.previousConnections)) {
+    for (const prev of data.previousConnections) {
+      if (prev && typeof prev === "object") {
+        addTarget(prev.rootFolderId, prev.refreshToken);
+      }
+    }
+  }
+  if (!targets.size) return { trashed: 0 };
+
+  const accessByRefresh = new Map();
+  let trashed = 0;
+  for (const [folderId, rt] of targets.entries()) {
+    let accessToken = accessByRefresh.get(rt);
+    if (accessToken === undefined) {
+      accessToken = await exchangeGoogleRefreshToken(clientId, clientSecret, rt, fetchImpl);
+      accessByRefresh.set(rt, accessToken);
+    }
+    if (!accessToken) continue;
+    try {
+      const resp = await fetchImpl(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?supportsAllDrives=true`,
+        {
+          method: "PATCH",
+          redirect: "manual",
+          signal: AbortSignal.timeout(15000),
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ trashed: true }),
+        },
+      );
+      if (resp.ok || resp.status === 404) trashed += 1;
+    } catch {}
+  }
+  return { trashed };
 }
 
 export function resetOtpRateLimitsForTests() {
@@ -353,20 +455,57 @@ export async function handleSchoolCloud(request, env, deps = {}) {
         fail(403, "Only the authenticated school owner can erase this school's data");
       }
       const now = Date.now();
+      const driveCleanup = await trashSchoolDriveFolders(
+        env,
+        schoolId,
+        [schoolDoc.data?.folderId],
+        fetchImpl,
+      );
+      if (env.SYNC_R2 && typeof env.SYNC_R2.list === "function") {
+        for (const prefix of [`${schoolId}/`, `schools/${schoolId}/`]) {
+          try {
+            let cursor;
+            do {
+              const listed = await env.SYNC_R2.list({ prefix, cursor, limit: 500 });
+              const keys = (listed?.objects || []).map((o) => o.key).filter(Boolean);
+              if (keys.length) await env.SYNC_R2.delete(keys);
+              cursor = listed?.truncated ? listed.cursor : undefined;
+            } while (cursor);
+          } catch (_) {}
+        }
+      }
+      const singleDocDeletes = [
+        `school_data/${schoolId}`,
+        `school_sync_delivery/${schoolId}`,
+        `school_sync_hints/${schoolId}`,
+        `school_storage_private/${schoolId}`,
+        `school_theme_state/${schoolId}`,
+        `school_admin_security/${schoolId}`,
+        `school_registration_profiles/${schoolId}`,
+      ].map((path) => ({ op: "delete", path }));
       await d1Commit(
         env,
         {
           writes: [
+            ...singleDocDeletes,
             {
               op: "set",
               path: `platform_schools/${schoolId}`,
-              data: { folderId: null, storageReady: false, erasedAt: now },
+              data: {
+                name: "",
+                studentCount: 0,
+                driveBytes: 0,
+                folderId: null,
+                storageReady: false,
+                registrationState: "new",
+                erasedAt: now,
+              },
               merge: true,
             },
             {
               op: "set",
               path: `platform_audit/${randomHex(16)}`,
-              data: { action, schoolId, actor: verified.uid, at: now },
+              data: { action, schoolId, actor: verified.uid, at: now, driveFoldersTrashed: driveCleanup.trashed },
               merge: false,
             },
           ],
@@ -375,7 +514,7 @@ export async function handleSchoolCloud(request, env, deps = {}) {
       );
       if (env.DB) {
         await env.DB.prepare(
-          "DELETE FROM permanent_docs WHERE path LIKE ? OR path = ? OR path = ? OR path = ? OR path LIKE ? OR path = ? OR path = ? OR path = ?",
+          "DELETE FROM permanent_docs WHERE path LIKE ? OR path = ? OR path = ? OR path = ? OR path LIKE ? OR path = ? OR path = ? OR path = ? OR path = ?",
         )
           .bind(
             `schools/${schoolId}/%`,
@@ -386,21 +525,16 @@ export async function handleSchoolCloud(request, env, deps = {}) {
             `school_storage_private/${schoolId}`,
             `school_theme_state/${schoolId}`,
             `school_admin_security/${schoolId}`,
+            `school_registration_profiles/${schoolId}`,
           )
           .run();
       }
-      if (env.SYNC_R2) {
-        for (const prefix of [`${schoolId}/`, `schools/${schoolId}/`]) {
-          let cursor;
-          do {
-            const listed = await env.SYNC_R2.list({ prefix, cursor });
-            const keys = (listed?.objects || []).map((o) => o.key);
-            if (keys.length) await env.SYNC_R2.delete(keys);
-            cursor = listed?.truncated ? listed.cursor : undefined;
-          } while (cursor);
-        }
-      }
-      return json(200, { success: true, schoolId, erased: true }, origin, allowedOrigins);
+      return json(
+        200,
+        { success: true, schoolId, erasedAt: now, driveFoldersTrashed: driveCleanup.trashed },
+        origin,
+        allowedOrigins,
+      );
     } catch (e) {
       return json(e.status || 503, { success: false, message: e.message || "Cloud erase failed" }, origin, allowedOrigins);
     }
@@ -481,7 +615,7 @@ export async function handleSchoolCloud(request, env, deps = {}) {
               {
                 op: "set",
                 path: `school_entitlements/${schoolId}`,
-                data: { active: true, blocked: false, status: "trial", startsAt: now, expiresAt: now + 5 * DAY_MS },
+                data: { active: true, blocked: false, status: "trial", startsAt: now, expiresAt: now + 15 * DAY_MS },
                 merge: false,
               },
               {

@@ -1,6 +1,7 @@
 import '../windows_secure_storage.dart';
 import 'windows_ui_localization.dart';
 import 'windows_local_settings.dart';
+import 'windows_local_admin_security.dart';
 import 'windows_local_storage.dart';
 import 'windows_local_session.dart';
 import 'windows_local_auth.dart';
@@ -33,6 +34,7 @@ class WindowsAppReset {
         if (key.startsWith('vidya_saarthi_windows_')) await secure.delete(key: key);
       }
       await WindowsLocalSecurity.clearAppLock();
+      await WindowsLocalAdminSecurity.clearAll();
       await FirebaseAuth.instance.signOut();
       await secure.delete(key: CentralSchoolCloud.key);
       CentralSchoolCloud.clearFirebaseToken();

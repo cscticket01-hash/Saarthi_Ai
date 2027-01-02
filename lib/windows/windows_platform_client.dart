@@ -174,7 +174,7 @@ class WindowsPlatformClient {
     final now = DateTime.now().toUtc();
     final clockOK = _lastSeen == null ||
         !now.isBefore(_lastSeen!.subtract(const Duration(minutes: 5)));
-    final trialEnd = _trialStart!.add(const Duration(days: 5));
+    final trialEnd = _trialStart!.add(const Duration(days: 15));
     final cached = state.value;
     final paidOffline = cached.status == 'licensed' &&
         _verifiedAt != null &&
@@ -231,13 +231,13 @@ class WindowsPlatformClient {
         (data['expiresAt'] as num?)?.toInt() ?? 0,
         isUtc: true);
     if (data['licenseHash'] == null && (data['status'] == 'trial' || data['status'] == 'expired')) {
-      final trial = end.subtract(const Duration(days: 5));
+      final trial = end.subtract(const Duration(days: 15));
       if (_trialStart == null || trial.isBefore(_trialStart!)) {
         _trialStart = trial;
         await _secure.write(
             key: 'vs_trial_start', value: trial.toIso8601String());
       }
-      final localEnd = _trialStart!.add(const Duration(days: 5));
+      final localEnd = _trialStart!.add(const Duration(days: 15));
       if (localEnd.isBefore(end)) end = localEnd;
     }
     state.value = WindowsLicenseState(
@@ -517,7 +517,7 @@ class WindowsPlatformClient {
       _boundProject = ''; _boundScript = ''; _sentNotices.clear();
       // Device identity, original trial and confirmed revocation evidence stay.
       if (_trialStart != null) {
-        state.value = WindowsLicenseState(allowed:false, status:_licenseDenied ? 'blocked' : 'checking', expiresAt:_trialStart!.add(const Duration(days:5)));
+        state.value = WindowsLicenseState(allowed:false, status:_licenseDenied ? 'blocked' : 'checking', expiresAt:_trialStart!.add(const Duration(days:15)));
         _offlineState('');
       }
     } catch (_) { _paused = false; rethrow; }

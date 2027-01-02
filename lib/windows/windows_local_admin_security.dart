@@ -103,6 +103,16 @@ class WindowsLocalAdminSecurity {
     _policy(newPassword);
     await _storage.write(key:_key(),value:await _encode(newPassword));
   }
+
+  /// Removes all locally stored Admin Password hashes (used during Reset App / Erase All Data).
+  static Future<void> clearAll() async {
+    final all = await _storage.readAll();
+    for (final key in all.keys) {
+      if (key == _legacyKey || key.startsWith('saarthi_local_admin_v1_')) {
+        await _storage.delete(key: key);
+      }
+    }
+  }
 }
 
 /// Isolate-safe PBKDF2-HMAC-SHA256, 120,000 rounds, 32-byte derived key.

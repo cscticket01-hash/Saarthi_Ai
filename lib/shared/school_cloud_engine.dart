@@ -177,7 +177,7 @@ class SchoolCloudEngine extends ChangeNotifier {
       _accessNow - (access!['serverTime'] as num? ?? 0) <
           (_requireDailyOnline
             ? dailyOnlineWindow
-            : (access!['status'] == 'trial' ? const Duration(days:5) : const Duration(hours:72))).inMilliseconds &&
+            : (access!['status'] == 'trial' ? const Duration(days:15) : const Duration(hours:72))).inMilliseconds &&
       (access!['serverTime'] as num? ?? 0) <=
           _accessNow + 300000 &&
       (_verifiedServerTime != null || (identity!['lastLocalSeenAt'] as num? ?? 0) <=

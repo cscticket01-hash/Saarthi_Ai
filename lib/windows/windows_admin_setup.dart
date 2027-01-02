@@ -405,11 +405,11 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
               access['expiresAt'] is! num || access['serverTime'] is! num ||
               (access['expiresAt'] as num) <= (access['serverTime'] as num)) {
             if (mounted) setState(() { _skipLicence = false; _trialEligible = false; });
-            throw StateError('The five-day trial has ended. Enter your school licence key.');
+            throw StateError('The 15-day trial has ended. Enter your school licence key.');
           }
         } else {
           final key = _licence.text.trim().toUpperCase();
-          if (key.isEmpty) throw const FormatException('Enter your school licence key, or choose Skip for the valid five-day trial.');
+          if (key.isEmpty) throw const FormatException('Enter your school licence key, or choose Skip for the valid 15-day trial.');
           await ManagedSchoolSession.call('managed/licence/activate', {'key': key});
         }
       }
@@ -596,7 +596,7 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                           children: [
                             Text('Skip for now — use free trial', style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 13)),
                             SizedBox(height: 4),
-                            Text('Available during the 5-day trial. Add your licence later in Settings.',
+                            Text('Available during the 15-day trial. Add your licence later in Settings.',
                               style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(_muted), fontSize: 11, height: 1.5)),
                           ],
                         )),
