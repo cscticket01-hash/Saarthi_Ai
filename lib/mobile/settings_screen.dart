@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../platform/github_updates.dart';
+import '../shared/shared_ui_localization.dart';
 
 class VidyaSaarthiBrand extends StatelessWidget {
   const VidyaSaarthiBrand({super.key});
@@ -24,23 +25,44 @@ class MobileSettingsScreen extends StatelessWidget {
     'Settings with About and App Update.',
   ];
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Settings')),
-    body: ListView(children: [
-      ListTile(leading: const Icon(Icons.info_outline), title: const Text('About'),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('About')),
-          body: ListView(padding: const EdgeInsets.all(20), children: [
-            const VidyaSaarthiBrand(), const SizedBox(height: 20),
-            Text('Installed version: $version'), Text('Build: $buildNumber'),
-            const SizedBox(height: 20), const Text("What's New"),
-            ...whatsNew.map((line) => Padding(padding: const EdgeInsets.only(top: 12), child: Text(line))),
-          ]),
-        )))),
-      ListTile(leading: const Icon(Icons.system_update), title: const Text('App Update'),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MobileAppUpdateScreen(
-          version: version, buildNumber: buildNumber, checkUpdate: checkUpdate, installUpdate: installUpdate)))),
-    ]),
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+    valueListenable: SharedUiLanguage.changed,
+    builder: (context, lang, _) => Scaffold(
+      appBar: AppBar(title: Text(SharedUiLanguage.tr('Settings'))),
+      body: ListView(children: [
+        ListTile(
+          leading: const Icon(Icons.translate),
+          title: Text(SharedUiLanguage.tr('Language')),
+          subtitle: Text(SharedUiLanguage.labels[lang] ?? 'English'),
+          trailing: DropdownButton<String>(
+            value: lang,
+            underline: const SizedBox.shrink(),
+            items: SharedUiLanguage.supportedCodes
+                .map((code) => DropdownMenuItem(
+                      value: code,
+                      child: Text(SharedUiLanguage.labels[code] ?? code),
+                    ))
+                .toList(),
+            onChanged: (next) {
+              if (next != null) SharedUiLanguage.change(next);
+            },
+          ),
+        ),
+        ListTile(leading: const Icon(Icons.info_outline), title: Text(SharedUiLanguage.tr('About')),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(SharedUiLanguage.tr('About'))),
+            body: ListView(padding: const EdgeInsets.all(20), children: [
+              const VidyaSaarthiBrand(), const SizedBox(height: 20),
+              Text('Installed version: $version'), Text('Build: $buildNumber'),
+              const SizedBox(height: 20), Text(SharedUiLanguage.tr("What's New")),
+              ...whatsNew.map((line) => Padding(padding: const EdgeInsets.only(top: 12), child: Text(line))),
+            ]),
+          )))),
+        ListTile(leading: const Icon(Icons.system_update), title: Text(SharedUiLanguage.tr('App Update')),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MobileAppUpdateScreen(
+            version: version, buildNumber: buildNumber, checkUpdate: checkUpdate, installUpdate: installUpdate)))),
+      ]),
+    ),
   );
 }
 

@@ -2,6 +2,7 @@ import 'package:geolocator/geolocator.dart';
 import 'mobile/complaint_screen.dart';
 import 'sync/notice_time.dart';
 import 'shared/liquid_glass_theme.dart';
+import 'shared/shared_ui_localization.dart';
 import 'id_card/qr_authentication_engine.dart';
 
 import 'dart:async';
@@ -97,6 +98,7 @@ Future<void> main() async {
       },
       readyBuilder: (_) => const SaarthiMobileApp(),
       onReady: () {
+        unawaited(SharedUiLanguage.initialize());
         unawaited(initializeAttendanceBackground());
         unawaited(_initializeMobileNotifications().catchError((_) {}));
       },
@@ -133,20 +135,23 @@ Future<void> _initializeMobileNotifications() async {
 class SaarthiMobileApp extends StatelessWidget {
   const SaarthiMobileApp({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Vidya Saarthi',
-    scaffoldMessengerKey: _messenger,
-    debugShowCheckedModeBanner: false,
-    theme: mobileLiquidGlassTheme(),
-    builder: (context, child) => LiquidGlassBackdrop(
-      saarthiMobile: true,
-      child: child ?? const SizedBox.shrink(),
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+    valueListenable: SharedUiLanguage.changed,
+    builder: (_, __, ___) => MaterialApp(
+      title: 'Vidya Saarthi',
+      scaffoldMessengerKey: _messenger,
+      debugShowCheckedModeBanner: false,
+      theme: mobileLiquidGlassTheme(),
+      builder: (context, child) => LiquidGlassBackdrop(
+        saarthiMobile: true,
+        child: child ?? const SizedBox.shrink(),
+      ),
+      home: ManagementPassSession.instance.loggedIn
+          ? const _ManagementMonitorScreen()
+          : SchoolSession.instance.loggedIn
+              ? const _SchoolDashboard()
+              : const _SchoolLogin(),
     ),
-    home: ManagementPassSession.instance.loggedIn
-        ? const _ManagementMonitorScreen()
-        : SchoolSession.instance.loggedIn
-            ? const _SchoolDashboard()
-            : const _SchoolLogin(),
   );
 }
 
