@@ -483,6 +483,7 @@ export async function handleSchoolCloud(request, env, deps = {}) {
         `school_theme_state/${schoolId}`,
         `school_admin_security/${schoolId}`,
         `school_registration_profiles/${schoolId}`,
+        `managed_pc_registries/${schoolId}`,
       ].map((path) => ({ op: "delete", path }));
       await d1Commit(
         env,
@@ -521,7 +522,7 @@ export async function handleSchoolCloud(request, env, deps = {}) {
       );
       if (env.DB) {
         await env.DB.prepare(
-          "DELETE FROM permanent_docs WHERE path = ? OR path LIKE ? OR path = ? OR path = ? OR path = ? OR path LIKE ? OR path = ? OR path = ? OR path = ? OR path = ?",
+          "DELETE FROM permanent_docs WHERE path = ? OR path LIKE ? OR path = ? OR path = ? OR path = ? OR path LIKE ? OR path = ? OR path = ? OR path = ? OR path = ? OR path = ? OR path LIKE ?",
         )
           .bind(
             `schools/${schoolId}`,
@@ -534,6 +535,8 @@ export async function handleSchoolCloud(request, env, deps = {}) {
             `school_theme_state/${schoolId}`,
             `school_admin_security/${schoolId}`,
             `school_registration_profiles/${schoolId}`,
+            `managed_pc_registries/${schoolId}`,
+            `managed_pc_registries/${schoolId}/%`,
           )
           .run();
       }
