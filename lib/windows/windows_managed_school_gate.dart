@@ -52,7 +52,15 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
     WindowsSyncEngine.instance.state.addListener(updated);
     WindowsServiceStatus.instance.addListener(updated);
     ManagedSchoolSession.changed.addListener(sessionChanged);
-    unawaited(engine.restore());
+    unawaited(
+      engine.restore().then((_) async {
+        if (!ManagedSchoolSession.loggedInThisRun &&
+            engine.identity?['managed'] == true &&
+            engine.access?['registrationState'] == 'new') {
+          await ManagedSchoolSession.logout();
+        }
+      }),
+    );
     expiryTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (engine.access != null && !engine.canOpen && mounted) setState(() {});
     });
@@ -185,8 +193,9 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
             ),
           ),
         );
+      final trialExpired = s['status'] == 'trial' && engine.accessExpired;
       final renewalRequired = s['status'] == 'expired' ||
-          (s['status'] == 'licensed' || s['status'] == 'trial') && engine.accessExpired;
+          (s['status'] == 'licensed' && engine.accessExpired);
       final trialAvailable = engine.trialAvailable;
       return Scaffold(
         body: Center(
@@ -201,11 +210,13 @@ class _WindowsManagedSchoolGateState extends State<WindowsManagedSchoolGate> {
                   Text('School ${s['schoolId']} • ${s['status']}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 10),
                   Text(
-                    renewalRequired
-                        ? 'Licence expired. Ask the developer to renew the existing key, then check renewed access. Your saved school data remains intact.'
-                        : trialAvailable
-                            ? 'Use your school licence key, or continue the 15-day free trial.'
-                            : 'School access needs verification or a valid licence. Enter a new key only if the developer replaced it.',
+                    trialExpired
+                        ? 'Please enter your licence key.'
+                        : renewalRequired
+                            ? 'Licence expired. Ask the developer to renew the existing key, then check renewed access. Your saved school data remains intact.'
+                            : trialAvailable
+                                ? 'Use your school licence key, or continue the 15-day free trial.'
+                                : 'School access needs verification or a valid licence. Enter a new key only if the developer replaced it.',
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 16),

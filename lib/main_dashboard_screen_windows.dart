@@ -23309,6 +23309,36 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                           ],
                         ),
                       );
+                final signOutButton = OutlinedButton.icon(
+                  key: const ValueKey('advanced-sign-out'),
+                  icon: const Icon(Icons.logout_rounded),
+                  label: const Text('Sign Out'),
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        title: const Text('Sign Out'),
+                        content: const Text(
+                          'Sign out to the School Login screen? All saved school data and settings remain intact.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(false),
+                            child: const Text('Cancel'),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(true),
+                            child: const Text('Sign Out'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true) return;
+                    await ManagedSchoolSession.logout();
+                    if (!context.mounted) return;
+                    Navigator.of(context).popUntil((route) => route.isFirst);
+                  },
+                );
                 final resetButton = OutlinedButton.icon(
                   icon: const Icon(Icons.restore_rounded),
                   label: const Text('Reset App'),
@@ -23358,7 +23388,7 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                                         child: Wrap(
                                           spacing: 10,
                                           runSpacing: 10,
-                                          children: [resetButton, eraseDataButton],
+                                          children: [signOutButton, resetButton, eraseDataButton],
                                         ),
                                       ),
                                     ],

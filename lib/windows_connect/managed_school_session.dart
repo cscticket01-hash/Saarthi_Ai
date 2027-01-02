@@ -172,6 +172,7 @@ class ManagedSchoolSession {
         await const WindowsSecureStorage().write(key: 'vidya_saarthi_managed_required', value: 'true');
         _appearanceRejectedScope = null;
         _appearanceAuthorizationEpoch++;
+        loggedInThisRun = true;
         startAppearanceControl();
         changed.value++;
         return session;
@@ -220,12 +221,14 @@ class ManagedSchoolSession {
       // Do not reopen the 30-second theme loop after a rejected PC proof.
       _appearanceRejectedScope = null;
       _appearanceAuthorizationEpoch++;
+      loggedInThisRun = true;
       startAppearanceControl();
       changed.value++;return session;
     }finally{cloud.close();}
   }
   @visibleForTesting
   static Future<Map<String,dynamic>> Function(String schoolId, bool locked)? appearanceRequestForTesting;
+  static bool loggedInThisRun = false;
   @visibleForTesting
   static Future<Map<String,dynamic>> Function(String schoolId)? appearanceUnlockRequestForTesting;
   static int _appearanceEpoch=0, _appearanceAttempt=0;
@@ -442,6 +445,7 @@ class ManagedSchoolSession {
     _transport?.close();_transport=null;_transportScope=null;
     _appearanceRejectedScope = null;
     _appearanceAuthorizationEpoch++;
+    loggedInThisRun = false;
     await const WindowsSecureStorage().delete(key:CentralSchoolCloud.key);
     CentralSchoolCloud.clearFirebaseToken();changed.value++;
   }

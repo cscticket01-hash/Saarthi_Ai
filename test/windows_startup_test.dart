@@ -252,13 +252,16 @@ void main() {
       previous = y;
     }
     final logo = tester.getTopLeft(find.text('School logo')).dy;
-    final signature = tester.getTopLeft(find.text('School signature')).dy;
     final seal = tester.getTopLeft(find.text('School seal')).dy;
+    final signature = tester.getTopLeft(find.text('School signature')).dy;
+    final cover = tester.getTopLeft(find.text('School cover photo')).dy;
     expect(logo, greaterThan(previous));
+    expect(seal, equals(logo));
     expect(signature, greaterThan(logo));
-    expect(seal, greaterThan(signature));
+    expect(cover, equals(signature));
     expect(find.text('Submit'), findsOneWidget);
-    expect(tester.getTopLeft(find.text('Submit')).dy, greaterThan(seal));
+    expect(tester.getTopLeft(find.text('Submit')).dy, greaterThan(signature));
+    expect(find.textContaining('After 1 hour without a mouse click'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
   testWidgets(

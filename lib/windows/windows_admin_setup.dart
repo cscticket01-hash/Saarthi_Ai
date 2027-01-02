@@ -2,6 +2,7 @@ import 'windows_appearance.dart';
 import 'windows_school_profile_restore.dart';
 import '../windows_connect/central_school_cloud.dart';
 import '../windows_connect/managed_school_session.dart';
+import '../shared/school_cloud_engine.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -201,6 +202,7 @@ class WindowsAdminSetup {
     String? logoPath,
     String? sealPath,
     String? signaturePath,
+    String? coverPath,
   }) async {
     final name = schoolName.trim();
     final principal = principalName.trim();
@@ -232,6 +234,7 @@ class WindowsAdminSetup {
       'logoUrl': await _encodeImage(logoPath),
       'sealUrl': await _encodeImage(sealPath),
       'principalSignatureUrl': await _encodeImage(signaturePath),
+      'coverUrl': await _encodeImage(coverPath),
       'savedAt': DateTime.now().toIso8601String(),
     };
     if (managed) {
@@ -265,6 +268,7 @@ class WindowsAdminSetup {
       if(managed) 'schoolId':saved['schoolId'],
       'schoolName':name,'principalName':principal,'schoolContactNo':schoolContactNo.trim(),'logoUrl':map['logoUrl'],
       'sealUrl':map['sealUrl'],'principalSignatureUrl':map['principalSignatureUrl'],
+      'coverUrl':map['coverUrl'],
       'updatedAt':DateTime.now().millisecondsSinceEpoch,
     };
     if(managed) {
@@ -320,22 +324,47 @@ class _WindowsAdminSetupScreenState extends State<WindowsAdminSetupScreen> {
   final _password = TextEditingController();
   final _confirm = TextEditingController();
   final _licence = TextEditingController();
-  String? _logoPath, _sealPath, _signaturePath;
+  String? _logoPath, _sealPath, _signaturePath, _coverPath;
   bool _busy = false, _obscure = true, _confirmObscure = true;
   bool _skipLicence = false;
   bool _trialEligible = false;
+  bool _alreadyLicensed = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    CentralSchoolCloud.saved().then((saved) {
-      final access = saved['verifiedAccess'];
-      if (mounted) setState(() => _trialEligible = access is Map &&
-        access['status'] == 'trial' && access['allowed'] == true &&
-        access['expiresAt'] is num && access['serverTime'] is num &&
-        (access['expiresAt'] as num) > (access['serverTime'] as num));
-    }).catchError((_) {});
+    _loadAccessState();
+  }
+
+  Future<void> _loadAccessState() async {
+    try {
+      final saved = await CentralSchoolCloud.saved();
+      var access = saved['verifiedAccess'] ?? SchoolCloudEngine.current.access;
+      if (access is! Map &&
+          saved['managed'] == true &&
+          Platform.environment['FLUTTER_TEST'] != 'true') {
+        try {
+          access = await ManagedSchoolSession.call('managed/session');
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      final licensed = access is Map &&
+          access['allowed'] == true &&
+          access['status'] == 'licensed' &&
+          access['activated'] == true;
+      final trial = !licensed &&
+          access is Map &&
+          access['status'] == 'trial' &&
+          access['allowed'] == true &&
+          access['expiresAt'] is num &&
+          access['serverTime'] is num &&
+          (access['expiresAt'] as num) > (access['serverTime'] as num);
+      setState(() {
+        _alreadyLicensed = licensed;
+        _trialEligible = trial;
+      });
+    } catch (_) {}
   }
 
   @override
@@ -363,8 +392,10 @@ class _WindowsAdminSetupScreenState extends State<WindowsAdminSetupScreen> {
           _logoPath = path;
         } else if (slot == 1) {
           _sealPath = path;
-        } else {
+        } else if (slot == 2) {
           _signaturePath = path;
+        } else {
+          _coverPath = path;
         }
       });
     } catch (e) {
@@ -427,7 +458,7 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     });
     try {
       final managed = (await CentralSchoolCloud.saved())['managed'] == true;
-      if (managed) {
+      if (managed && !_alreadyLicensed) {
         if (_skipLicence && _trialEligible) {
           final access = await ManagedSchoolSession.call('managed/session');
           if (access['allowed'] != true || access['status'] != 'trial' ||
@@ -450,6 +481,7 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         logoPath: _logoPath,
         sealPath: _sealPath,
         signaturePath: _signaturePath,
+        coverPath: _coverPath,
       );
       if (!mounted) return;
       if((await CentralSchoolCloud.saved())['managed']==true)ManagedSchoolSession.changed.value++;
@@ -538,7 +570,7 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
               clipBehavior: Clip.antiAlias,
               child: path == null
                 ? Icon(Icons.image_outlined, color: WindowsAppearance.foreground(_muted), size: 27)
-                : Image.file(File(path), fit: slot == 0 ? BoxFit.cover : BoxFit.contain,
+                : Image.file(File(path), fit: (slot == 0 || slot == 3) ? BoxFit.cover : BoxFit.contain,
                     errorBuilder: (_, __, ___) => Icon(Icons.image_not_supported_outlined, color: WindowsAppearance.foreground(_muted))),
             ),
             SizedBox(width: 15),
@@ -609,33 +641,72 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                     obscureText: _obscure, toggleVisibility: () => setState(() => _obscure = !_obscure)),
                   _field(label: 'Confirm app lock *', hint: 'Confirm App Lock password', controller: _confirm, fieldKey: 'setup-confirm-lock',
                     obscureText: _confirmObscure, toggleVisibility: () => setState(() => _confirmObscure = !_confirmObscure)),
-                  _field(label: 'Valid licence key', hint: 'Enter licence key', controller: _licence, fieldKey: 'setup-licence', enabled: !_skipLicence),
-                  if (_trialEligible) ...[
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(width: 26, height: 26, child: Checkbox(
-                          key: const ValueKey('setup-skip-trial'),
-                          value: _skipLicence,
-                          onChanged: _busy ? null : (value) => setState(() { _skipLicence = value ?? false; _error = null; }),
-                        )),
-                        SizedBox(width: 10),
-                        Expanded(child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  if (_alreadyLicensed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: WindowsAppearance.background(_surface),
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(color: WindowsAppearance.outline(const Color(0xFF00D9A5))),
+                        ),
+                        child: Row(
                           children: [
-                            Text('Skip for now — use free trial', style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 13)),
-                            SizedBox(height: 4),
-                            Text('Available during the 15-day trial. Add your licence later in Settings.',
-                              style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(_muted), fontSize: 11, height: 1.5)),
+                            Icon(Icons.verified_rounded, size: 18, color: WindowsAppearance.foreground(const Color(0xFF00D9A5))),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'School Licence Active',
+                                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                            ),
                           ],
-                        )),
-                      ],
-                    ),
-                    SizedBox(height: 24),
-                  ] else SizedBox(height: 8),
-                  _imageTile('School logo', _logoPath, 0),
-                  _imageTile('School signature', _signaturePath, 2),
-                  _imageTile('School seal', _sealPath, 1),
+                        ),
+                      ),
+                    )
+                  else ...[
+                    _field(label: 'Valid licence key', hint: 'Enter licence key', controller: _licence, fieldKey: 'setup-licence', enabled: !_skipLicence),
+                    if (_trialEligible) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(width: 26, height: 26, child: Checkbox(
+                            key: const ValueKey('setup-skip-trial'),
+                            value: _skipLicence,
+                            onChanged: _busy ? null : (value) => setState(() { _skipLicence = value ?? false; _error = null; }),
+                          )),
+                          SizedBox(width: 10),
+                          Expanded(child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Skip for now — use free trial', style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(Colors.white), fontSize: 13)),
+                              SizedBox(height: 4),
+                              Text('Available during the 15-day trial. Add your licence later in Settings.',
+                                style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(_muted), fontSize: 11, height: 1.5)),
+                            ],
+                          )),
+                        ],
+                      ),
+                      SizedBox(height: 24),
+                    ] else SizedBox(height: 8),
+                  ],
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _imageTile('School logo', _logoPath, 0)),
+                      SizedBox(width: 16),
+                      Expanded(child: _imageTile('School seal', _sealPath, 1)),
+                    ],
+                  ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _imageTile('School signature', _signaturePath, 2)),
+                      SizedBox(width: 16),
+                      Expanded(child: _imageTile('School cover photo', _coverPath, 3)),
+                    ],
+                  ),
                   if (_error != null) ...[
                     SizedBox(height: 4),
                     Text(_error!, key: const ValueKey('admin-setup-error'),
@@ -655,9 +726,6 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                       ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: WindowsAppearance.foreground(_background)))
                       : Text('Submit', style: TextStyle(fontFamily: 'Segoe UI', fontSize: 16, fontWeight: FontWeight.w700)),
                   ),
-                  SizedBox(height: 19),
-                  Text('After 1 hour without a mouse click in this app, App Lock will appear.', textAlign: TextAlign.center,
-                    style: TextStyle(fontFamily: 'Segoe UI', color: WindowsAppearance.foreground(_muted), fontSize: 11)),
                 ],
               ),
             ),
