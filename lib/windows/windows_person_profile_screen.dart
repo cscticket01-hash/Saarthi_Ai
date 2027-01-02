@@ -463,6 +463,10 @@ class _WindowsPersonProfileScreenState extends State<WindowsPersonProfileScreen>
           bytes,
           title: '$_personName • ID Card',
         );
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ID Card Not Selected')),
+        );
       }
     } catch (e) {
       if (mounted) {

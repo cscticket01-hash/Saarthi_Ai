@@ -4,7 +4,10 @@ import 'package:http/http.dart' as http;
 class ManagedDeveloperService {
   static http.Client? _transport;
   static String? _uid;
-  static const endpoint = String.fromEnvironment('SAARTHI_SCHOOL_CLOUD_URL');
+  static const endpoint = String.fromEnvironment(
+    'SAARTHI_SCHOOL_CLOUD_URL',
+    defaultValue: 'https://vidya-saarthi-school-cloud.vidya-saarthi-cscticket01.workers.dev',
+  );
   static Future<Map<String,dynamic>> call(String action, Map<String,dynamic> body) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) throw StateError('Developer login required');
